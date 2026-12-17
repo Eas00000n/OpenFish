@@ -36,7 +36,7 @@ const SAME_AS: Record<string, string> = { 服务商: '用哪家的模型', 'API 
 test('every setting of the settings code is explained (or has no control at all)', () => {
   const src = read('src/core/settings.ts')
   const rules = src.slice(src.indexOf('const RULES'), src.indexOf('export function cleanSettings'))
-  const labels = [...rules.matchAll(/(\w+): \['([^']+)', /g)].map((m) => m[2])
+  const labels = [...rules.matchAll(/(\w+): \[(?:tk\()?'([^']+)'\)?, /g)].map((m) => m[2])
   assert.ok(labels.length > 25, 'found the settings list')
   const ui = uiStrings()
   const missing = labels.filter((l) => !(l in NO_UI) && !zhPlain.includes(SAME_AS[l] ?? l))

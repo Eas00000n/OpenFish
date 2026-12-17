@@ -10,7 +10,7 @@ import { saveFile } from '../core/files.ts'
 import { fail, str } from './util.ts'
 
 const mod = (app: App) => app.activity as ActivityModule | undefined
-const KIND_NAME: Record<string, string> = { douyin: tk('刷抖音'), browse: tk('逛网页'), desktop: tk('用电脑') }
+const KIND_START: Record<string, string> = { douyin: tk('开始刷抖音'), browse: tk('开始逛网页'), desktop: tk('开始用电脑') }
 
 export function stage2Tools(app: App): Tool[] {
   const startActivity: Tool = {
@@ -25,7 +25,7 @@ export function stage2Tools(app: App): Tool[] {
       },
       required: ['kind'],
     },
-    label: (a) => (a.kind === 'browse' && a.url ? t('去逛 {site}', { site: String(a.url).replace(/^https?:\/\//, '').slice(0, 30) }) : t('开始{what}', { what: t(KIND_NAME[a.kind] ?? tk('电脑活动')) })),
+    label: (a) => (a.kind === 'browse' && a.url ? t('去逛 {site}', { site: String(a.url).replace(/^https?:\/\//, '').slice(0, 30) }) : t(KIND_START[a.kind] ?? tk('开始电脑活动'))),
     async run(a) {
       const m = mod(app)
       if (!m) return fail(t('电脑操作功能没装好。'))
