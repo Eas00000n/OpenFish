@@ -33,12 +33,28 @@ export function judgeTarget(t: Target | null | undefined, closingPopup = false):
   const label = short(t.label), role = short(t.role), href = short(t.href)
   const text = short(t.text).length <= 40 ? short(t.text) : '' // long text = a big container, its words say nothing about the button
   const words = [label, text, role].filter(Boolean).join(' | ')
+  if (href && localHref(href)) return { kind: 'never', why: '这个链接指向本机或者家里局域网' }
   if (role === 'password' || NEVER_ZH.test(words) || NEVER_EN.test(label + ' ' + role) || NEVER_URL.test(href)) return { kind: 'never', why: `「${words || href}」是付款、密码或者账号设置一类的东西` }
   if (PUBLIC_ZH.test(words) || PUBLIC_EN.test(label + ' ' + role)) return { kind: 'public', what: `点「${words}」` }
   const unlabeled = !label && !short(t.text)
   if (unlabeled && !PLAIN.test(t.tag) && (ICONISH.test(t.tag) || (role && !PLAIN.test(role))) && !closingPopup)
     return { kind: 'public', what: '点一个没有文字说明的按钮（可能是点赞、关注之类）' }
   return { kind: 'free' }
+}
+
+// Her own window must never reach this machine or the home network (e.g. OpenFish's own page, where approvals are clicked).
+function isLocal(u: URL): boolean {
+  const h = u.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  return /^(localhost|0\.0\.0\.0|::1?|.*\.local|.*\.localhost|.*\.internal)$/.test(h) || /^(127|10)\./.test(h) || /^192\.168\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h) || /^169\.254\./.test(h) || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe80:/.test(h)
+}
+const localHref = (href: string) => {
+  try {
+    const u = new URL(href)
+    return (u.protocol === 'http:' || u.protocol === 'https:') && isLocal(u)
+  } catch {
+    return false
+  }
 }
 
 export function judgeUrl(url: string): Verdict {
@@ -49,6 +65,7 @@ export function judgeUrl(url: string): Verdict {
     return { kind: 'never', why: '网址不对' }
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return { kind: 'never', why: '只能打开 http/https 网页' }
+  if (isLocal(u)) return { kind: 'never', why: '这是本机或者家里局域网的地址' }
   if (NEVER_URL.test(u.pathname) || /(^|\.)(pay|cashier|checkout)\./i.test(u.hostname)) return { kind: 'never', why: '这像是付款或者账号设置的页面' }
   return { kind: 'free' }
 }

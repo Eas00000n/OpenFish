@@ -30,6 +30,10 @@ export function stage2Tools(app: App): Tool[] {
       if (!m) return fail('电脑操作功能没装好。')
       const kind = ['douyin', 'browse', 'desktop'].includes(a.kind) ? a.kind : 'douyin'
       if (kind === 'browse' && !/^https?:\/\//i.test(str(a.url))) return fail('browse 要给一个 http(s) 网址。')
+      if (a.url) {
+        const v = judgeUrl(str(a.url))
+        if (v.kind === 'never') return fail(`这个网址不能开：${v.why}。`)
+      }
       try {
         const act = await m.start({ kind, goal: str(a.goal).slice(0, 300), ...(a.url ? { url: str(a.url) } : {}) })
         return { text: `开始了（${act.title}）。接下来你会在旁边自己看、想说就说，不用再调工具；想停就用 stop_activity。`, summary: act.title }

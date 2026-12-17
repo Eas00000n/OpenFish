@@ -79,6 +79,8 @@ test('safety: public needs a yes, money/password never, unlabeled icons ask, sit
   assert.equal(judgeTarget({ tag: 'a', text: '设置', href: 'https://x.com/settings/account' }).kind, 'never')
   assert.equal(judgeTarget({ tag: 'input', text: '', role: 'password', editable: true }).kind, 'never')
   assert.equal(judgeTarget(null).kind, 'public', '看不清就问')
+  assert.equal(judgeTarget({ tag: 'a', text: '点这里领奖', href: 'http://127.0.0.1:5210/' }).kind, 'never')
+  assert.equal(judgeTarget({ tag: 'a', text: '展开', href: 'javascript:void(0)' }).kind, 'free')
   assert.equal(judgeTarget({ tag: 'a', text: '番茄炒蛋怎么做' }).kind, 'free')
   assert.equal(judgeTarget({ tag: 'div', text: '一大段'.repeat(30) }).kind, 'free', '长文字是容器')
   // bare icons: possibly a like; the plain video area is fine; closing a popup with its X is fine
@@ -108,6 +110,8 @@ test('safety: public needs a yes, money/password never, unlabeled icons ask, sit
   assert.equal(judgeUrl('https://www.bilibili.com/').kind, 'free')
   assert.equal(judgeUrl('https://pay.example.com/x').kind, 'never')
   assert.equal(judgeUrl('javascript:alert(1)').kind, 'never')
+  for (const u of ['http://localhost:5210/', 'http://127.0.0.1:5210/api/approvals/x', 'http://192.168.1.1/', 'http://[::1]/', 'http://10.0.0.2/', 'http://nas.local/'])
+    assert.equal(judgeUrl(u).kind, 'never', u)
 })
 
 test('sites: douyin text parsing, login and captcha markers (as seen on the real page)', () => {
