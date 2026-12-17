@@ -10,11 +10,129 @@
     "build": "node scripts/build.mjs",
     "app": "node scripts/build.mjs && electron .",
     "demo": "esbuild scripts/driver-demo.ts src/bar-preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=out/demo-build --entry-names=[name] --out-extension:.js=.cjs --log-level=warning && node -e \"require('fs').copyFileSync('src/bar.html','out/demo-build/bar.html')\" && electron out/demo-build/driver-demo.cjs",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "dist": "node scripts/build.mjs --web && electron-builder --mac --arm64",
+    "dist:x64": "node scripts/build.mjs --web && electron-builder --mac --x64",
+    "dist:win": "node scripts/build.mjs --web && electron-builder --win --x64",
+    "e2e": "node test/e2e.mjs",
+    "smoke": "node test/smoke-packaged.mjs"
   },
   "devDependencies": {
     "electron": "^45.8.1",
     "electron-builder": "^26.18.0",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.0"
+  },
+  "build": {
+    "appId": "app.openfish.desktop",
+    "productName": "OpenFish",
+    "copyright": "OpenFish",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "package.json",
+      "out/**",
+      "!out/**/*.map",
+      "!out/helper/**",
+      "!out/demo-build/**",
+      "!out/assets/icon.icns",
+      "web/dist/**",
+      "!**/node_modules/**"
+    ],
+    "extraResources": [
+      {
+        "from": "out/helper",
+        "to": "helper",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "asar": true,
+    "electronLanguages": [
+      "zh_CN",
+      "zh_TW",
+      "en"
+    ],
+    "artifactName": "OpenFish-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "assets/icon.icns",
+      "category": "public.app-category.entertainment",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "darkModeSupport": true,
+      "minimumSystemVersion": "12.0",
+      "extendInfo": {
+        "CFBundleDevelopmentRegion": "zh_CN",
+        "NSScreenCaptureUsageDescription": "只有你在设置里打开“让她用你的电脑”以后，她才会看你的屏幕。",
+        "NSAppleEventsUsageDescription": "只有你在设置里打开“让她用你的电脑”以后，她才会操作别的程序。",
+        "NSCameraUsageDescription": "OpenFish 不使用摄像头。",
+        "NSMicrophoneUsageDescription": "OpenFish 不使用麦克风。"
+      }
+    },
+    "dmg": {
+      "title": "OpenFish",
+      "contents": [
+        {
+          "x": 150,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 390,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        },
+        {
+          "x": 270,
+          "y": 330,
+          "type": "file",
+          "path": "assets/打不开看这里.txt"
+        }
+      ],
+      "window": {
+        "width": 540,
+        "height": 440
+      }
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "OpenFish",
+      "installerLanguages": [
+        "zh_CN"
+      ],
+      "language": "2052",
+      "deleteAppDataOnUninstall": false
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    }
   }
 }

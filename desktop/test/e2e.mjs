@@ -1,0 +1,158 @@
+// End-to-end check of the desktop app with the mock LLM and a throwaway data folder.
+// Usage: node test/e2e.mjs [path/to/OpenFish.app/Contents/MacOS/OpenFish]   (default: dev build via electron .)
+// Steps: first run -> onboarding page shows, chat with the mock, close to tray (process stays), notification
+// path, quit (no process left), second start, port conflict (5210 busy -> another port), same-data detection.
+import { _electron as electron } from 'playwright-core'
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { execSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join, dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(dirname(fileURLToPath(import.meta.url)))
+const root = resolve(here, '..')
+const exe = process.argv[2]
+const base = process.env.E2E_DIR || mkdtempSync(join(tmpdir(), 'openfish-e2e-'))
+const shots = join(base, 'shots')
+mkdirSync(shots, { recursive: true })
+const home = join(base, 'home')
+const shellData = join(base, 'shell')
+let fails = 0
+const check = (ok, what) => {
+  console.log(`${ok ? '✓' : '✗'} ${what}`)
+  if (!ok) fails++
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+const { startMock } = await import(join(root, 'test/mock-llm.ts'))
+const mock = await startMock({ port: 0, quiet: true })
+const env = {
+  ...process.env, OPENFISH_HOME: home, OPENFISH_SHELL_DATA: shellData, OPENFISH_BASE_URL: mock.url, OPENFISH_API_KEY: 'mock',
+  OPENFISH_SHELL_NOFOCUS: '1', OPENFISH_WORKSPACE: join(base, 'files'),
+}
+// Owner's copy may use 5210; we pin our own port through the data folder's config.
+const PORT = Number(process.env.E2E_PORT || 5391)
+mkdirSync(home, { recursive: true })
+if (!existsSync(join(home, 'config.json'))) writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { port: PORT, lan: false } }))
+
+const launch = (extraEnv = {}) =>
+  electron.launch(exe ? { executablePath: exe, args: [], env: { ...env, ...extraEnv } } : { args: [here], cwd: here, env: { ...env, ...extraEnv } })
+const pids = (app) => app.evaluate(({ app }) => [process.pid, ...app.getAppMetrics().map((m) => m.pid)])
+const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+async function mainPage(app) {
+  for (let i = 0; i < 100; i++) {
+    for (const w of app.windows()) if (/^http:\/\/localhost:\d+/.test(w.url())) return w
+    await sleep(200)
+  }
+  throw new Error('窗口没有打开服务页面：' + app.windows().map((w) => w.url()).join(', '))
+}
+
+// ---- 1. first run
+let app = await launch()
+let page = await mainPage(app)
+await page.waitForLoadState('domcontentloaded')
+await sleep(1500)
+const url1 = page.url()
+check(url1.includes(`:${PORT}`), '第一次启动，窗口打开了本地服务 ' + url1)
+const shell = await page.evaluate(() => ({ shell: document.documentElement.dataset.shell, inset: document.documentElement.style.getPropertyValue('--titlebar-inset'), api: typeof window.openfishShell, ver: window.openfishShell?.version, node: typeof window.require, proc: typeof window.process }))
+check(shell.shell === 'desktop' && shell.api === 'object' && shell.node === 'undefined' && shell.proc === 'undefined', '桥接和隔离 ' + JSON.stringify(shell))
+check((await page.evaluate(() => window.openfishShell.openAtLogin.get())) === false, '开机自启默认关')
+await page.screenshot({ path: join(shots, '1-first-run.png') })
+await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1004, 707))
+await sleep(800)
+const bounds = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds())
+
+// onboarding through the API (the UI flow belongs to the web builder); then chat
+const api = (p, body, method = body ? 'POST' : 'GET') => page.evaluate(async ([p, body, method]) => {
+  const r = await fetch(p, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+  return { status: r.status, body: await r.json().catch(() => null) }
+}, [p, body, method])
+const boot = await api('/api/boot')
+check(boot.status === 200, '/api/boot ' + boot.status)
+if (!boot.body.onboarded) {
+  const qs = (await api('/api/onboarding')).body
+  const answers = Object.fromEntries(qs.map((q) => [q.id, q.default ?? (q.options ? q.options[0].value : q.type === 'slider' ? q.min ?? 1 : '小明')]))
+  const r = await api('/api/onboarding', { answers })
+  check(r.status === 200, '孵化 ' + r.status + ' ' + (r.body?.profile?.name ?? JSON.stringify(r.body)).slice(0, 80))
+  await page.reload()
+  await sleep(2000)
+}
+const sent = await api('/api/messages', { text: '你好呀，今天吃了什么', images: [], clientId: 'e2e-1' })
+check(sent.status === 200, '发消息 ' + sent.status)
+let reply = null
+for (let i = 0; i < 60 && !reply; i++) {
+  await sleep(500)
+  const ms = (await api('/api/messages?limit=20')).body
+  reply = ms.find((m) => m.role === 'pet' && m.ts >= sent.body.ts)
+}
+check(!!reply, '收到她的回复：' + (reply?.text ?? '').slice(0, 40))
+await sleep(1500)
+await page.screenshot({ path: join(shots, '2-chat.png') })
+
+// ---- 2. close to tray: window hidden, server still answers, pet message while hidden -> notification + badge
+await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+await sleep(800)
+const st = await app.evaluate(({ BrowserWindow, app }) => ({ visible: BrowserWindow.getAllWindows()[0]?.isVisible(), badge: app.getBadgeCount() }))
+check(st.visible === false, '关窗口后她还在托盘里（窗口隐藏，进程还在）')
+const still = await fetch(`http://localhost:${PORT}/api/status`).then((r) => r.status).catch((e) => String(e))
+check(still === 200 || still === 401 || still === 403, '关窗后服务还在 ' + still)
+await api('/api/messages', { text: '在吗', images: [], clientId: 'e2e-2' })
+let badge = 0
+for (let i = 0; i < 40 && !badge; i++) {
+  await sleep(500)
+  badge = await app.evaluate(({ app }) => (process.platform === 'win32' ? 1 : app.getBadgeCount()))
+}
+check(badge > 0, '窗口不在前面时她回消息：角标 ' + badge)
+if (!badge) console.log(JSON.stringify((await fetch(`http://localhost:${PORT}/api/messages?limit=6`).then((r) => r.json())).map((m) => [m.role, m.text])))
+
+// ---- 3. quit: no process left
+const ps1 = await pids(app)
+await app.evaluate(({ app }) => app.quit())
+await sleep(4000)
+const left = ps1.filter(alive)
+check(left.length === 0, '退出后没有残留进程 ' + (left.length ? left.join(',') : ''))
+
+// ---- 4. second start: remembers window size, same data
+app = await launch()
+page = await mainPage(app)
+await sleep(1500)
+const b2 = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds())
+check(b2.width === bounds.width && b2.height === bounds.height, `第二次启动，窗口大小记住了 ${b2.width}x${b2.height}`)
+const boot2 = await api('/api/boot')
+check(boot2.body?.onboarded === true, '第二次启动还是同一条鱼 ' + (boot2.body?.profile?.name ?? JSON.stringify(boot2).slice(0, 200)))
+await page.screenshot({ path: join(shots, '3-second-start.png') })
+
+// ---- 5. same data folder already in use -> no second server; answering 「打开那个」 shows the running one
+const app2 = await launch({ OPENFISH_SHELL_DATA: shellData + '-b', OPENFISH_SHELL_DIALOG_ANSWER: '0' })
+const p2 = await mainPage(app2)
+await sleep(1500)
+const servers2 = await app2.evaluate(({ app }) => app.getAppMetrics().filter((m) => m.type === 'Utility' && m.name === 'OpenFish 服务').length)
+check(servers2 === 0 && p2.url().startsWith(url1.replace(/\/$/, '')), `同一份数据第二个实例：没有启动第二个服务，打开了正在运行的那个 ${p2.url()}`)
+const ps3 = await pids(app2)
+await app2.evaluate(({ app }) => app.quit())
+await sleep(2500)
+check(ps3.filter(alive).length === 0, '第二个实例退出干净')
+const servers1 = await app.evaluate(({ app }) => app.getAppMetrics().filter((m) => m.type === 'Utility' && m.name === 'OpenFish 服务').length)
+check(servers1 === 1, '第一个实例的服务还在 ' + servers1)
+
+await app.evaluate(({ app }) => app.quit())
+await sleep(3000)
+
+// ---- 6. port conflict: something else holds our port -> another port
+const blocker = createServer().listen(PORT, '127.0.0.1')
+await new Promise((r) => blocker.once('listening', r))
+app = await launch()
+page = await mainPage(app)
+check(!page.url().includes(`:${PORT}/`), '端口被占时换了一个：' + page.url())
+await sleep(1000)
+await page.screenshot({ path: join(shots, '4-port-conflict.png') })
+const ps2 = await pids(app)
+await app.evaluate(({ app }) => app.quit())
+await sleep(4000)
+blocker.close()
+check(ps2.filter(alive).length === 0, '再次退出后没有残留进程')
+
+await mock.close()
+console.log(fails ? `\n${fails} 项没通过` : '\n全部通过', '截图在', shots)
+process.exit(fails ? 1 : 0)

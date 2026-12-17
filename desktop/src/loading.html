@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+  html, body { margin: 0; height: 100%; font: 16px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; -webkit-app-region: drag; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #ffffff; color: #333; text-align: center; padding: 0 24px; box-sizing: border-box; }
+  body.dark { background: #171717; color: #ddd; }
+  body.navy { background: #071330; color: #dbe6ff; }
+  .whale { font-size: 56px; animation: b 2.4s ease-in-out infinite; }
+  @keyframes b { 50% { transform: translateY(-6px) } }
+  #err { max-width: 520px; white-space: pre-wrap; display: none; }
+  body.error .whale { animation: none; }
+  body.error #wait { display: none; }
+  body.error #err { display: block; }
+</style>
+</head>
+<body>
+  <div class="whale">🐋</div>
+  <div id="wait">正在叫醒她……</div>
+  <div id="err"></div>
+<script>
+  const q = new URLSearchParams(location.search)
+  document.body.classList.add(q.get('theme') || 'light')
+  if (q.get('error')) { document.body.classList.add('error'); document.getElementById('err').textContent = q.get('error') }
+</script>
+</body>
+</html>
