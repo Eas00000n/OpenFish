@@ -12,7 +12,7 @@ const when = (ts: number) => {
   return d.toDateString() === n.toDateString() ? hm(ts) : dayLabel(ts)
 }
 export const roomName = (r: Room | undefined, s: State) =>
-  r?.name || r?.members.map(m => petName(s.per[m]?.profile ?? s.pets.find(p => p.id === m)?.profile ?? null)).join('、') || t('群聊')
+  r?.name || r?.members.map(m => petName(s.per[m]?.profile ?? s.pets.find(p => p.id === m)?.profile ?? null)).join(t('、')) || t('群聊')
 
 /** A group's picture: up to four member faces in one circle. */
 export function RoomAvatar({ room, size }: { room: Room; size: number }) {
@@ -131,7 +131,7 @@ function ConvoRow({ v, on, onKey }: { v: NonNullable<View>; on: boolean; onKey: 
   let line: { text: string; cls?: string }
   if (pet?.broken) line = { text: pet.broken, cls: 'bad' }
   else if (pet && !pet.onboarded) line = { text: t('点一下，回答几个问题让她孵出来'), cls: 'quiet' }
-  else if (typers.length) line = { text: v.kind === 'pet' ? t('正在输入…') : t('{names} 正在输入…', { names: typers.join('、') }), cls: 'live' }
+  else if (typers.length) line = { text: v.kind === 'pet' ? t('正在输入…') : t('{names} 正在输入…', { names: typers.join(t('、')) }), cls: 'live' }
   else if (draft && !on) line = { text: t('草稿：{text}', { text: draft }), cls: 'draft' }
   else if (!last) line = { text: v.kind === 'pet' ? t('还没聊过') : t('还没人说话'), cls: 'quiet' }
   else {

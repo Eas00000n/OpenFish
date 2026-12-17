@@ -511,7 +511,8 @@ export async function boot() {
     if (b.hasKey && (b.onboarded || pets.some(p => p.onboarded))) {
       await loadPet(petId, true)
       if (lastRoom) void loadRoom(lastRoom)
-      markRead(lastRoom ? { kind: 'room', id: lastRoom } : { kind: 'pet', id: petId })
+      // a phone with several conversations opens at the list: nothing is read yet
+      if (matchMedia('(min-width: 900px)').matches || !listMatters(state)) markRead(lastRoom ? { kind: 'room', id: lastRoom } : { kind: 'pet', id: petId })
       connect()
     }
   } catch (e) {
@@ -718,7 +719,7 @@ function petEvent(id: string, e: AppEvent) {
     case 'settings': applySettingsPatch(id, e.patch); break
     case 'error':
       setPet(id, { waiting: 0 })
-      toast(id === state.petId || state.pets.length < 2 ? e.message : `${profileOf(id)?.name ?? ''}：${e.message}`, 'error')
+      toast(id === state.petId || state.pets.length < 2 ? e.message : t('{name}：{why}', { name: profileOf(id)?.name ?? '', why: e.message }), 'error')
       break
   }
 }

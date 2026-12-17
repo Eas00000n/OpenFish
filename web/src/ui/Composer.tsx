@@ -145,9 +145,10 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
     setStickers(false)
     setGo(false)
     setTray(false)
-    // stickers travel as text the pets can read, with the picture id beside it
-    if (room) sendRoom(target.id, `[表情：${label}]`, [], id)
-    else sendMessage(`[表情：${label}]`, [], id)
+    // stickers travel as text the pets can read, with the picture id beside it (a fixed marker for the model) i18n-ok
+    const text = `[表情：${label}]` // i18n-ok: the marker pets read, same in every language
+    if (room) sendRoom(target.id, text, [], id)
+    else sendMessage(text, [], id)
   }
 
   const replyName = replyMsg ? (replyMsg.from === 'user' ? t('你') : replyMsg.from === 'system' ? '' : petName(profileOf(replyMsg.from))) : ''

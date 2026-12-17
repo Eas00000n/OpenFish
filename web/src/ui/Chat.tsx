@@ -393,7 +393,7 @@ function ApprovalCard({ a }: { a: Approval }) {
   const profile = useStore(s => s.profile)
   const name = petName(profile)
   // the title comes from the server already in the pet's language; in Chinese it may or may not start with 想
-  const title = /^想/.test(a.title) || !/^[\u4e00-\u9fff]/.test(a.title) ? a.title : '想' + a.title
+  const title = /^想/.test(a.title) || !/^[\u4e00-\u9fff]/.test(a.title) ? a.title : t('想{what}', { what: a.title })
   return (
     <div className={'approval ' + a.risk + (decided ? ' decided' : '')} role="group" aria-label={t('{name}想做一件事，需要你同意', { name })}>
       <div className="approval-head"><Icon name={a.risk === 'settings' ? 'gear' : 'alert'} size={22} /><span>{t('{name}{what}', { name, what: title })}</span></div>

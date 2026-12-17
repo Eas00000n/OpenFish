@@ -118,8 +118,8 @@ export function RoomChat({ id, showHeader }: { id: string; showHeader: boolean }
               <div className="group pet typing-many">
                 <span className="faces">{typing.slice(0, 3).map(p => <span key={p} className={'face tone-' + (tone[p] ?? 0)}><Avatar profile={profileOf(p)} size={28} /></span>)}</span>
                 <div className="bubbles">
-                  <span className="run-name">{t('{names} 正在输入', { names: typing.map(nameOf).join('、') })}</span>
-                  <TypingDots label={t('{names} 正在输入', { names: typing.map(nameOf).join('、') })} />
+                  <span className="run-name">{t('{names} 正在输入', { names: typing.map(nameOf).join(t('、')) })}</span>
+                  <TypingDots label={t('{names} 正在输入', { names: typing.map(nameOf).join(t('、')) })} />
                 </div>
               </div>
             </li>
@@ -199,8 +199,8 @@ function RoomHeader({ room }: { room: Room }) {
   const wide = matchMedia('(min-width: 900px)').matches
   const title = useStore(s => roomName(room, s))
   const typingKey = useStore(s => Object.keys(s.roomState[room.id]?.typing ?? {}).join(','))
-  const names = useStore(() => room.members.map(m => petName(profileOf(m))).join('、'))
-  const sub = typingKey ? t('{names} 正在输入…', { names: typingKey.split(',').map(nameOf).join('、') }) : t('{names} 和你', { names })
+  const names = useStore(() => room.members.map(m => petName(profileOf(m))).join(t('、')))
+  const sub = typingKey ? t('{names} 正在输入…', { names: typingKey.split(',').map(nameOf).join(t('、')) }) : t('{names} 和你', { names })
   return (
     <header className="chat-head">
       {many && !wide && <button type="button" className="icon-btn back-btn" onClick={closeView} aria-label={t('回到聊天列表')}><Icon name="back" size={22} /></button>}
