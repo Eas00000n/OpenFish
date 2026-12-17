@@ -4,6 +4,7 @@ import type { Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type {
   Activity, AppEvent, Approval, ArchiveHit, ChatMessage, Config, ContextStats, LifeEvent, MemoryItem, OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ToolRun,
+  PetSummary, SkillInfo,
 } from '../../src/types.ts'
 import { readFileSync } from 'node:fs'
 
@@ -17,7 +18,7 @@ const config: Config = {
   context: { maxTokens: 256_000, reserveTokens: 24_000, keepRecentTokens: 32_000 },
   human: { typingSpeed: 8, debounceMs: 2500, proactive: 'normal', respectSleep: true, thinking: 'low' },
   tools: { workspace: '~/OpenFish 工作区', approval: 'ask', disabled: [], searchProvider: 'duckduckgo', searchKey: '' },
-  ui: { fontScale: 1, sound: false, notifications: false, theme: 'system', showThinking: true },
+  ui: { fontScale: 1, sound: false, notifications: false, theme: 'system', showThinking: true, language: (process.env.MOCK_LANG as Config['ui']['language']) || 'system' },
   computer: { enabled: true, desktop: false, maxMinutes: 30 },
   server: { port: 5210, lan: true },
   onboarded: !fresh,
@@ -187,6 +188,14 @@ async function questions(): Promise<OnboardingQuestion[]> {
   }
 }
 
+const skills: SkillInfo[] = [
+  { name: 'openfish-help', description: '关于 OpenFish 自己：每个设置在哪、怎么连手机、换头像、换模型、调脑容量', source: 'builtin', enabled: true },
+  { name: 'recipes', description: '家常菜的做法，问她做饭的时候用', source: 'user', enabled: true },
+  { name: 'broken-one', description: '', source: 'user', enabled: false, error: 'SKILL.md 开头缺了 name 和 description' },
+]
+const petSummary = (): PetSummary => ({ id: 'main', profile, status: profile ? status : null, onboarded: config.onboarded, createdAt: now() - 6 * 86400_000, order: 0, muted: false, unread: 0,
+  lang: (config as any).lang ?? 'zh-CN', provider: (config as any).petProvider ?? null, awake: true })
+
 function merge(a: any, b: any) { for (const k of Object.keys(b)) { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) merge(a[k], b[k]); else a[k] = b[k] } }
 
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
@@ -203,7 +212,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
 
   if (p === '/api/boot') return json(res, {
     onboarded: config.onboarded, hasKey: !!config.provider.apiKey, profile, status: profile ? status : null,
-    config: masked(), context: ctx(), approvals, local: process.env.MOCK_PAIR !== '1', knowledge,
+    config: masked(), context: ctx(), approvals, local: process.env.MOCK_PAIR !== '1', knowledge, pets: [petSummary()], rooms: [], language: config.ui.language,
   }), true
   if (p === '/api/events') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
@@ -231,6 +240,22 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   if (p === '/api/typing' || p === '/api/stop') {
     if (p === '/api/stop') { for (const t of timers.splice(0)) clearTimeout(t); emit({ type: 'typing', active: false }) }
     return json(res, { ok: true }), true
+  }
+  // ---- round 3 bits the settings page uses: one pet, its language and own model, skills ----
+  if (p === '/api/pets' && m === 'GET') return json(res, [petSummary()]), true
+  if (p.startsWith('/api/pets/') && m === 'PATCH') {
+    const b = await read()
+    if (b.lang) (config as any).lang = b.lang
+    if (b.provider !== undefined) (config as any).petProvider = b.provider
+    return json(res, petSummary()), true
+  }
+  if (p === '/api/skills' && m === 'GET') return json(res, skills), true
+  if (p.startsWith('/api/skills/') && m === 'PATCH') {
+    const b = await read(), s = skills.find(x => x.name === decodeURIComponent(p.slice(12)))
+    if (!s) return fail(res, 404, '没有这个技能'), true
+    if (s.error) return fail(res, 400, '这个技能坏了，修好之前开不了'), true
+    s.enabled = !!b.enabled
+    return json(res, skills), true
   }
   if (p === '/api/settings' && m === 'GET') return json(res, masked()), true
   if (p === '/api/settings' && m === 'PATCH') {
