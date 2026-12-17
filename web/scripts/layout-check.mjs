@@ -7,6 +7,7 @@
 //   node web/scripts/layout-check.mjs              starts its own Vite dev server with the mock API
 //   node web/scripts/layout-check.mjs http://localhost:5273/   checks a page that is already running
 //   QUICK=1 ...    one theme and one text size per window size; MAX_FAIL=n stops after n problems (default 40)
+//   LANGS=en,zh-TW ...   page languages to check (default: zh-CN, zh-TW and en, one after the other)
 // Playwright is not a dependency of the web UI: playwright-core is taken from the desktop app's devDependencies
 // (npm --prefix desktop install), or from anywhere Node can find it. The browser is Playwright's Chromium, the
 // installed Google Chrome, or the one in CHROME_PATH.
@@ -63,6 +64,8 @@ if (!pw) {
   process.exit(2)
 }
 
+const { tFor } = await import(join(root, 'src/i18n/index.ts'))
+const LANGS = (process.env.LANGS || 'zh-CN,zh-TW,en').split(',').map(s => s.trim()).filter(Boolean)
 const VIEWPORTS = [[1120, 780], [1440, 900], [480, 800], [390, 844]]
 const THEMES = process.env.QUICK ? ['dark'] : ['light', 'dark', 'navy']
 const SIZES = process.env.QUICK ? [1] : [0.8, 1, 1.6]
@@ -99,7 +102,8 @@ const probe = () => {
 }
 
 // Every visible control in the settings page, in document order.
-const CONTROLS = '.settings-layout :is(a[href^="#"], button, summary, label.choice, label.toggle-row, input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select)'
+// (language buttons are left alone: one click would switch the language of every page the mock serves)
+const CONTROLS = '.settings-layout :is(a[href^="#"], button:not([lang]):not([aria-labelledby$="lang-h"] button), summary, label.choice, label.toggle-row, input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select)'
 
 async function settle(page) {
   // wait until the settings pane stops moving (smooth scrolling), at most ~1.5 s
@@ -139,28 +143,29 @@ async function closeDialogs(page, label) {
   }
 }
 
-async function openSettings(page, theme, size) {
+async function openSettings(page, lang) {
   await page.goto(url)
   await page.waitForSelector('.app .nav', { timeout: 15000 })
-  await page.locator('.app .nav-btn', { hasText: '设置' }).click()
+  await page.locator('.app .nav-btn', { hasText: tFor(lang, '设置') }).click()
   await page.waitForSelector('.settings-layout #s-ctx')
   await page.waitForTimeout(300)
 }
 
-async function combo(ctx, [w, h], theme, size) {
-  const label = `${w}x${h} ${theme} ${Math.round(size * 100)}%`
+async function combo(ctx, [w, h], theme, size, lang) {
+  const label = `${lang} ${w}x${h} ${theme} ${Math.round(size * 100)}%`
   const page = await ctx.newPage()
   page.on('popup', p => p.close().catch(() => {}))
   page.on('dialog', d => d.dismiss().catch(() => {}))
-  await page.addInitScript(([theme, size]) => {
+  await page.addInitScript(([theme, size, lang]) => {
+    localStorage.setItem('openfish:lang', lang)
     localStorage.setItem('openfish:theme', theme)
     localStorage.setItem('openfish:fs', String(size))
     let on = false
     window.openfishShell = { platform: 'darwin', getOpenAtLogin: () => on, setOpenAtLogin: v => { on = v }, openPrivacySettings() {}, revealWorkspace() {}, showHerBrowser() {} }
     const mark = () => { const html = document.documentElement; html.dataset.shell = 'desktop'; html.style.setProperty('--titlebar-inset', '32px') }
     if (document.documentElement) mark(); else document.addEventListener('DOMContentLoaded', mark)
-  }, [theme, size])
-  await openSettings(page, theme, size)
+  }, [theme, size, lang])
+  await openSettings(page, lang)
   await run(page, label, '打开设置')
 
   // 1. section links (desktop width only; hidden below 1100 px)
@@ -192,7 +197,7 @@ async function combo(ctx, [w, h], theme, size) {
   }
 
   // 3. keyboard: back to the chosen theme and size, then Tab through the whole page and back again
-  await openSettings(page, theme, size)
+  await openSettings(page, lang)
   await page.locator('body').click({ position: { x: 1, y: 1 } }).catch(() => {})
   let seen = 0
   for (let i = 0; i < 400; i++) {
@@ -216,11 +221,13 @@ async function combo(ctx, [w, h], theme, size) {
 const t0 = Date.now()
 try {
   // one browser context per window size, run side by side
-  await Promise.all(VIEWPORTS.map(async vp => {
-    const ctx = await browser.newContext({ viewport: { width: vp[0], height: vp[1] }, colorScheme: 'dark', reducedMotion: 'no-preference' })
-    for (const theme of THEMES) for (const size of SIZES) await combo(ctx, vp, theme, size)
-    await ctx.close()
-  }))
+  for (const lang of LANGS) {
+    await Promise.all(VIEWPORTS.map(async vp => {
+      const ctx = await browser.newContext({ viewport: { width: vp[0], height: vp[1] }, colorScheme: 'dark', reducedMotion: 'no-preference', locale: lang })
+      for (const theme of THEMES) for (const size of SIZES) await combo(ctx, vp, theme, size, lang)
+      await ctx.close()
+    }))
+  }
 } finally {
   await browser.close()
   await own?.close()
