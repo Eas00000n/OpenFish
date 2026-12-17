@@ -304,7 +304,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const t = now()
     S = { ...FRESH, affection: AFFECTION_START[s.relation] ?? 55, bornAt: t, nextProAt: t + 3 * HOUR }
     const hob = s.hobbies.slice(0, 2).map(k => HOBBIES.find(h => h.key === k)?.label).filter(Boolean)
-    const profile: PetProfile = { name: s.name, species: s.species, avatar: s.emoji, userName: s.userName, bornAt: t,
+    const profile: PetProfile = { name: s.name, species: s.species, avatar: s.presetKey === 'dafeifish' ? '/art/avatar.webp' : s.emoji, userName: s.userName, bornAt: t,
       tagline: `爱吃${s.food}的${s.species}${hob.length ? '，喜欢' + hob.join('和') : ''}` }
     setKv('sheet', s); setKv('answers', answers ?? {}); setKv('persona', renderPersona(s, character)); setKv('personaEdited', false)
     setKv('profile', profile); save()
