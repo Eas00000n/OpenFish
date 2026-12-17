@@ -1,0 +1,21 @@
+/* Settings: the two groups (this pet / shared by all) and their headings. */
+.set-group + .set-group { margin-top: 28px; }
+.set-group-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin: 0 0 6px; border-radius: 14px; background: var(--surface-2); }
+.set-group-head .avatar, .set-group-head .set-group-icon img { width: 44px; height: 44px; border-radius: 50%; flex: none; display: block; }
+.set-group-head .grow { flex: 1; min-width: 0; }
+.set-group-head .set-desc { margin: 2px 0 0; font-size: .875rem; }
+h2.set-group-title { font-size: 1.125rem; overflow-wrap: anywhere; }
+.set-pet-switch select { max-width: 11em; }
+.set-toc-group { display: block; padding: 14px 10px 4px; font-size: .75rem; font-weight: 600; color: var(--text-3, var(--text-2)); text-transform: uppercase; letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-toc-group:first-child { padding-top: 0; }
+.set-note { display: flex; gap: 6px; align-items: flex-start; margin: 0 0 12px; }
+.set-note svg { flex: none; margin-top: 2px; }
+.set-sub { display: block; margin-top: 14px; }
+.pet-model { display: grid; gap: 10px; margin-top: 12px; max-width: 34em; }
+.pet-model select, .set-pet-switch select { min-height: 38px; }
+.toggle-text .bad { color: var(--danger, #c0392b); }
+@media (max-width: 560px) {
+  .set-group-head { flex-wrap: wrap; }
+  .set-pet-switch { flex-basis: 100%; }
+  .set-pet-switch select { max-width: none; width: 100%; }
+}

@@ -35,8 +35,9 @@ export const useProviders = () => {
 }
 
 /** Provider, key, model and thinking. The same block is the first-run step and the settings section. */
-export function ModelSetup({ onDone, onBack, setup }: { onDone?: () => void; onBack?: () => void; setup?: boolean }) {
-  const config = useStore(s => s.config)!
+export function ModelSetup({ onDone, onBack, setup, config: given }: { onDone?: () => void; onBack?: () => void; setup?: boolean; config?: Config }) {
+  const fromStore = useStore(s => s.config)!
+  const config = given ?? fromStore
   const { list, err: listErr } = useProviders()
   const [pid, setPid] = useState(config.provider.id || 'deepseek')
   const preset = list?.find(p => p.id === pid)

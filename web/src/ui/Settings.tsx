@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, type ComputerStatus, type Knowledge } from '../api.ts'
-import type { Config, ContextStats, OnboardingQuestion } from '../api.ts'
-import { errText, saveSettings as save, set, toast, useStore } from '../store.ts'
+import { api, type ComputerStatus, type Knowledge, type PetPatch } from '../api.ts'
+import type { Config, ContextStats, Lang, ModelInfo, OnboardingQuestion, PetProvider, ProviderPreset, SkillInfo, ThinkingLevel } from '../api.ts'
+import { errText, focusPet, patchPet, saveSettings as save, set, setPet, toast, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { petName } from '../util.ts'
 import { shell } from '../shell.ts'
-import { t, num, fmtCompact, useLang } from '../i18n.ts'
+import { t, num, fmtCompact, useLang, LANGS, LANG_NAMES } from '../i18n.ts'
 import { Dialog } from './Viewer.tsx'
 import { Avatar } from './Avatar.tsx'
-import { SizePicker, ThemePicker } from './Look.tsx'
-import { fmtCtx, ModelSetup } from './ModelSetup.tsx'
+import { LangHeading, LangPicker, SizePicker, ThemePicker } from './Look.tsx'
+import { fmtCtx, LEVELS, ModelSetup, useProviders } from './ModelSetup.tsx'
+import './settings.css'
 
 function Section({ id, title, desc, children }: { id: string; title: string; desc?: string; children: ReactNode }) {
   return (
@@ -43,50 +44,94 @@ function goTo(id: string) {
   el.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
 }
 
-const TOC = (): [string, string][] => [
-  ['s-look', t('外观')], ['s-pet', t('她')], ['s-model', t('模型')], ['s-human', t('像个真人')], ['s-persona', t('人设')], ['s-tools', t('让她干活')],
-  ['s-computer', t('电脑操作')], ['s-ctx', t('脑容量')], ['s-phone', t('手机配对')],
+// Two groups: what belongs to this one pet, and what all of them share. Her help text names these menus, keep the words.
+const PET_TOC = (): [string, string][] => [['s-pet', t('她')], ['s-human', t('像个真人')], ['s-persona', t('人设')], ['s-ctx', t('脑容量')]]
+const APP_TOC = (desktopApp: boolean): [string, string][] => [
+  ['s-look', t('外观')], ['s-model', t('模型')], ['s-tools', t('让她干活')], ['s-skills', t('技能')], ['s-computer', t('电脑操作')], ['s-phone', t('手机配对')],
+  ...(desktopApp ? [['s-app', t('桌面应用')] as [string, string]] : []),
 ]
 
 export function Settings() {
   const config = useStore(s => s.config)
   const profile = useStore(s => s.profile)
+  const petId = useStore(s => s.petId)
   const desktopApp = !!shell()?.setOpenAtLogin
   if (!config) return <section className="page"><div className="state" role="status"><span className="spinner" />{t('正在读设置…')}</div></section>
   const name = petName(profile)
+  const link = ([id, label]: [string, string]) => <a key={id} href={'#' + id} onClick={e => { e.preventDefault(); goTo(id) }}>{label}</a>
   return (
     <div className="page settings-layout">
       <nav className="set-toc" aria-label={t('设置目录')}>
-        {[...TOC(), ...(desktopApp ? [['s-app', t('桌面应用')] as [string, string]] : [])].map(([id, label]) => (
-          <a key={id} href={'#' + id} onClick={e => { e.preventDefault(); goTo(id) }}>{label}</a>
-        ))}
+        <span className="set-toc-group">{name}</span>
+        {PET_TOC().map(link)}
+        <span className="set-toc-group">{t('所有鱼共用')}</span>
+        {APP_TOC(desktopApp).map(link)}
       </nav>
       <section className="settings" aria-labelledby="set-title">
         <header className="page-head"><h1 id="set-title">{t('设置')}</h1></header>
-        <Section id="s-look" title={t('外观')} desc={t('颜色和字的大小只记在这台设备上，手机和电脑可以不一样。')}>
-          <ThemePicker />
-          <div className="field" style={{ marginTop: 18 }}><span className="field-label">{t('字的大小')}</span><SizePicker /></div>
-          <Toggle label={t('显示「她在想什么」')} desc={t('她回话前的思考过程，默认折叠着，点开才看得到')} checked={config.ui.showThinking !== false}
-            onChange={v => void save({ ui: { showThinking: v } }, true)} />
-          <Notify config={config} />
-        </Section>
-        <PetSection name={name} />
-        <Section id="s-model" title={t('模型')} desc={t('{name}用哪家的 AI 模型思考。换服务商的时候，别家的 key 会留着，换回去不用重填。', { name })}>
-          <ModelSetup />
-          {config.provider.apiKey && (
-            <DeleteKey label={t('现在这家服务商存着的 key：{key}', { key: config.provider.apiKey })} what={t('这个 API key')}
-              note={t('删掉以后{name}就没法回你了，要重新填一个 key 才行。', { name })} onDelete={() => save({ provider: { apiKey: null } } as unknown as Parameters<typeof save>[0])} />
-          )}
-        </Section>
-        <HumanSection config={config} name={name} />
-        <PersonaSection name={name} />
-        <ToolsSection config={config} />
-        <ComputerSection config={config} name={name} />
-        <ContextSection config={config} />
-        <PhoneSection />
-        {desktopApp && <AppSection />}
+        <div className="set-group" key={petId} role="group" aria-labelledby="set-pet-h">
+          <PetHead name={name} />
+          <PetSection name={name} config={config} />
+          <HumanSection config={config} name={name} />
+          <PersonaSection name={name} />
+          <ContextSection config={config} />
+        </div>
+        <div className="set-group" role="group" aria-labelledby="set-app-h">
+          <header className="set-group-head">
+            <span className="set-group-icon" aria-hidden="true"><img src="/art/icons/icon-192.png" alt="" width={44} height={44} /></span>
+            <div>
+              <h2 id="set-app-h" className="set-group-title">{t('OpenFish · 所有鱼共用')}</h2>
+              <p className="set-desc">{t('下面这些对每一条鱼都一样，改一次全都跟着变。')}</p>
+            </div>
+          </header>
+          <Section id="s-look" title={t('外观')} desc={t('颜色和字的大小只记在这台设备上，手机和电脑可以不一样。')}>
+            <div className="field" role="group" aria-labelledby="set-lang-h"><LangHeading id="set-lang" as="span" /><LangPicker id="set-lang" />
+              <small className="hint">{t('按钮、菜单和提示用的语言。每条鱼自己说什么话，在她的设置里选。')}</small></div>
+            <ThemePicker />
+            <div className="field" style={{ marginTop: 18 }}><span className="field-label">{t('字的大小')}</span><SizePicker /></div>
+            <Toggle label={t('显示「她在想什么」')} desc={t('她回话前的思考过程，默认折叠着，点开才看得到')} checked={config.ui.showThinking !== false}
+              onChange={v => void save({ ui: { showThinking: v } }, true)} />
+            <Notify config={config} />
+          </Section>
+          <Section id="s-model" title={t('模型')} desc={t('鱼们用哪家的 AI 模型思考。换服务商的时候，别家的 key 会留着，换回去不用重填。')}>
+            <SharedModel config={config} name={name} />
+            {config.provider.apiKey && !config.petProvider && (
+              <DeleteKey label={t('现在这家服务商存着的 key：{key}', { key: config.provider.apiKey })} what={t('这个 API key')}
+                note={t('删掉以后{name}就没法回你了，要重新填一个 key 才行。', { name })} onDelete={() => save({ provider: { apiKey: null } } as unknown as Parameters<typeof save>[0])} />
+            )}
+          </Section>
+          <ToolsSection config={config} />
+          <SkillsSection />
+          <ComputerSection config={config} name={name} />
+          <PhoneSection />
+          {desktopApp && <AppSection />}
+        </div>
       </section>
     </div>
+  )
+}
+
+/** Which pet the first group is about, and a way to switch to another one. */
+function PetHead({ name }: { name: string }) {
+  const profile = useStore(s => s.profile)
+  const petId = useStore(s => s.petId)
+  const pets = useStore(s => s.pets).filter(p => p.onboarded)
+  return (
+    <header className="set-group-head">
+      <Avatar profile={profile} size={44} />
+      <div className="grow">
+        <h2 id="set-pet-h" className="set-group-title">{t('她：{name}', { name })}</h2>
+        <p className="set-desc">{pets.length > 1 ? t('下面这些只改{name}，别的鱼不受影响。', { name }) : t('下面这些是她自己的。以后养了别的鱼，每条都有自己的一份。')}</p>
+      </div>
+      {pets.length > 1 && (
+        <label className="set-pet-switch">
+          <span className="sr-only">{t('换一条鱼')}</span>
+          <select value={petId} onChange={e => focusPet(e.target.value)} aria-label={t('换一条鱼')}>
+            {pets.map(p => <option key={p.id} value={p.id}>{petName(p.profile)}</option>)}
+          </select>
+        </label>
+      )}
+    </header>
   )
 }
 
@@ -114,7 +159,7 @@ const KNOW_FALLBACK = () => [
   { value: 'ai', label: t('AI 助手（不设上限）'), desc: t('知道的都会认真告诉你') },
 ]
 
-function PetSection({ name }: { name: string }) {
+function PetSection({ name, config }: { name: string; config: Config }) {
   const profile = useStore(s => s.profile)
   const lang = useLang()
   const [loaded, setOpts] = useState<NonNullable<OnboardingQuestion['options']> | null>(null)
@@ -134,13 +179,13 @@ function PetSection({ name }: { name: string }) {
     } catch (e) { set({ knowledge: old }); toast(errText(e), 'error') }
   }
   return (
-    <Section id="s-pet" title={name} desc={t('她的头像和懂多少东西。')}>
+    <Section id="s-pet" title={t('她')} desc={t('{name}的头像、懂多少东西、说哪种话，还有她用的模型。', { name })}>
       <div className="avatar-row field">
         <Avatar profile={profile} size={64} />
         <button type="button" className="btn" onClick={() => set({ avatarPicker: true })}>{t('换头像')}</button>
       </div>
       <fieldset className="field">
-        <legend className="field-label">{t('她懂多少东西')}</legend>
+        <legend className="field-label">{t('她懂多少东西')}<small>{t('认知档位')}</small></legend>
         <div className="choice-grid three">
           {opts.map(o => (
             <label key={o.value} className={'choice' + (level === o.value ? ' on' : '')}>
@@ -152,7 +197,133 @@ function PetSection({ name }: { name: string }) {
         {note && <p className="test-result ok" role="status"><Icon name="check" size={18} /><span>{note}</span></p>}
         <small className="hint">{t('超出这个水平的东西她是真的不懂。改了以后只换掉人设里讲「懂多少」的那一段，你自己改过的地方不动。')}</small>
       </fieldset>
+      <PetLang config={config} name={name} />
+      <PetModel config={config} name={name} />
     </Section>
+  )
+}
+
+/** The language she herself speaks; the page language is a separate, shared choice. */
+function PetLang({ config, name }: { config: Config; name: string }) {
+  const petId = useStore(s => s.petId)
+  const sum = useStore(s => s.pets.find(p => p.id === s.petId))
+  const cur: Lang | undefined = config.lang ?? sum?.lang
+  const [busy, setBusy] = useState(false)
+  const pick = async (l: Lang) => {
+    if (l === cur || busy) return
+    setBusy(true)
+    if (await patchPet(petId, { lang: l })) {
+      setPet(petId, s => ({ config: s.config ? { ...s.config, lang: l } : s.config }))
+      toast(t('好了，{name}从下一段聊天开始用新的语言说话', { name }))
+    }
+    setBusy(false)
+  }
+  return (
+    <fieldset className="field">
+      <legend className="field-label">{t('她说哪种话')}</legend>
+      <div className="presets" role="radiogroup">
+        {LANGS.map(l => (
+          <button key={l} type="button" role="radio" lang={l} aria-checked={cur === l} disabled={busy} className={'preset' + (cur === l ? ' on' : '')} onClick={() => void pick(l)}>{LANG_NAMES[l]}</button>
+        ))}
+      </div>
+      <small className="hint">{t('她平时用这种语言聊天、写日记、自言自语。你用别的语言跟她说话，她会跟着你换。')}</small>
+    </fieldset>
+  )
+}
+
+/** Her own model instead of the shared one; the key is the shared key of that provider. */
+function PetModel({ config, name }: { config: Config; name: string }) {
+  const petId = useStore(s => s.petId)
+  const own = config.petProvider ?? null
+  const { list } = useProviders()
+  const [on, setOn] = useState(!!own)
+  const [pid, setPid] = useState(own?.id ?? config.provider.id)
+  const [model, setModel] = useState(own?.model ?? config.provider.model)
+  const [thinking, setThinking] = useState<ThinkingLevel | ''>(own?.thinking ?? '')
+  const [models, setModels] = useState<ModelInfo[]>([])
+  const [busy, setBusy] = useState(false)
+  const preset: ProviderPreset | undefined = list?.find(p => p.id === pid)
+  const keyed = (p: ProviderPreset) => !p.needsKey || !!config.provider.keys?.[p.id] || p.id === config.provider.id
+  useEffect(() => {
+    if (!on) return
+    let gone = false
+    api.models({ providerId: pid }).then(r => { if (!gone) setModels(r.models) }).catch(() => { if (!gone) setModels(preset?.models ?? []) })
+    return () => { gone = true }
+  }, [pid, on, !!list])
+  const apply = async (next: PetProvider | null) => {
+    setBusy(true)
+    if (await patchPet(petId, { provider: next } as PetPatch)) {
+      try { const c = await api.settings(petId); setPet(petId, { config: c }) } catch { /* the next boot brings it */ }
+      toast(next ? t('好了，{name}以后用 {model}', { name, model: next.model }) : t('好了，{name}跟大家用一样的模型', { name }))
+    }
+    setBusy(false)
+  }
+  const levels = (models.find(m => m.id === model)?.thinking ?? preset?.thinking ?? []) as ThinkingLevel[]
+  const changed = !own || own.id !== pid || own.model !== model.trim() || (own.thinking ?? '') !== thinking
+  return (
+    <fieldset className="field">
+      <legend className="field-label">{t('她用的模型')}</legend>
+      <div className="choice-grid two">
+        <label className={'choice' + (!on ? ' on' : '')}>
+          <input type="radio" name="pet-model" checked={!on} disabled={busy} onChange={() => { setOn(false); if (own) void apply(null) }} />
+          <span className="choice-title">{t('跟大家一样')}</span><span className="choice-desc">{t('用下面「模型」里选的那个')}</span>
+        </label>
+        <label className={'choice' + (on ? ' on' : '')}>
+          <input type="radio" name="pet-model" checked={on} disabled={busy} onChange={() => setOn(true)} />
+          <span className="choice-title">{t('她自己用别的')}</span><span className="choice-desc">{own ? `${own.model}` : t('比如让她用更聪明、或者更便宜的模型')}</span>
+        </label>
+      </div>
+      {on && list && (
+        <div className="pet-model">
+          <label className="field">
+            <span className="field-label">{t('服务商')}</span>
+            <select value={pid} onChange={e => { const p = list.find(x => x.id === e.target.value); setPid(e.target.value); setModel(p?.models[0]?.id ?? ''); setThinking('') }}>
+              {list.filter(p => p.id !== 'custom' && (keyed(p) || p.id === pid)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">{t('模型')}</span>
+            <input list="pet-models" value={model} onChange={e => setModel(e.target.value)} spellCheck={false} placeholder={t('搜一下，或者直接填模型名')} />
+            <datalist id="pet-models">{models.map(m => <option key={m.id} value={m.id}>{m.name ?? ''}</option>)}</datalist>
+          </label>
+          {levels.length > 1 && (
+            <label className="field">
+              <span className="field-label">{t('回复前想多久')}</span>
+              <select value={thinking} onChange={e => setThinking(e.target.value as ThinkingLevel | '')}>
+                <option value="">{t('跟大家一样')}</option>
+                {levels.map(l => <option key={l} value={l}>{LEVELS()[l][0]}</option>)}
+              </select>
+            </label>
+          )}
+          <small className="hint">{t('用的是这家服务商在「模型」里存着的 key。没填过 key 的服务商不在这里。')}</small>
+          <div className="row-actions">
+            <button type="button" className="btn primary" disabled={busy || !model.trim() || !changed}
+              onClick={() => void apply({ id: pid, model: model.trim(), ...(thinking ? { thinking } : {}) })}>{busy ? t('保存中…') : t('保存')}</button>
+          </div>
+        </div>
+      )}
+    </fieldset>
+  )
+}
+
+/** The shared model block. When this pet has her own model, the block still edits the shared one. */
+function SharedModel({ config, name }: { config: Config; name: string }) {
+  const pets = useStore(s => s.pets)
+  const petId = useStore(s => s.petId)
+  const [shared, setShared] = useState<Config | null>(null)
+  const own = config.petProvider
+  useEffect(() => {
+    if (!own) { setShared(null); return }
+    // the effective config of a pet without her own model is the shared one
+    const plain = pets.find(p => p.id !== petId && p.onboarded && !p.provider)
+    if (plain) api.settings(plain.id).then(setShared).catch(() => setShared(null))
+    else setShared(null)
+  }, [!!own, petId, pets.length])
+  return (
+    <>
+      {own && <p className="hint set-note"><Icon name="alert" size={16} />{t('{name}现在用她自己的模型（{model}），在上面「她」里改。这里改的是别的鱼共用的那个。', { name, model: own.model })}</p>}
+      <ModelSetup key={shared ? 'shared' : 'own'} config={shared ?? config} />
+    </>
   )
 }
 
@@ -285,6 +456,50 @@ function DeleteKey({ label, what, note, onDelete }: { label?: string; what: stri
         </Dialog>
       )}
     </div>
+  )
+}
+
+// GET /api/skills -> SkillInfo[], PATCH /api/skills/:name {enabled} -> SkillInfo[]
+async function skillsCall(method: 'GET' | 'PATCH', name?: string, body?: unknown): Promise<SkillInfo[]> {
+  let res: Response
+  try {
+    res = await fetch('/api/skills' + (name ? '/' + encodeURIComponent(name) : ''), {
+      method, credentials: 'same-origin', headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch { throw new Error(t('连不上 OpenFish，可能是电脑上的程序关了，或者网络断了')) }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.error || t('出错了（{status}）', { status: res.status }))
+  return Array.isArray(data) ? data : data?.skills ?? []
+}
+
+function SkillsSection() {
+  const [list, setList] = useState<SkillInfo[] | null>(null)
+  const [err, setErr] = useState('')
+  const lang = useLang()
+  useEffect(() => { skillsCall('GET').then(l => { setList(l); setErr('') }).catch(e => setErr(errText(e))) }, [lang])
+  const flip = async (s: SkillInfo, on: boolean) => {
+    setList(l => l?.map(x => x.name === s.name ? { ...x, enabled: on } : x) ?? null)
+    try { setList(await skillsCall('PATCH', s.name, { enabled: on })) } catch (e) {
+      setList(l => l?.map(x => x.name === s.name ? { ...x, enabled: !on } : x) ?? null); toast(errText(e), 'error')
+    }
+  }
+  const builtin = list?.filter(s => s.source === 'builtin') ?? [], mine = list?.filter(s => s.source === 'user') ?? []
+  return (
+    <Section id="s-skills" title={t('技能')} desc={t('技能是写好的说明书，她碰到相关的事会自己翻出来看，比如怎么改设置、怎么连手机。关掉的她就不会去看。')}>
+      {err && <p className="state error" role="alert">{err}</p>}
+      {!list && !err && <div className="state" role="status"><span className="spinner" />{t('读取中…')}</div>}
+      {builtin.map(s => <Toggle key={s.name} label={s.name} desc={s.description} checked={s.enabled} onChange={v => void flip(s, v)} />)}
+      {mine.length > 0 && <span className="field-label set-sub">{t('你自己加的')}</span>}
+      {mine.map(s => (
+        <Toggle key={s.name} label={s.name} checked={s.enabled && !s.error} disabled={!!s.error} onChange={v => void flip(s, v)}
+          desc={s.error ? <span className="bad">{t('用不了：{reason}', { reason: s.error })}</span> : s.description} />
+      ))}
+      <details className="adv">
+        <summary>{t('怎么加自己的技能')}</summary>
+        <p className="hint">{t('在 OpenFish 的数据文件夹里有一个 skills 文件夹（没有就自己建一个）。每个技能放一个文件夹，里面一个 SKILL.md：开头写上 name 和 description，下面写正文。')}</p>
+        <p className="hint">{t('只能放文字，每个文件不超过 64 KB。她只会读，不会运行里面的任何程序。放进去以后重新打开这一页就能看到。')}</p>
+      </details>
+    </Section>
   )
 }
 

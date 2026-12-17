@@ -1,5 +1,5 @@
 import type { PetProfile, PetStatus } from './api.ts'
-import { t } from './i18n.ts'
+import { t, tk } from './i18n.ts'
 
 // ---------- art ----------
 const OUTFIT_SCENES = new Set(['anime', 'cook', 'eat', 'game_pc', 'game_tv', 'music', 'phone', 'plant', 'snack', 'sticker', 'tidy', 'window'])
@@ -21,10 +21,10 @@ export function sceneFor(status: PetStatus | null, now = new Date(), whale = tru
 }
 
 export const STICKERS: [string, string][] = Object.entries({
-  hi: '打招呼', morning: '早安', night: '晚安', hug: '抱抱', love: '喜欢', bixin: '比心', haha: '笑死', giggle: '偷笑',
-  smug: '得意', shy: '害羞', pout: '撅嘴', angry: '生气', cry: '大哭', wronged: '委屈', huh: '疑惑', shock: '震惊',
-  meh: '无语', sleepy: '困', hungry: '饿', cold: '好冷', sick: '不舒服', please: '拜托', thanks: '谢谢', thumbsup: '点赞',
-  roger: '收到', cheer: '加油', peek: '偷看', runaway: '溜了', slack: '摸鱼', missyou: '想你',
+  hi: tk('打招呼'), morning: tk('早安'), night: tk('晚安'), hug: tk('抱抱'), love: tk('喜欢'), bixin: tk('比心'), haha: tk('笑死'), giggle: tk('偷笑'),
+  smug: tk('得意'), shy: tk('害羞'), pout: tk('撅嘴'), angry: tk('生气'), cry: tk('大哭'), wronged: tk('委屈'), huh: tk('疑惑'), shock: tk('震惊'),
+  meh: tk('无语'), sleepy: tk('困'), hungry: tk('饿'), cold: tk('好冷'), sick: tk('不舒服'), please: tk('拜托'), thanks: tk('谢谢'), thumbsup: tk('点赞'),
+  roger: tk('收到'), cheer: tk('加油'), peek: tk('偷看'), runaway: tk('溜了'), slack: tk('摸鱼'), missyou: tk('想你'),
 })
 /** The name in the page language (the zh-CN one is the key, and what she writes as 【表情：…】). */
 export const stickerName = (id: string) => { const n = STICKERS.find(s => s[0] === id)?.[1]; return n ? t(n) : id }

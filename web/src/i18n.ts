@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from 'react'
-import { fmtAgo, fmtCompact, fmtDate, fmtNumber, getLang, LANG_NAMES, LANGS, onLangChange, resolveLang, setLang, t, tFor, type Lang } from '../../src/i18n/index.ts'
+import { fmtAgo, fmtCompact, fmtDate, fmtNumber, getLang, LANG_NAMES, LANGS, onLangChange, resolveLang, setLang, t, tFor, tk, type Lang } from '../../src/i18n/index.ts'
 
 // The page speaks config.ui.language ('system' = this browser's language: zh-TW/HK/Hant -> 繁體, other zh -> 简体, the rest English).
 // t('正在读设置…') with the zh-CN text as the key; t('给{name}换个头像', { name }). Dictionaries live in src/i18n (web: areas/web.ts).
 // A switch takes effect at once: the root calls useLang(), so the whole tree renders again.
 
-export { t, tFor, LANGS, LANG_NAMES, fmtAgo, fmtCompact, fmtDate, fmtNumber }
+export { t, tFor, tk, LANGS, LANG_NAMES, fmtAgo, fmtCompact, fmtDate, fmtNumber }
 export type { Lang }
 export type LangPref = Lang | 'system'
 
