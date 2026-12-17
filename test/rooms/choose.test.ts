@@ -61,7 +61,7 @@ test('a kid pet is never picked for romantic talk', () => {
 })
 
 test('"be quiet" stops the round', () => {
-  for (const s of ['你们别吵了', '都闭嘴', '安静点！', 'stop']) assert.ok(asksToStop(s), s)
+  for (const s of ['你们别吵了', '都闭嘴', '安静点！', 'stop', '你们都好吵']) assert.ok(asksToStop(s), s)
   for (const s of ['别吵了我在睡觉的时候你们在干嘛呀', '我不想停']) assert.ok(!asksToStop(s), s)
   assert.ok(planAnswer(inc('你们别吵了'), four(), rng(1), 0).stop)
 })

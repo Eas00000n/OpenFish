@@ -28,7 +28,7 @@ const LOW = /^[\s\p{P}\p{S}]*(?:哈+|嘿+|呵+|嗯+|哦+|噢+|喔+|啊+|好的?|
 const EVERYONE = /你们|大家|各位|有没有人|有人(?:知道|吗|在)|谁(?:知道|想|要|有|会|去|来)|都来|一起来|everyone|everybody|you guys|y'?all|anyone|all of you|guys\b/i
 const QUESTION = /[?？]|吗\s*$|呢\s*$|怎么|为什么|为啥|咋|啥|什么|哪|几[个点时]|what|how|why|who|where|when|which|should/i
 const ROMANCE = /恋爱|谈恋爱|喜欢你|爱你|亲亲|亲一下|么么哒|抱抱我|约会|表白|暧昧|男朋友|女朋友|男友|女友|老公|老婆|结婚|上床|做爱|性感|涩涩|色色|开车|黄段子|sexy|kiss|make out|date me|boyfriend|girlfriend|marry me|\bsex|nsfw|horny|nudes?/i
-const STOP = /^\s*(?:你们)?(?:都)?(?:先)?(?:别|不要|不许)(?:聊|说|吵|刷屏)了?|闭嘴|安静点?|停一下|停下|别吵了?|^\s*(?:stop|shut up|be quiet|quiet|enough)\b/i
+const STOP = /^\s*(?:你们)?(?:都)?(?:先)?(?:别|不要|不许)(?:聊|说|吵|刷屏)了?|闭嘴|安静点?|停一下|停下|别吵了?|(?:好|太|真)吵|^\s*(?:stop|shut up|be quiet|quiet|enough)\b/i
 const JOKE = /哈哈|笑死|233|hhh|xswl|lol|lmao|haha|😂|🤣/i
 
 export const isLow = (s: string) => s.length <= 8 && LOW.test(s)
@@ -195,18 +195,20 @@ export function similarity(a: string, b: string): number {
   for (const g of A) if (B.has(g)) inter++
   return inter / (A.size + B.size - inter || 1)
 }
-/** Says the same as one of the others just did. Very short lines (哈哈, ok) are allowed to repeat. */
+const LAUGH = /^(?:哈+|嘿+|嘻+|h+|233+|lol|lmao|haha+|xs|笑死)$/i
+/** Says the same as one of the others just did. Laughing together is fine; two 「嗯嗯」 in a row is an echo. */
 export function nearDuplicate(text: string, others: string[]): boolean {
   const x = norm(text)
-  if (x.length <= 3) return false
+  if (!x || LAUGH.test(x)) return false
   return others.some((o) => {
     const y = norm(o)
-    if (y.length <= 3) return false
+    if (!y) return false
+    if (x.length <= 3 || y.length <= 3) return x === y
     return similarity(x, y) >= 0.55 || (x.length >= 6 && (y.includes(x) || (x.includes(y) && y.length >= x.length * 0.7)))
   })
 }
 
-const ECHO_LEAD = /^(?:(?:我也?|me too[,!.]?\s*)?(?:同意|赞同|附议|认同|同上|\+1)(?:[^，,。！!？?\n]{0,12}(?:说的|的看法|的话|的观点))?[，,。！!~～\s]*|(?:就像|正如|如同|跟)[^，,。\n]{1,12}(?:说的|所说|讲的)(?:那样|一样)?[，,\s]*|楼上(?:说得对|说的对|\+1)[，,。！!\s]*|as \w+ (?:said|mentioned)[,.]?\s*|(?:i )?agree with \w+[,.!]?\s*|like \w+ said[,.]?\s*|what \w+ said[,.!]?\s*)/i
+const ECHO_LEAD = /^(?:(?:我也?|me too[,!.]?\s*)?(?:同意|赞同|附议|认同|同上|\+1)(?:楼上)?(?:[^，,。！!？?\n]{0,12}(?:说的|的看法|的话|的观点))?[，,。！!~～\s]*|(?:就像|正如|如同|跟)[^，,。\n]{1,12}(?:说的|所说|讲的)(?:那样|一样)?[，,\s]*|楼上(?:说得对|说的对|\+1)[，,。！!\s]*|as \w+ (?:said|mentioned)[,.]?\s*|(?:i )?agree with \w+[,.!]?\s*|like \w+ said[,.]?\s*|what \w+ said[,.!]?\s*)/i
 const SUMMARY = /^(?:总结一下|综上|总的来说|总而言之|所以大家|大家说的都|大家的意思|to sum up|in summary|so to summari[sz]e|overall,)/i
 
 /** Drops "as X said" openers, summaries and speaker tags the model may have copied from the transcript. '' = drop the bubble. */

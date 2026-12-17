@@ -10,7 +10,7 @@ import { t, tFor } from '../i18n/index.ts'
 import { hash, rng } from '../life/util.ts'
 import { realClock, type Clock } from './clock.ts'
 import { createStore, openRoomsDb, type MsgRow, type Relation, type Store } from './store.ts'
-import { type Cand, type Why, asksToStop, cleanBubble, growRelation, isRomantic, nearDuplicate, nicknames, planAnswer, planReaction, talkativeness } from './choose.ts'
+import { type Cand, type Why, asksToStop, cleanBubble, growRelation, isRomantic, nearDuplicate, similarity, nicknames, planAnswer, planReaction, talkativeness } from './choose.ts'
 import { createPetCtx, compactPetCtx, type Section } from './pctx.ts'
 import * as P from './prompt.ts'
 import { recallForRoom } from './privacy.ts'
@@ -478,7 +478,14 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     }
     // what others said just now: hers must not repeat it
     const recent = store.lastMsgs(roomId, 10).filter((m) => m.from !== p.id && m.from !== 'system' && m.text).map((m) => m.text)
-    const bubbles = shaped.map((b) => ({ ...b, text: cleanBubble(b.text, allNames) })).filter((b) => (b.text || b.sticker) && !(b.text && nearDuplicate(b.text, recent)))
+    const bubbles: typeof shaped = []
+    for (const b0 of shaped) {
+      const b = { ...b0, text: cleanBubble(b0.text, allNames) }
+      if (!b.text && !b.sticker) continue
+      // not what someone else just said, and not the same line twice herself
+      if (b.text && (nearDuplicate(b.text, recent) || bubbles.some((x) => x.text && similarity(x.text, b.text) >= 0.8))) continue
+      bubbles.push(b)
+    }
     if (bubbles.length < shaped.length) log(`${p.id} 的话和别人重复或者是复述，去掉了 ${shaped.length - bubbles.length} 条`)
     job.phase = 'speak'
     const posted: MsgRow[] = []
