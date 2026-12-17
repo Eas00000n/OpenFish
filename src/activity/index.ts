@@ -83,6 +83,9 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
     } catch {
       return false
     }
+    // not in the middle of a chat: nothing said by either side for 20 minutes
+    const last = Number((app.db.prepare('SELECT max(ts) AS t FROM bubbles').get() as any)?.t ?? 0)
+    if (now() - last < 20 * 60_000) return false
     if (rnd() > 0.2) return false
     lastSelf = now()
     try {
@@ -140,10 +143,11 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
         persona = personaBrief(app)
       } catch {}
       if (!persona) persona = app.life.persona().slice(0, 600)
-      const maxMs = opts.maxMs ?? Math.max(1, conf.computer.maxMinutes || 30) * 60_000
+      // read on every check, so a lower 「每次最多用多久」 also ends a session that is already running
+      const maxMs = () => opts.maxMs ?? Math.max(1, app.config.get().computer?.maxMinutes || 30) * 60_000
       session = createSession({
         app, driver, activity: a, site, persona, user, timeScale,
-        limits: { maxMs, maxCalls: opts.maxCalls ?? Math.ceil(maxMs / 60_000) * 10 },
+        limits: { get maxMs() { return maxMs() }, get maxCalls() { return opts.maxCalls ?? Math.ceil(maxMs() / 60_000) * 10 } },
         save(x, extra) {
           upsert.run(x.id, x.kind, x.title, x.goal, url ?? site.url ?? null, x.state, x.note, x.remarks, x.startedAt, x.endedAt ?? null, x.summary ?? null,
             JSON.stringify(extra?.seen ?? []), extra?.tokens ?? 0, extra?.calls ?? 0)

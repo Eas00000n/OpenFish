@@ -62,8 +62,12 @@ test('server: local trust, pairing, rate limit, settings masking, uploads, messa
     for (let i = 0; i < 5; i++) assert.equal((await call(p, 'POST', '/api/pair', { host: lan, body: { pin: '000000x' } })).status, 403)
     assert.equal((await call(p, 'POST', '/api/pair', { host: lan, body: { pin: pair.json.pin } })).status, 429)
 
-    // settings: masked/empty key = unchanged, unknown keys and wrong types dropped
-    const s1 = await call(p, 'PATCH', '/api/settings', { body: { provider: { apiKey: 'sk-••••6789', model: 'deepseek-flash' }, context: { maxTokens: 'x' }, bogus: 1 } })
+    // settings: masked/empty key = unchanged, unknown keys dropped, a wrong type refused as a whole in plain Chinese
+    const bad = await call(p, 'PATCH', '/api/settings', { body: { human: { typingSpeed: 3 }, context: { maxTokens: 'x' } } })
+    assert.equal(bad.status, 400)
+    assert.match(bad.json.error, /最多记住多少/)
+    assert.equal(app.config.get().human.typingSpeed, 9)
+    const s1 = await call(p, 'PATCH', '/api/settings', { body: { provider: { apiKey: 'sk-••••6789', model: 'deepseek-flash' }, bogus: 1 } })
     assert.equal(s1.status, 200)
     assert.equal(app.config.get().provider.apiKey, 'sk-secret-123456789')
     assert.equal(app.config.get().context.maxTokens, 256_000)

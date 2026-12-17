@@ -8,15 +8,15 @@ import qrcode from 'qrcode-generator'
 import type { App, Config } from '../types.ts'
 import type { CoreAgent } from './agent.ts'
 import type { CoreLlm } from './llm.ts'
-import { defaultConfig, isMasked, maskedConfig } from './config.ts'
+import { isMasked, maskedConfig } from './config.ts'
 import { SERVER_VERSION } from './version.ts'
 import { FileError, MAX_IMAGE_BYTES, readFileRef, saveFile } from './files.ts'
-import { PROVIDERS, keySlot, presetList } from './providers.ts'
+import { isProviderId, keySlot, presetList, presetOf } from './providers.ts'
+import { SettingsError, applySettings, cleanSettings } from './settings.ts'
 
 const WEB_DIST = resolve(fileURLToPath(new URL('../../web/dist', import.meta.url)))
 const WEB_PUBLIC = resolve(fileURLToPath(new URL('../../web/public', import.meta.url)))
 const THINKING = ['off', 'low', 'medium', 'high']
-const THEMES = ['system', 'light', 'dark', 'navy']
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
@@ -93,7 +93,8 @@ export async function startServer(app: App, opts: { port?: number; host?: string
         app.db.prepare('UPDATE devices SET last_seen = ? WHERE token_hash = ?').run(Date.now(), h)
       }
     }
-    return { local, paired, sameOrigin, ok: local || paired }
+    const lanOff = !local && !app.config.get().server.lan
+    return { local, paired: paired && !lanOff, sameOrigin, lanOff, ok: local || (paired && !lanOff) }
   }
 
   async function body(req: IncomingMessage, limit: number): Promise<Buffer> {
@@ -158,29 +159,13 @@ export async function startServer(app: App, opts: { port?: number; host?: string
     send(res, 200, { ok: true })
   }
 
-  /** Only known keys with the same type as the defaults; empty or masked keys mean "unchanged". */
-  function cleanSettings(p: any, def: any = defaultConfig(app.home)): any {
-    if (!p || typeof p !== 'object' || Array.isArray(p)) return undefined
-    const out: any = {}
-    for (const [k, v] of Object.entries(p)) {
-      if (!(k in def) || k === 'keys') continue
-      const d = def[k]
-      if (d && typeof d === 'object' && !Array.isArray(d)) {
-        const sub = cleanSettings(v, d)
-        if (sub && Object.keys(sub).length) out[k] = sub
-      } else if (Array.isArray(d) ? Array.isArray(v) && v.every((x) => typeof x === 'string') : typeof v === typeof d) {
-        if ((k === 'apiKey' || k === 'searchKey') && (v === '' || isMasked(v))) continue
-        if (typeof v === 'number' && !Number.isFinite(v)) continue
-        if (k === 'thinking' && !THINKING.includes(v as string)) continue
-        if (k === 'theme' && !THEMES.includes(v as string)) continue
-        if (k === 'fontScale') {
-          out[k] = Math.min(1.6, Math.max(0.7, v as number))
-          continue
-        }
-        out[k] = typeof v === 'string' ? v.trim() : v
-      }
-    }
-    return out
+  /** Settings that act at once: the LAN switch rebinds the server, switching computer use off stops what is running. */
+  async function afterSettings(before: Config, next: Config) {
+    if (next.server.lan !== before.server.lan && !opts.host) await rebind(next.server.lan ? '::' : '127.0.0.1')
+    const cur = app.activity?.current()
+    const running = cur && ['starting', 'running', 'waiting_user', 'paused'].includes(cur.state)
+    if (running && (!next.computer.enabled || (cur.kind === 'desktop' && !next.computer.desktop)))
+      await app.activity!.stop(cur.id).catch((e) => app.log('server', '关掉电脑操作时停下活动失败', e))
   }
 
   function needActivity() {
@@ -191,8 +176,8 @@ export async function startServer(app: App, opts: { port?: number; host?: string
   /** {providerId, baseUrl?, apiKey?} -> where to ask and with which key. A stored key is only used for its own host. */
   function target(b: any) {
     const c = app.config.get().provider
-    const providerId = typeof b.providerId === 'string' && (PROVIDERS[b.providerId] || b.providerId === 'custom') ? b.providerId : c.id
-    const baseUrl = String((typeof b.baseUrl === 'string' && b.baseUrl.trim()) || (providerId === c.id ? c.baseUrl : PROVIDERS[providerId]?.baseUrl) || '').trim()
+    const providerId = isProviderId(b.providerId) ? b.providerId : c.id
+    const baseUrl = String((typeof b.baseUrl === 'string' && b.baseUrl.trim()) || (providerId === c.id ? c.baseUrl : presetOf(providerId)?.baseUrl) || '').trim()
     const typed = typeof b.apiKey === 'string' && b.apiKey.trim() && !isMasked(b.apiKey) ? b.apiKey.trim() : ''
     const apiKey = typed || storedKey(c, providerId, baseUrl)
     return { providerId, baseUrl, apiKey }
@@ -202,34 +187,6 @@ export async function startServer(app: App, opts: { port?: number; host?: string
     if (c.keys?.[slot]) return c.keys[slot]
     // a key set only by env var or by an old config: valid for exactly the current provider and URL
     return id === c.id && baseUrl === c.baseUrl ? c.apiKey : ''
-  }
-
-  /**
-   * Provider changes: model, vision and context limit follow the model. (The key follows provider and host in config.patch.)
-   */
-  function settingsPatch(before: Config, p: any) {
-    const pv = p.provider
-    if (pv) {
-      const id = typeof pv.id === 'string' && (PROVIDERS[pv.id] || pv.id === 'custom') ? pv.id : before.provider.id
-      if (id !== before.provider.id && pv.baseUrl === undefined) pv.baseUrl = PROVIDERS[id]?.baseUrl ?? ''
-      pv.id = id
-      if (id !== before.provider.id && pv.model === undefined) pv.model = PROVIDERS[id]?.models[0]?.id ?? ''
-      if (pv.model !== undefined && pv.model !== before.provider.model) {
-        if (pv.utilityModel === undefined) pv.utilityModel = pv.model
-        const info = llm.modelInfo(id, pv.model)
-        if (pv.vision === undefined && info?.vision !== undefined) pv.vision = info.vision
-        const max = info?.contextTokens
-        const cur = p.context?.maxTokens ?? before.context.maxTokens
-        if (max && cur > max) p.context = { ...p.context, maxTokens: max }
-      }
-    }
-    if (p.context?.maxTokens !== undefined) p.context = { ...p.context, ...contextSizes(p.context.maxTokens, { ...before.provider, ...pv }) }
-    return p
-  }
-  function contextSizes(max: number, prov: Config['provider']) {
-    const limit = llm.modelInfo(prov.id, prov.model)?.contextTokens ?? 2_000_000
-    const m = Math.round(Math.min(limit, Math.max(16_000, max)))
-    return { maxTokens: m, ...llm.contextShape(m) }
   }
 
   async function avatars(): Promise<{ id: string; url: string; name: string }[]> {
@@ -261,7 +218,8 @@ export async function startServer(app: App, opts: { port?: number; host?: string
 
   async function api(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams, a: ReturnType<typeof access>) {
     const m = req.method ?? 'GET'
-    if (path === '/api/pair' && m === 'POST') return tryPair(req, res, (await json(req)).pin)
+    if (path === '/api/pair' && m === 'POST' && !a.lanOff) return tryPair(req, res, (await json(req)).pin)
+    if (a.lanOff) throw new HttpError(403, '电脑上的 OpenFish 关掉了「允许手机连接」，要在电脑上打开「设置 → 手机配对」重新允许')
     if (!a.ok) throw new HttpError(401, '这台设备还没配对。在电脑上打开 OpenFish →「设置」→「手机配对」，扫码或输入配对码', { needPair: true })
     if (m !== 'GET' && m !== 'HEAD' && !a.sameOrigin) throw new HttpError(403, '来源不对，拒绝了这个请求')
     const seg = path.split('/').filter(Boolean) // ['api', ...]
@@ -310,9 +268,17 @@ export async function startServer(app: App, opts: { port?: number; host?: string
       }
       case 'PATCH /api/settings': {
         const before = app.config.get()
-        const next = app.config.patch(settingsPatch(before, cleanSettings(await json(req)) ?? {}))
-        if (next.provider.apiKey !== before.provider.apiKey || next.provider.baseUrl !== before.provider.baseUrl) agent.kick()
+        let patch
+        try {
+          patch = applySettings(app, before, cleanSettings(await json(req)))
+        } catch (e) {
+          if (e instanceof SettingsError) throw new HttpError(400, e.message)
+          throw e
+        }
+        const next = app.config.patch(patch)
         if (next.provider.id !== before.provider.id || next.provider.model !== before.provider.model || next.context.maxTokens !== before.context.maxTokens) agent.settingsChanged?.()
+        agent.kick() // a key, model or sleep change may let waiting messages through
+        await afterSettings(before, next)
         return send(res, 200, maskedConfig(next))
       }
       case 'GET /api/providers':
@@ -326,7 +292,7 @@ export async function startServer(app: App, opts: { port?: number; host?: string
         const t = target(b)
         const c = app.config.get().provider
         const thinking = THINKING.includes(b.thinking) ? b.thinking : app.config.get().human.thinking
-        return send(res, 200, await llm.testKey({ ...t, model: String(b.model || (t.providerId === c.id ? c.model : PROVIDERS[t.providerId]?.models[0]?.id) || ''), thinking }))
+        return send(res, 200, await llm.testKey({ ...t, model: String(b.model || (t.providerId === c.id ? c.model : presetOf(t.providerId)?.models[0]?.id) || ''), thinking }))
       }
       case 'GET /api/avatars':
         return send(res, 200, await avatars())
@@ -362,7 +328,15 @@ export async function startServer(app: App, opts: { port?: number; host?: string
         const kinds = ['douyin', 'browse', 'desktop']
         if (!kinds.includes(b.kind)) throw new HttpError(400, '不知道要做什么')
         const goal = typeof b.goal === 'string' ? b.goal.slice(0, 500) : ''
-        return send(res, 200, await needActivity().start({ kind: b.kind, goal, ...(typeof b.url === 'string' && b.url ? { url: b.url } : {}) }))
+        const act = needActivity()
+        try {
+          return send(res, 200, await act.start({ kind: b.kind, goal, ...(typeof b.url === 'string' && b.url ? { url: b.url } : {}) }))
+        } catch (e) {
+          // switched off, no vision model, no window: the owner can fix it, so it is not a server error
+          const msg = String((e as Error)?.message ?? '')
+          if (/[一-鿿]/.test(msg)) throw new HttpError(400, msg)
+          throw e
+        }
       }
       case 'POST /api/activity/:id': {
         const act = needActivity()
@@ -488,6 +462,7 @@ export async function startServer(app: App, opts: { port?: number; host?: string
     try {
       if (path.startsWith('/api/')) return await api(req, res, path, url.searchParams, access(req))
       if (path.startsWith('/files/')) {
+        if (access(req).lanOff) throw new HttpError(403, '电脑上的 OpenFish 关掉了「允许手机连接」')
         if (!access(req).ok) throw new HttpError(401, '这台设备还没配对', { needPair: true })
         return await serveFile(res, path.slice(7))
       }
@@ -503,29 +478,55 @@ export async function startServer(app: App, opts: { port?: number; host?: string
   })
   server.keepAliveTimeout = 65_000
 
+  const listen = (p: number, h: string) =>
+    new Promise<void>((ok, fail) => {
+      const onErr = (e: NodeJS.ErrnoException) => {
+        server.off('listening', onOk)
+        fail(e)
+      }
+      const onOk = () => {
+        server.off('error', onErr)
+        ok()
+      }
+      server.once('error', onErr)
+      server.once('listening', onOk)
+      server.listen(p, h)
+    })
+  /** '::' falls back to IPv4 where IPv6 is missing. */
+  const listenAny = async (p: number, h: string) => {
+    try {
+      await listen(p, h)
+      return h
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      if ((code === 'EAFNOSUPPORT' || code === 'EADDRNOTAVAIL') && h === '::') return listen(p, '0.0.0.0').then(() => '0.0.0.0')
+      throw e
+    }
+  }
+  /** Same port, other interfaces. Open connections stay; on failure the old address is taken back. */
+  async function rebind(h: string) {
+    if (h === bound || (h === '::' && bound === '0.0.0.0')) return
+    server.close()
+    try {
+      bound = await listenAny(port, h)
+      app.log('server', h === '127.0.0.1' ? '只让这台电脑连' : '允许局域网里的设备连')
+    } catch (e) {
+      app.log('server', '切换局域网访问失败，保持原样', e)
+      bound = await listenAny(port, bound).catch(() => {
+        throw new Error('切换「允许手机连接」失败了，重启 OpenFish 试试')
+      })
+    }
+  }
+
   const want = opts.port ?? app.config.get().server.port
-  const host = opts.host ?? (app.config.get().server.lan ? '::' : '127.0.0.1')
+  let bound = opts.host ?? (app.config.get().server.lan ? '::' : '127.0.0.1')
   for (let p = want, tries = 0; ; p++, tries++) {
     try {
-      await new Promise<void>((ok, fail) => {
-        const onErr = (e: NodeJS.ErrnoException) => {
-          server.off('listening', onOk)
-          fail(e)
-        }
-        const onOk = () => {
-          server.off('error', onErr)
-          ok()
-        }
-        server.once('error', onErr)
-        server.once('listening', onOk)
-        server.listen(p, host)
-      })
+      bound = await listenAny(p, bound)
       port = (server.address() as { port: number }).port
       break
     } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code
-      if (code === 'EADDRINUSE' && tries < 20 && want !== 0) continue
-      if ((code === 'EAFNOSUPPORT' || code === 'EADDRNOTAVAIL') && host === '::') return startServer(app, { ...opts, host: '0.0.0.0' })
+      if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE' && tries < 20 && want !== 0) continue
       throw e
     }
   }

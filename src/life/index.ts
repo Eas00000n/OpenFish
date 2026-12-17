@@ -225,7 +225,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       const ev = v.plan.blocks.filter(b => b.event && b.end <= t).at(-1)
       lines.push(`这阵子${into.join('，')}。${ev ? `今天早些时候：${ev.event}。` : ''}`)
     }
-    if (t < S.drowsyUntil && respectSleep()) lines.push('你还迷迷糊糊的：回得短一点，可以有点起床气；但对方真有急事、让你干活或者情绪不好时，马上清醒过来好好回。')
+    if (t < S.drowsyUntil) lines.push('你还迷迷糊糊的：回得短一点，可以有点起床气；但对方真有急事、让你干活或者情绪不好时，马上清醒过来好好回。')
     const said = S.lastUserText
     if (crisis(said) && t - S.crisisAt < 10 * MIN) lines.push(CRISIS_NOTE)
     else if (S.crisisAt && t - S.crisisAt < DAY) lines.push(RECENT_NOTE)
@@ -246,10 +246,14 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     else if (optIn(text)) S.optedOut = false
     const { block } = where(t)
     if (block.asleep && !awakeOverride(t, block)) {
-      S.wokeAt = t
       const urgent = crisis(text) || low(text) || URGENT_RE.test(text)
-      S.drowsyUntil = respectSleep() && !urgent ? t + 10 * MIN : 0
-      if (block.end - block.start >= 3 * HOUR) diary(`睡着的时候被${U()}的消息叫醒了`, 'grumpy', t)
+      // 「到点就睡觉」 on: an ordinary message waits until she wakes up by herself (the agent holds it), an urgent one wakes her.
+      // Off: any message wakes her, a bit drowsy unless it is urgent.
+      if (!respectSleep() || urgent) {
+        S.wokeAt = t
+        S.drowsyUntil = urgent ? 0 : t + 10 * MIN
+        if (block.end - block.start >= 3 * HOUR) diary(`睡着的时候被${U()}的消息叫醒了`, 'grumpy', t)
+      }
     } else if (URGENT_RE.test(text) || crisis(text)) S.drowsyUntil = 0
     const day = dayKey(t)
     if (S.affDay !== day) { S.affDay = day; S.affToday = 0 }
@@ -264,7 +268,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const t = now()
     const out = shape(raw, {
       typingSpeed: app.config.get().human?.typingSpeed ?? 9, rand,
-      serious: !!S.crisisAt && t - S.crisisAt < DAY, drowsy: t < S.drowsyUntil && respectSleep(),
+      serious: !!S.crisisAt && t - S.crisisAt < DAY, drowsy: t < S.drowsyUntil,
     })
     if (out.moodDelta) {
       const decay = S.moodAt ? 0.5 ** ((t - S.moodAt) / (4 * HOUR)) : 0

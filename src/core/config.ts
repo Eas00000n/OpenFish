@@ -2,7 +2,8 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import type { Config, ConfigStore, DeepPartial } from '../types.ts'
-import { keySlot } from './providers.ts'
+import { keySlot, presetOf } from './providers.ts'
+import { contextShape } from './llm.ts'
 
 // DeepSeek (checked against api-docs.deepseek.com, 2026-12): `deepseek-flash` has a 1M context, vision,
 // tool calls, JSON output and prefix caching on by default. We keep the context at 256k by default anyway:
@@ -49,11 +50,53 @@ export function migrateConfig(raw: any): any {
   return raw
 }
 
+const ENUMS: [keyof Config, string, string[]][] = [
+  ['human', 'proactive', ['off', 'low', 'normal', 'high']], ['human', 'thinking', ['off', 'low', 'medium', 'high']], ['tools', 'approval', ['ask', 'auto']],
+  ['tools', 'searchProvider', ['auto', 'tavily', 'brave', 'bocha']], ['ui', 'theme', ['system', 'light', 'dark', 'navy']],
+]
+const RANGES: [keyof Config, string, number, number][] = [
+  ['human', 'typingSpeed', 1, 100], ['human', 'debounceMs', 0, 20_000], ['computer', 'maxMinutes', 1, 240], ['ui', 'fontScale', 0.7, 1.6],
+  ['context', 'maxTokens', 16_000, 2_000_000], ['server', 'port', 1024, 65_535],
+]
+/**
+ * A config file written by an older version (or edited by hand) may hold values that make no sense: each one
+ * falls back to its default, so the app starts and behaves as the settings page says.
+ */
+export function sanitizeConfig(c: Config, def: Config): Config {
+  const fix = (v: any, d: any): any => {
+    if (d && typeof d === 'object' && !Array.isArray(d)) {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return d
+      if (!Object.keys(d).length) return Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'string')) // provider.keys
+      const out: any = { ...v }
+      for (const k of Object.keys(d)) out[k] = fix(v[k], d[k])
+      return out
+    }
+    if (Array.isArray(d)) return Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : d
+    if (d === undefined) return v
+    return typeof v === typeof d && (typeof v !== 'number' || Number.isFinite(v)) ? v : d
+  }
+  const out = fix(c, def) as Config
+  const sec = (k: keyof Config) => out[k] as unknown as Record<string, unknown>
+  for (const [s, k, list] of ENUMS) if (sec(s)[k] !== undefined && !list.includes(sec(s)[k] as string)) sec(s)[k] = (def[s] as any)[k]
+  for (const [s, k, lo, hi] of RANGES) sec(s)[k] = Math.min(hi, Math.max(lo, sec(s)[k] as number))
+  out.server.port = Math.round(out.server.port)
+  if (out.provider.id !== 'custom' && !presetOf(out.provider.id)) out.provider.id = 'custom'
+  const preset = presetOf(out.provider.id)
+  if (!out.provider.baseUrl.trim() && preset) out.provider.baseUrl = preset.baseUrl
+  if (!out.provider.model.trim() && preset?.models[0]) out.provider.model = preset.models[0].id
+  if (!out.provider.utilityModel.trim()) out.provider.utilityModel = out.provider.model
+  if (!out.tools.workspace.trim()) out.tools.workspace = def.tools.workspace
+  const shape = contextShape(out.context.maxTokens)
+  const { reserveTokens: r, keepRecentTokens: k } = out.context
+  if (!(r > 0 && r < out.context.maxTokens / 2 && k > 0 && k < out.context.maxTokens / 2)) out.context = { ...out.context, ...shape }
+  return out
+}
+
 export function createConfig(home: string): ConfigStore {
   const file = join(home, 'config.json')
   let stored: Config = defaultConfig(home)
   try {
-    stored = deepMerge(stored, migrateConfig(JSON.parse(readFileSync(file, 'utf8'))))
+    stored = sanitizeConfig(deepMerge(stored, migrateConfig(JSON.parse(readFileSync(file, 'utf8')))), defaultConfig(home))
   } catch {}
   const save = () => {
     mkdirSync(home, { recursive: true })

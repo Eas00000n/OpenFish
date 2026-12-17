@@ -73,8 +73,21 @@ test('energy and hunger move with her day', async () => {
   assert.ok(evening < morning - 30, `energy ${morning} -> ${evening}`)
 })
 
-test('woken at night: grumpy and drowsy, a real need is answered at once, then back to sleep', async () => {
+test('「到点就睡觉」 on: an ordinary message does not wake her, a real need does (and not drowsy)', async () => {
   const f = fakeApp()
+  await f.life.hatch({ sleep: 'normal' })
+  f.clock.t = new Date(2026, 11, 16, 3, 0).getTime()
+  f.life.onUserMessage('睡了吗')
+  assert.equal(f.life.status().asleep, true, 'still asleep: the message waits for the morning')
+  f.clock.t += 5 * MIN
+  f.life.onUserMessage('帮我查一下明早的火车，急')
+  assert.equal(f.life.status().asleep, false)
+  assert.doesNotMatch(f.life.nowNote(), /迷迷糊糊/)
+})
+
+test('「到点就睡觉」 off — woken at night: grumpy and drowsy, a real need is answered at once, then back to sleep', async () => {
+  const f = fakeApp()
+  f.config.human.respectSleep = false
   await f.life.hatch({ sleep: 'normal' })
   f.clock.t = new Date(2026, 11, 16, 3, 0).getTime()
   assert.equal(f.life.status().asleep, true)

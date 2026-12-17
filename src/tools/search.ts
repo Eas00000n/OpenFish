@@ -127,9 +127,17 @@ export function relevant(q: string, hits: Hit[]): boolean {
 export const FREE_SOURCES: Source[] = [bing, duckduckgo, so360]
 const KEYED: Record<string, Source> = { tavily, brave, bocha }
 
+/** The settings page only has a key field: with 'auto' the service is told by the key itself (Tavily: tvly-, Brave: BSA…, else 博查). */
+export function keyedSource(provider: string | undefined, key: string): Source | undefined {
+  const p = String(provider ?? '').toLowerCase()
+  if (Object.hasOwn(KEYED, p)) return KEYED[p]
+  if (!key || (p && p !== 'auto')) return undefined
+  return /^tvly-/i.test(key) ? tavily : /^BSA/.test(key) ? brave : bocha
+}
+
 export async function search(app: App, q: string, n: number, recent: Recent, signal: AbortSignal, sources?: Source[]): Promise<{ source: string; hits: Hit[]; tried: string[] }> {
   const { searchProvider, searchKey } = app.config.get().tools
-  const keyed = KEYED[searchProvider?.toLowerCase()]
+  const keyed = keyedSource(searchProvider, searchKey)
   const list = sources ?? [...(keyed && searchKey ? [keyed] : []), ...FREE_SOURCES]
   const tried: string[] = []
   for (const s of list) {

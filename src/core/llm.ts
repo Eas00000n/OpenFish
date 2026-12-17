@@ -1,7 +1,7 @@
 import type { App, Config, Llm, LlmMessage, LlmPart, LlmRequest, LlmResult, LlmToolDef, LlmUsage, ModelInfo, ThinkingLevel } from '../types.ts'
 import { dataUrl, fileInfo } from './files.ts'
 import { kvGet, kvSet } from './db.ts'
-import { PROVIDERS, anthropicThinking, findModel, flavorOf, type Flavor } from './providers.ts'
+import { anthropicThinking, findModel, flavorOf, presetOf, type Flavor } from './providers.ts'
 
 export type LlmErrorCode = 'no_key' | 'auth' | 'balance' | 'rate' | 'network' | 'timeout' | 'server' | 'context' | 'bad_request' | 'aborted'
 const MESSAGES: Record<LlmErrorCode, string> = {
@@ -351,7 +351,7 @@ export function createLlm(app: LlmApp): CoreLlm {
   const llm: CoreLlm = {
     hasKey: () => {
       const c = app.config.get().provider
-      return !!c.apiKey || (!!c.baseUrl && (PROVIDERS[c.id] ? !PROVIDERS[c.id].needsKey : true))
+      return !!c.apiKey || (!!c.baseUrl && (presetOf(c.id) ? !presetOf(c.id)!.needsKey : true))
     },
     body(r) {
       return buildBody(r, resolve(app.config.get().provider, r.model))
@@ -363,7 +363,8 @@ export function createLlm(app: LlmApp): CoreLlm {
       const body = buildBody(r, p)
       const est = rawCount(r.messages) + (r.tools ? rawTextTokens(JSON.stringify(r.tools)) : 0)
       const t0 = Date.now()
-      const waits = [1000, 3000, 7000, 15000]
+      const scale = Number(process.env.OPENFISH_RETRY_SCALE ?? 1) // tests: 0.01
+      const waits = [1000, 3000, 7000, 15000].map((w) => w * scale)
       for (let attempt = 0; ; attempt++) {
         try {
           const j = await once(chatUrl(p.flavor, p.baseUrl), headersFor(p.flavor, p.key), body, r.signal, r.timeoutMs ?? 240_000)
@@ -390,7 +391,7 @@ export function createLlm(app: LlmApp): CoreLlm {
     },
     countTokens: (m) => Math.ceil(rawCount(m) * calib),
     async testKey(t) {
-      const preset = PROVIDERS[t.providerId]
+      const preset = presetOf(t.providerId)
       if (!t.baseUrl) return { ok: false, message: '还没有填接口地址' }
       if (!t.apiKey && (preset?.needsKey ?? false)) return { ok: false, message: MESSAGES.no_key }
       if (!t.model) return { ok: false, message: '还没有选模型' }
@@ -412,7 +413,7 @@ export function createLlm(app: LlmApp): CoreLlm {
       }
     },
     async listModels(t) {
-      const preset = PROVIDERS[t.providerId]
+      const preset = presetOf(t.providerId)
       const fallback = { models: preset?.models ?? [], source: 'preset' as const }
       if (!t.baseUrl || (!t.apiKey && (preset?.needsKey ?? false))) return fallback
       const fl = flavorOf(t.providerId)

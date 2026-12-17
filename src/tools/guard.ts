@@ -48,8 +48,10 @@ export function createGuard(app: App) {
 
   /** Reason in Chinese when this path must never be touched, else null. */
   function blocked(real: string): string | null {
-    const ws = workspaceDir(app) // may sit inside the data dir; that part is fine
-    if (!isInside(real, ws) && blockedDirs().some((d) => isInside(real, d))) return '这个位置放的是密码、密钥、浏览器资料或者我自己的数据，不能碰。'
+    const ws = workspaceDir(app)
+    // A workspace may sit inside a blocked place (e.g. the data dir) and stays usable; a workspace that contains one
+    // (the whole disk, the home folder) does not unlock it.
+    if (blockedDirs().some((d) => isInside(real, d) && !(isInside(real, ws) && isInside(ws, d)))) return '这个位置放的是密码、密钥、浏览器资料或者我自己的数据，不能碰。'
     if (SECRET_FILE.test(path.basename(real))) return '这个文件看起来是密钥或密码文件，不能碰。'
     return null
   }

@@ -93,6 +93,9 @@ export const PROVIDERS: Record<string, ProviderPreset> = {
 }
 
 export const presetList = (): ProviderPreset[] => Object.values(PROVIDERS)
+/** Own keys only: ids come from the network, and PROVIDERS['__proto__'] must not count. */
+export const presetOf = (id: string): ProviderPreset | undefined => (Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id] : undefined)
+export const isProviderId = (id: unknown): id is string => typeof id === 'string' && (id === 'custom' || !!presetOf(id))
 
 const originOf = (u: string) => {
   try {
@@ -108,14 +111,14 @@ export const sameOrigin = (a: string, b: string) => !!originOf(a) && originOf(a)
  * otherwise `id@host`. So a key only ever goes to the host it was entered for.
  */
 export function keySlot(id: string, baseUrl: string): string {
-  const p = PROVIDERS[id]
+  const p = presetOf(id)
   if (p?.baseUrl && sameOrigin(baseUrl, p.baseUrl)) return id
   const o = originOf(baseUrl)
   return o ? `${id}@${o.replace(/^https?:\/\//, '')}` : id
 }
 
 export function findModel(c: Pick<Config['provider'], 'id' | 'model'>, model = c.model): ModelInfo | undefined {
-  return PROVIDERS[c.id]?.models.find((x) => x.id === model)
+  return presetOf(c.id)?.models.find((x) => x.id === model)
 }
 
 // ---------- the differences between providers, in one place ----------
@@ -164,7 +167,7 @@ export const FLAVORS: Record<string, Flavor> = {
   lmstudio: openaiLike({ json: false }),
   custom: openaiLike({ thinking: (l, model) => (/deepseek/i.test(model) ? deepseekThinking(l) : effort(l, { low: 'low', medium: 'medium', high: 'high' })) }),
 }
-export const flavorOf = (id: string): Flavor => FLAVORS[id] ?? FLAVORS.custom
+export const flavorOf = (id: string): Flavor => (Object.hasOwn(FLAVORS, id) ? FLAVORS[id] : FLAVORS.custom)
 
 /** Anthropic thinking per model family (adaptive + effort; how "off" works differs). */
 export function anthropicThinking(level: ThinkingLevel, model: string): Record<string, unknown> {
