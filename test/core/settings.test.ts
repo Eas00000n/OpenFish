@@ -42,7 +42,7 @@ interface Opts { clock?: { t: number }; desktop?: ScreenDriver; lanHost?: boolea
 async function boot(home: string, mock: MockServer, o: Opts = {}) {
   const app = createBaseApp(home, { quiet: true }) as App & ReturnType<typeof createBaseApp>
   if (o.first !== false)
-    app.config.patch({ provider: { baseUrl: mock.url, apiKey: 'test', vision: true }, human: { debounceMs: 30, typingSpeed: 100 }, tools: { workspace: tmp('of-ws-') } })
+    app.config.patch({ provider: { baseUrl: mock.url, apiKey: 'test', vision: true }, human: { debounceMs: 30, typingSpeed: 100 }, tools: { workspace: tmp('of-ws-') }, ui: { language: 'zh-CN' } }) // Chinese pet whatever the OS language
   const clock = o.clock
   app.tools = createTools(app)
   app.memory = createMemory(app)

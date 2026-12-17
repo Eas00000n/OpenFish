@@ -12,6 +12,7 @@ import type { Activity } from '../../src/types.ts'
 import { createBrowserDriver, type BrowserDriver } from './browser-driver.ts'
 import { SERVER_VERSION } from '../../src/core/version.ts'
 import { setLang, t } from '../../src/i18n/index.ts'
+import { migrateConfig } from '../../src/core/config.ts'
 import type { ShellEvent, ShellInfo, ShellPet, ShellRoom } from './shell-types.ts'
 
 const mac = process.platform === 'darwin'
@@ -96,7 +97,7 @@ const startHidden = process.argv.includes('--hidden') || (mac && app.getLoginIte
 async function boot() {
   loadState()
   try {
-    setLang(JSON.parse(readFileSync(join(HOME, 'config.json'), 'utf8')).ui?.language ?? 'system')
+    setLang(migrateConfig(JSON.parse(readFileSync(join(HOME, 'config.json'), 'utf8'))).ui?.language ?? 'system')
   } catch {
     setLang('system')
   }

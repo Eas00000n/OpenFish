@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { request } from 'node:http'
-import { startMock } from '../mock-llm.ts'
+import { startMock, type MockServer } from '../mock-llm.ts'
 import { startOpenFish } from '../../src/main.ts'
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)))
@@ -75,16 +75,18 @@ const fromLan = (port: number, cookie?: string) => new Promise<number>((ok, fail
   req.on('error', fail)
   req.end()
 })
-/** Waits until the chat stops changing (a turn with tool steps updates its first bubble at the end). */
-async function settled(api: ReturnType<typeof client>) {
+/** Waits until the chat and the model calls stop changing (a turn with tool steps updates its first bubble at the end). */
+async function settled(api: ReturnType<typeof client>, mock: MockServer) {
   let last = ''
-  for (let same = 0; same < 6; ) {
+  let msgs: any[] = []
+  for (let same = 0; same < 12; ) {
     await sleep(150)
-    const now = JSON.stringify((await api('GET', '/api/messages?limit=200')).json)
+    msgs = (await api('GET', '/api/messages?limit=200')).json
+    const now = JSON.stringify(msgs) + mock.requests.length
     same = now === last ? same + 1 : 0
     last = now
   }
-  return JSON.parse(last)
+  return msgs
 }
 const freePort = () => 20_000 + Math.floor(Math.random() * 20_000)
 
@@ -117,8 +119,11 @@ test('a round-2 data folder: everything survives the upgrade, the prefix stays, 
     const paired = await api('POST', '/api/pair', { pin })
     const cookie = String(paired.headers.get('set-cookie')).split(';')[0]
     assert.match(cookie, /^of_pair=/)
-    const oldHistory = await settled(api)
+    const oldHistory = await settled(api, mock)
     const oldMemory = (await api('GET', '/api/memory')).json
+    // the owner's own words in the persona
+    const edited = (await api('GET', '/api/persona')).json.text + '\n她特别怕打雷，一打雷就钻进被子里。'
+    assert.equal((await api('PUT', '/api/persona', { text: edited })).status, 200)
     const oldPersona = (await api('GET', '/api/persona')).json.text
     await sleep(300)
     await stopOld(old)
@@ -137,10 +142,17 @@ test('a round-2 data folder: everything survives the upgrade, the prefix stays, 
       assert.equal(boot.config.ui.theme, 'dark')
       assert.equal(boot.config.context.maxTokens, 128_000)
       assert.deepEqual(boot.pets.map((p: any) => p.id), ['main'])
+      assert.equal(boot.pets[0].lang, 'zh-CN', 'a pet from round 2 keeps speaking Chinese whatever the OS language')
+      // the installation was set up in Chinese: the UI stays Chinese too (run this with LC_ALL=en_US.UTF-8 to see it)
+      assert.equal(boot.language, 'zh-CN')
+      assert.equal((await api('GET', '/api/settings')).json.ui.language, 'zh-CN')
+      assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).ui.language, 'zh-CN')
       assert.equal(boot.pets[0].profile.name, name)
       assert.deepEqual((await api('GET', '/api/messages?limit=200')).json, oldHistory)
       assert.deepEqual((await api('GET', '/api/memory')).json.map((m: any) => m.text).sort(), oldMemory.map((m: any) => m.text).sort())
-      assert.equal((await api('GET', '/api/persona')).json.text, oldPersona)
+      // an edited persona keeps every word of the owner (a new build may only add its own short blocks)
+      const persona = (await api('GET', '/api/persona')).json.text as string
+      for (const line of oldPersona.split('\n').filter((l: string) => l.trim())) assert.ok(persona.includes(line), 'persona line kept: ' + line.slice(0, 40))
       // the key is still there (masked) and still bound to the mock's address
       assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).provider.apiKey, KEY)
       // the paired phone still works from the LAN side
@@ -158,10 +170,22 @@ test('a round-2 data folder: everything survives the upgrade, the prefix stays, 
       // the archived part of the old request (everything but its volatile last user message) comes back byte for byte
       const keep = oldChat.slice(0, oldChat.length - 1)
       assert.equal(JSON.stringify(newChat.slice(0, keep.length)), JSON.stringify(keep))
-      // the persona (first system message) is unchanged
-      assert.equal(first.messages[0].content, lastOld.messages[0].content)
-      // when the tools did not change, the frozen prefix (persona, misc, tools) is the same too
-      if (JSON.stringify(first.tools) === JSON.stringify(lastOld.tools)) assert.equal(first.messages[1].content, lastOld.messages[1].content)
+      // the frozen part (persona, rules + memory, tools) only changes together with a new segment, and only because
+      // this build brings new tools (skills); then it is rebuilt once, otherwise it is the same to the byte
+      if (JSON.stringify(first.tools) === JSON.stringify(lastOld.tools)) {
+        assert.equal(first.messages[0].content, lastOld.messages[0].content)
+        assert.equal(first.messages[1].content, lastOld.messages[1].content)
+      } else {
+        const names = (b: any) => (b.tools ?? []).map((x: any) => x.function?.name).sort()
+        assert.ok(names(first).length > names(lastOld).length, 'tools were added')
+        // the next request after that starts with the whole first one again
+        const m = mock.requests.length
+        await api('POST', '/api/messages', { text: '再说一句' })
+        await waitFor(async () => mock.requests.length > m)
+        const second = mock.requests.slice(m).find((r) => r.body.messages?.[0]?.role === 'system')!.body
+        assert.equal(JSON.stringify(second.messages.slice(0, first.messages.length - 1)), JSON.stringify(first.messages.slice(0, -1)))
+        assert.equal(JSON.stringify(second.tools), JSON.stringify(first.tools))
+      }
 
       // a second pet does not touch the first one's data
       const egg = (await api('POST', '/api/pets')).json
@@ -180,7 +204,7 @@ test('a round-2 data folder: everything survives the upgrade, the prefix stays, 
       assert.equal(boot.hasKey, true)
       assert.equal(boot.config.ui.fontScale, 1.2)
       assert.equal(await fromLan(port, cookie), 200)
-      const h = await settled(api)
+      const h = await settled(api, mock)
       await api('POST', '/api/messages', { text: '又回到旧版本了' })
       await waitFor(async () => (await api('GET', '/api/messages?limit=200')).json.length > h.length + 1)
       await stopOld(old)
@@ -191,4 +215,18 @@ test('a round-2 data folder: everything survives the upgrade, the prefix stays, 
   } finally {
     await mock.close()
   }
+})
+
+test('language: a set-up installation without a language stays Chinese, a fresh one starts at system', async () => {
+  const { createConfig } = await import('../../src/core/config.ts')
+  const { writeFileSync } = await import('node:fs')
+  const old = mkdtempSync(join(tmpdir(), 'of-lang-old-'))
+  writeFileSync(join(old, 'config.json'), JSON.stringify({ onboarded: true, ui: { fontScale: 1 } }))
+  assert.equal(createConfig(old).get().ui.language, 'zh-CN')
+  assert.equal(JSON.parse(readFileSync(join(old, 'config.json'), 'utf8')).ui.language, 'zh-CN')
+  const fresh = mkdtempSync(join(tmpdir(), 'of-lang-new-'))
+  assert.equal(createConfig(fresh).get().ui.language, 'system')
+  const chosen = mkdtempSync(join(tmpdir(), 'of-lang-en-'))
+  writeFileSync(join(chosen, 'config.json'), JSON.stringify({ onboarded: true, ui: { language: 'en' } }))
+  assert.equal(createConfig(chosen).get().ui.language, 'en')
 })

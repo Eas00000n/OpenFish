@@ -45,6 +45,9 @@ export function migrateConfig(raw: any): any {
   if (p && !isObj(p.keys)) p.keys = p.apiKey ? { [keySlot(p.id, String(p.baseUrl ?? ''))]: p.apiKey } : {}
   const ui: any = isObj(raw.ui) ? raw.ui : null
   if (ui && !('theme' in ui) && ui.fontScale === 1.15) ui.fontScale = 1 // the old default was too big
+  // Before languages existed everyone used it in Chinese, whatever the computer's language: an installation that
+  // is already set up keeps Chinese. Only a fresh install starts at 'system' (the first-run screen asks).
+  if (raw.onboarded === true && !(ui && typeof ui.language === 'string')) raw.ui = { ...(ui ?? {}), language: 'zh-CN' }
   const h: any = isObj(raw.human) ? raw.human : null
   if (h && h.thinking !== undefined && !['off', 'low', 'medium', 'high'].includes(h.thinking)) h.thinking = 'low'
   return raw
