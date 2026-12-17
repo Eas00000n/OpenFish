@@ -1,0 +1,347 @@
+// The `browser` ScreenDriver: her own window with its own persistent profile, separate from the user's browser.
+// Runs in Electron's main process. Screenshots are JPEG in CSS pixels of the page (about 1280 wide);
+// all coordinates she sends are in the pixels of the latest screenshot.
+import { BaseWindow, WebContentsView, ipcMain, session, type WebContents, type Rectangle } from 'electron'
+import { join } from 'node:path'
+import type { Activity, ScreenAction, ScreenDriver } from '../../src/types.ts'
+import { keyEvents, parseChord } from './keys.ts'
+
+export const PARTITION = 'persist:fish-browser'
+const BAR_H = 40
+const PAGE_W = 1280, PAGE_H = 800
+const SHOT_W = 1280
+
+export type BarCommand = 'pause' | 'continue' | 'stop' | 'resume' | 'sound'
+export interface BrowserDriverOptions {
+  assets: string // folder with bar.html and bar-preload.cjs
+  name?: () => string // her name for the bar
+  icon?: string
+  onCommand?: (cmd: BarCommand, activityId?: string) => void // 停下 / 我登录好了 from the bar
+  log?: (msg: string, extra?: unknown) => void
+}
+export interface BrowserDriver extends ScreenDriver {
+  setActivity(a: Activity | null): void
+  window(): BaseWindow | null
+  readonly paused: boolean
+  setPaused(p: boolean): void
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+const jitter = (a: number, b: number) => a + Math.random() * (b - a)
+
+export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
+  let win: BaseWindow | null = null
+  let bar: WebContentsView | null = null
+  let page: WebContentsView | null = null
+  let shot = { w: SHOT_W, cssW: PAGE_W } // scale of the latest screenshot
+  let paused = false
+  let waiters: { ok: () => void; no: (e: Error) => void }[] = []
+  let activity: Activity | null = null
+  let sessionReady = false
+  const log = o.log ?? (() => {})
+
+  function setupSession() {
+    if (sessionReady) return
+    sessionReady = true
+    const s = session.fromPartition(PARTITION)
+    s.on('will-download', (e, item) => {
+      e.preventDefault()
+      log(`拒绝下载 ${item.getFilename()}`)
+    })
+    // Only what a video site needs to look right; no camera, mic, location or notifications.
+    const allowed = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock'])
+    s.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.has(perm)))
+    s.setPermissionCheckHandler((_wc, perm) => allowed.has(perm))
+  }
+
+  function barState() {
+    if (!bar || bar.webContents.isDestroyed()) return
+    const a = activity && !['done', 'stopped', 'error'].includes(activity.state) ? activity : null
+    bar.webContents.send('fishbar:state', {
+      name: o.name?.() || '大肥鱼',
+      active: !!a,
+      paused,
+      waiting: a?.state === 'waiting_user' ? a.note || '等你在这个窗口里登录，好了点「我好了」' : '',
+      activityId: a?.id,
+      sound: page ? !page.webContents.isAudioMuted() : false,
+    })
+  }
+
+  function layout() {
+    if (!win || !bar || !page) return
+    const { width, height } = win.getContentBounds()
+    bar.setBounds({ x: 0, y: 0, width, height: BAR_H })
+    page.setBounds({ x: 0, y: BAR_H, width, height: Math.max(100, height - BAR_H) })
+  }
+
+  function onBar(e: Electron.IpcMainEvent, cmd: BarCommand) {
+    if (!bar || e.sender !== bar.webContents) return
+    if (cmd === 'pause') setPaused(true)
+    else if (cmd === 'continue') setPaused(false)
+    else if (cmd === 'sound' && page) page.webContents.setAudioMuted(!page.webContents.isAudioMuted())
+    else if (cmd === 'stop') {
+      setPaused(false)
+      o.onCommand?.('stop', activity?.id)
+    } else if (cmd === 'resume') o.onCommand?.('resume', activity?.id)
+    barState()
+  }
+
+  function ensure(): WebContents {
+    if (win && page && !win.isDestroyed()) return page.webContents
+    setupSession()
+    win = new BaseWindow({
+      width: PAGE_W, height: PAGE_H + BAR_H, useContentSize: true, minWidth: 480, minHeight: 360,
+      title: `${o.name?.() || '大肥鱼'}的浏览器`, show: false, backgroundColor: '#ffffff', icon: o.icon,
+    })
+    bar = new WebContentsView({
+      webPreferences: { preload: join(o.assets, 'bar-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+    })
+    page = new WebContentsView({
+      webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false },
+    })
+    win.contentView.addChildView(page)
+    win.contentView.addChildView(bar)
+    layout()
+    win.on('resize', layout)
+    const wc = page.webContents
+    wc.setAudioMuted(true)
+    wc.setWindowOpenHandler(({ url }) => {
+      if (/^https?:/i.test(url)) void wc.loadURL(url).catch(() => {})
+      return { action: 'deny' }
+    })
+    wc.on('will-navigate', (e) => {
+      if (!/^(https?|about|data|blob):/i.test(e.url)) e.preventDefault() // app links such as bytedance://
+    })
+    wc.on('will-redirect', (e) => {
+      if (!/^https?:/i.test(e.url)) e.preventDefault()
+    })
+    wc.on('page-title-updated', (_e, t) => win?.setTitle(`${o.name?.() || '大肥鱼'}的浏览器 · ${t}`))
+    wc.on('render-process-gone', (_e, d) => log(`她的浏览器页面崩了：${d.reason}`))
+    wc.on('audio-state-changed', barState)
+    const bwc = bar.webContents
+    ipcMain.on('fishbar:cmd', onBar)
+    bwc.on('did-finish-load', barState)
+    void bwc.loadFile(join(o.assets, 'bar.html'))
+    bwc.setWindowOpenHandler(() => ({ action: 'deny' }))
+    bwc.on('will-navigate', (e) => e.preventDefault())
+    const self = win
+    win.on('closed', () => {
+      ipcMain.off('fishbar:cmd', onBar)
+      if (win !== self) return // closed by close()
+      const wasActive = activity && !['done', 'stopped', 'error'].includes(activity.state)
+      win = bar = page = null
+      release(new Error('她的浏览器窗口被关掉了'))
+      if (wasActive) o.onCommand?.('stop', activity?.id)
+    })
+    return wc
+  }
+
+  function setPaused(p: boolean) {
+    paused = p
+    if (!p) {
+      for (const w of waiters) w.ok()
+      waiters = []
+    }
+    barState()
+  }
+  function release(e: Error) {
+    paused = false
+    for (const w of waiters) w.no(e)
+    waiters = []
+  }
+  const notPaused = () => (paused ? new Promise<void>((ok, no) => waiters.push({ ok, no })) : Promise.resolve())
+
+  function pageSize(): Rectangle {
+    return page!.getBounds()
+  }
+  /** Screenshot pixels -> CSS pixels of the page. */
+  const css = (x: number, y: number) => {
+    const k = shot.cssW / shot.w
+    return { x: Math.round(x * k), y: Math.round(y * k) }
+  }
+
+  async function mouse(wc: WebContents, a: { x: number; y: number }, button: 'left' | 'right', clickCount: number) {
+    const p = css(a.x, a.y)
+    wc.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y })
+    await sleep(jitter(30, 80))
+    wc.sendInputEvent({ type: 'mouseDown', x: p.x, y: p.y, button, clickCount })
+    await sleep(jitter(40, 110))
+    wc.sendInputEvent({ type: 'mouseUp', x: p.x, y: p.y, button, clickCount })
+  }
+
+  async function loadAndWait(wc: WebContents, url: string) {
+    const done = wc.loadURL(url).catch((e: Error & { code?: string }) => {
+      if (!/ERR_ABORTED/.test(String(e.code ?? e.message))) throw new Error(`打不开这个网址：${url}（${e.code ?? e.message}）`)
+    })
+    await Promise.race([done, sleep(20_000)])
+  }
+
+  const driver: BrowserDriver = {
+    kind: 'browser',
+    get paused() {
+      return paused
+    },
+    window: () => win,
+    setPaused,
+    setActivity(a) {
+      activity = a
+      if (a && ['done', 'stopped', 'error'].includes(a.state)) setPaused(false)
+      barState()
+    },
+    async available() {
+      return { ok: true }
+    },
+    async open(url) {
+      const wc = ensure()
+      if (!win!.isVisible()) {
+        win!.showInactive() // shows her window without taking the keyboard away from the user
+        if (win!.isMinimized()) win!.restore()
+      }
+      if (url) await loadAndWait(wc, url)
+      else if (!wc.getURL()) await loadAndWait(wc, 'about:blank')
+    },
+    async screenshot() {
+      const wc = ensure()
+      const { width, height } = pageSize()
+      let img = await wc.capturePage(undefined, { stayHidden: false, stayAwake: true })
+      if (img.isEmpty()) throw new Error('截不到她浏览器的画面（窗口可能被最小化了）')
+      const w = Math.min(SHOT_W, width)
+      const h = Math.round((height * w) / width)
+      img = img.resize({ width: w, height: h, quality: 'good' })
+      shot = { w, cssW: width }
+      return { data: img.toJPEG(80), mime: 'image/jpeg', width: w, height: h }
+    },
+    async act(a: ScreenAction) {
+      const wc = ensure()
+      if (a.type !== 'wait') await notPaused()
+      switch (a.type) {
+        case 'click':
+          return mouse(wc, a, 'left', 1)
+        case 'right_click':
+          return mouse(wc, a, 'right', 1)
+        case 'double_click':
+          await mouse(wc, a, 'left', 1)
+          await sleep(jitter(60, 120))
+          return mouse(wc, a, 'left', 2)
+        case 'move': {
+          const p = css(a.x, a.y)
+          wc.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y })
+          return
+        }
+        case 'drag': {
+          const p = css(a.x, a.y), q = css(a.toX, a.toY)
+          wc.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y })
+          wc.sendInputEvent({ type: 'mouseDown', x: p.x, y: p.y, button: 'left', clickCount: 1 })
+          const steps = 12
+          for (let i = 1; i <= steps; i++) {
+            await sleep(jitter(12, 25))
+            const x = Math.round(p.x + ((q.x - p.x) * i) / steps), y = Math.round(p.y + ((q.y - p.y) * i) / steps)
+            wc.sendInputEvent({ type: 'mouseMove', x, y, button: 'left', modifiers: ['leftbuttondown'] })
+          }
+          wc.sendInputEvent({ type: 'mouseUp', x: q.x, y: q.y, button: 'left', clickCount: 1 })
+          return
+        }
+        case 'scroll': {
+          const p = css(a.x, a.y)
+          const k = shot.cssW / shot.w
+          wc.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y })
+          // A few wheel notches instead of one jump, like a hand on a mouse wheel. Positive dy scrolls down.
+          const n = Math.max(1, Math.min(8, Math.ceil(Math.max(Math.abs(a.dx), Math.abs(a.dy)) * k / 120)))
+          for (let i = 0; i < n; i++) {
+            wc.sendInputEvent({ type: 'mouseWheel', x: p.x, y: p.y, deltaX: (-a.dx * k) / n, deltaY: (-a.dy * k) / n, canScroll: true })
+            await sleep(jitter(25, 60))
+          }
+          return
+        }
+        case 'type': {
+          const text = String(a.text ?? '')
+          if (text.length > 200) return wc.insertText(text)
+          for (const ch of text) {
+            await wc.insertText(ch)
+            await sleep(jitter(35, 110))
+          }
+          return
+        }
+        case 'key': {
+          const k = a.keys.trim().toLowerCase().replace(/\s/g, '')
+          // There is no address bar or toolbar, so the usual browser shortcuts are done here.
+          if (k === 'alt+arrowleft' || k === 'cmd+[' || k === 'browserback') return void (wc.navigationHistory.canGoBack() && wc.navigationHistory.goBack())
+          if (k === 'alt+arrowright' || k === 'cmd+]') return void (wc.navigationHistory.canGoForward() && wc.navigationHistory.goForward())
+          if (k === 'cmd+r' || k === 'ctrl+r' || k === 'f5') return wc.reload()
+          for (const ev of keyEvents(parseChord(a.keys))) {
+            wc.sendInputEvent(ev)
+            await sleep(jitter(15, 40))
+          }
+          return
+        }
+        case 'wait':
+          return sleep(Math.max(0, Math.min(30_000, a.ms)))
+      }
+    },
+    async info() {
+      if (!page || !win) return { title: '', url: undefined, audio: false }
+      const wc = page.webContents
+      return { title: wc.getTitle(), url: wc.getURL() || undefined, audio: !wc.isAudioMuted() }
+    },
+    async text() {
+      const wc = ensure()
+      return String(await wc.executeJavaScriptInIsolatedWorld(1001, [{ code: VISIBLE_TEXT }]).catch(() => ''))
+    },
+    async at(x, y) {
+      const wc = ensure()
+      const p = css(x, y)
+      const r = await wc.executeJavaScriptInIsolatedWorld(1001, [{ code: `(${AT_POINT})(${p.x}, ${p.y})` }]).catch(() => null)
+      return r && typeof r === 'object' ? r : null
+    },
+    async close() {
+      release(new Error('她的浏览器关了'))
+      const w = win
+      win = bar = page = null
+      if (w && !w.isDestroyed()) w.destroy()
+    },
+  }
+  return driver
+}
+
+// Runs in an isolated world of the page: the page's own scripts cannot see or change it.
+const VISIBLE_TEXT = `(() => {
+  const vw = innerWidth, vh = innerHeight, out = []
+  let n = 0
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT)
+  const range = document.createRange()
+  for (let t = walker.nextNode(); t && n < 4000; t = walker.nextNode()) {
+    const s = t.nodeValue.replace(/\\s+/g, ' ').trim()
+    if (!s) continue
+    const el = t.parentElement
+    if (!el || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) continue
+    range.selectNodeContents(t)
+    const r = range.getBoundingClientRect()
+    if (r.width === 0 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) continue
+    const cs = getComputedStyle(el)
+    if (cs.visibility === 'hidden' || cs.opacity === '0') continue
+    out.push(s)
+    n += s.length + 1
+  }
+  return (document.title ? document.title + '\\n' : '') + out.join('\\n').slice(0, 4000)
+})()`
+
+const AT_POINT = `function (x, y) {
+  let el = document.elementFromPoint(x, y)
+  while (el && el.shadowRoot) {
+    const inner = el.shadowRoot.elementFromPoint(x, y)
+    if (!inner || inner === el) break
+    el = inner
+  }
+  if (!el || el === document.documentElement || el === document.body) return null
+  const hit = el.closest('a,button,input,textarea,select,label,summary,[role=button],[role=link],[role=menuitem],[role=tab],[role=checkbox],[role=switch],[onclick],[contenteditable=""],[contenteditable=true],[tabindex]') || el
+  const label = (hit.getAttribute('aria-label') || hit.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim()
+  const text = ((hit.innerText || hit.value || hit.alt || '') + '').replace(/\\s+/g, ' ').trim().slice(0, 200)
+  const editable = hit.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(hit.tagName) || undefined
+  const r = { tag: hit.tagName.toLowerCase(), text }
+  if (label) r.label = label.slice(0, 200)
+  const role = hit.getAttribute('role')
+  if (role) r.role = role
+  if (hit.href) r.href = String(hit.href).slice(0, 300)
+  if (editable) r.editable = true
+  return r
+}`

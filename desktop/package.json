@@ -1,0 +1,20 @@
+{
+  "name": "openfish-desktop",
+  "productName": "OpenFish",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenFish 桌面版",
+  "main": "out/main.cjs",
+  "author": "OpenFish",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "app": "node scripts/build.mjs && electron .",
+    "demo": "esbuild scripts/driver-demo.ts src/bar-preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=out/demo-build --entry-names=[name] --out-extension:.js=.cjs --log-level=warning && node -e \"require('fs').copyFileSync('src/bar.html','out/demo-build/bar.html')\" && electron out/demo-build/driver-demo.cjs",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
+  }
+}

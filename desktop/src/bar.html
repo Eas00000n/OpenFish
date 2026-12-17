@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+  html, body { margin: 0; height: 40px; overflow: hidden; font: 13px/1 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; user-select: none; }
+  body { display: flex; align-items: center; gap: 8px; padding: 0 10px; background: #fff7e6; color: #3d2a00; border-bottom: 1px solid #f0d9a8; box-sizing: border-box; }
+  body.idle { background: #f3f4f6; color: #374151; border-color: #e5e7eb; }
+  body.wait { background: #e8f4ff; color: #0b3a66; border-color: #bcdcff; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; flex: none; animation: p 1.6s infinite; }
+  body.idle .dot { background: #9ca3af; animation: none; }
+  body.wait .dot { background: #3b82f6; }
+  @keyframes p { 50% { opacity: .35 } }
+  #msg { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #hint { font-weight: 600; }
+  button { font: inherit; padding: 5px 12px; border-radius: 7px; border: 1px solid rgba(0,0,0,.15); background: #fff; color: inherit; cursor: pointer; }
+  button:hover { background: #f9fafb; }
+  button.go { background: #2563eb; border-color: #2563eb; color: #fff; }
+  button.stop { color: #b91c1c; }
+  [hidden] { display: none !important; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #3a2a06; color: #fde7b0; border-color: #5a4310; }
+    body.idle { background: #1f1f1f; color: #d4d4d4; border-color: #2e2e2e; }
+    body.wait { background: #0d2742; color: #cfe6ff; border-color: #18406b; }
+    button { background: #2a2a2a; border-color: #444; }
+    button:hover { background: #333; }
+  }
+</style>
+</head>
+<body class="idle">
+  <span class="dot"></span>
+  <span id="msg"><span id="who">大肥鱼</span><span id="what">的浏览器</span> <span id="hint"></span></span>
+  <button id="sound" title="声音">🔇 静音</button>
+  <button id="ok" class="go" hidden>我好了</button>
+  <button id="pause" hidden>暂停</button>
+  <button id="stop" class="stop" hidden>停下</button>
+<script>
+  const $ = (id) => document.getElementById(id)
+  let st = {}
+  $('pause').onclick = () => fishBar.send(st.paused ? 'continue' : 'pause')
+  $('stop').onclick = () => fishBar.send('stop')
+  $('ok').onclick = () => fishBar.send('resume')
+  $('sound').onclick = () => fishBar.send('sound')
+  fishBar.onState((s) => {
+    st = s
+    document.body.className = !s.active ? 'idle' : s.waiting ? 'wait' : ''
+    $('who').textContent = s.name
+    $('what').textContent = !s.active ? '的浏览器（她现在没在用）' : s.paused ? '暂停了，等你点「继续」' : '正在用这个窗口'
+    $('hint').textContent = s.waiting ? '· ' + s.waiting : ''
+    $('ok').hidden = !s.waiting
+    $('pause').hidden = !s.active
+    $('pause').textContent = s.paused ? '继续' : '暂停'
+    $('stop').hidden = !s.active
+    $('sound').textContent = s.sound ? '🔊 有声' : '🔇 静音'
+  })
+</script>
+</body>
+</html>
