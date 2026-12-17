@@ -6,12 +6,18 @@ import { startServer, lanAddresses } from './core/server.ts'
 import { createMemory } from './memory/index.ts'
 import { createTools } from './tools/index.ts'
 import { createLife } from './life/index.ts'
-import type { App } from './types.ts'
+import { createSkills } from './skills/index.ts'
+import { createRooms } from './rooms/index.ts'
+import { createHub, type CoreHub, type PetHandle } from './core/hub.ts'
+import { setLang, t } from './i18n/index.ts'
+import type { App, ConfigStore, Hub } from './types.ts'
 
-/** Builds the whole app. Order matters: tools first, so memory and core can register theirs before the first chat. */
-export function createApp(home = defaultHome(), opts: { quiet?: boolean } = {}) {
+/** Builds one pet. Order matters: tools first, so memory and core can register theirs before the first chat. */
+export function createApp(home = defaultHome(), opts: { quiet?: boolean; config?: ConfigStore; petId?: string; hub?: Hub } = {}) {
   const app = createBaseApp(home, opts) as App & ReturnType<typeof createBaseApp>
+  if (opts.hub) app.hub = opts.hub
   app.tools = createTools(app)
+  app.skills = createSkills(app)
   app.memory = createMemory(app)
   app.life = createLife(app)
   const agent = createAgent(app)
@@ -20,62 +26,101 @@ export function createApp(home = defaultHome(), opts: { quiet?: boolean } = {}) 
   return { app, agent }
 }
 
-/** src/activity/ is optional: the app works without it (no computer use). */
-async function loadActivity(app: App) {
+/** src/activity/ is optional: the app works without it (no computer use). Loaded once, used by every pet. */
+let activityModule: { createActivity?: (app: App) => App['activity'] } | null | undefined
+async function loadActivity(log: (m: string, e: unknown) => void) {
+  if (activityModule !== undefined) return activityModule
   const path = './activity/index.ts'
   try {
-    const m = await import(path)
-    if (typeof m.createActivity === 'function') app.activity = m.createActivity(app)
+    activityModule = await import(path)
   } catch (e) {
-    if ((e as NodeJS.ErrnoException)?.code !== 'ERR_MODULE_NOT_FOUND') app.log('main', '电脑操作模块加载失败', e)
+    activityModule = null
+    if ((e as NodeJS.ErrnoException)?.code !== 'ERR_MODULE_NOT_FOUND') log('电脑操作模块加载失败', e)
   }
+  return activityModule
 }
 
 export interface StartOptions { home?: string; port?: number; screens?: App['screens']; quiet?: boolean }
-export interface Started { app: App; url: string; port: number; stop(): Promise<void> }
+export interface Started { hub: CoreHub; app: App; url: string; port: number; stop(): Promise<void> }
 
-/**
- * Starts everything (used by the CLI and by the desktop shell). Never exits the process and
- * does not depend on the working directory; throws with a Chinese message if it cannot start.
- */
-export async function startOpenFish(o: StartOptions = {}): Promise<Started> {
-  const home = o.home ?? defaultHome()
-  const { app, agent } = createApp(home, { quiet: o.quiet })
-  if (o.screens) app.screens = { ...o.screens }
-  await loadActivity(app)
-  agent.start()
-  app.tools.start?.()
-  app.life.start()
-  let srv
+/** One pet, started: agent, reminders, life clock; stop() undoes all of it and closes her database. */
+function startPet(o: { dir: string; petId: string; config: ConfigStore; hub: CoreHub }, screens: App['screens'] | undefined, quiet?: boolean): PetHandle {
+  const { app, agent } = createApp(o.dir, { quiet, config: o.config, petId: o.petId, hub: o.hub })
   try {
-    srv = await startServer(app, o.port !== undefined ? { port: o.port } : {})
+    if (screens) app.screens = screens // one shared window for all pets (the hub lets one use it at a time)
+    const act = activityModule?.createActivity
+    if (typeof act === 'function') app.activity = act(app)
+    agent.start()
+    app.tools.start?.()
+    app.life.start()
   } catch (e) {
-    app.life.stop()
-    app.tools.stop?.()
-    await agent.shutdown()
-    app.db.close()
-    const code = (e as NodeJS.ErrnoException).code
-    throw new Error(code === 'EADDRINUSE' ? '端口被别的程序占用了' : `启动失败：${(e as Error).message}`)
+    try {
+      app.life.stop()
+      app.tools.stop?.()
+      app.db.close()
+    } catch {}
+    throw e
   }
-  app.log('main', `启动，端口 ${srv.port}`)
-  let stopped: Promise<void> | null = null
-  const stop = () =>
-    (stopped ??= (async () => {
-      app.log('main', '关闭')
+  return {
+    app,
+    async stop() {
       try {
         app.life.stop()
         app.tools.stop?.()
-        const act = app.activity as (App['activity'] & { shutdown?: () => Promise<void> }) | undefined
-        await Promise.resolve(act?.shutdown ? act.shutdown() : act?.stop()).catch((e) => app.log('main', '停止电脑操作出错', e))
+        const a = app.activity as (App['activity'] & { shutdown?: () => Promise<void> }) | undefined
+        await Promise.resolve(a?.shutdown ? a.shutdown() : a?.stop()).catch((e) => app.log('main', '停止电脑操作出错', e))
         await agent.shutdown()
         ;(app.memory as { close?: () => void }).close?.()
-        await srv.close()
-        app.db.close()
       } catch (e) {
         app.log('main', '关闭时出错', e)
       }
+      try {
+        app.db.close()
+      } catch {}
+    },
+  }
+}
+
+/**
+ * Starts everything (used by the CLI and by the desktop shell): the hub with all pets, group chats and the server.
+ * Never exits the process and does not depend on the working directory; throws with a Chinese message if it cannot start.
+ */
+export async function startOpenFish(o: StartOptions = {}): Promise<Started> {
+  const home = o.home ?? defaultHome()
+  const screens = o.screens ? { ...o.screens } : undefined
+  await loadActivity(() => {})
+  const hub = createHub(home, { quiet: o.quiet, makePet: (p) => startPet(p, screens, o.quiet) })
+  setLang(hub.config.get().ui.language ?? 'system')
+  hub.start()
+  try {
+    hub.rooms = createRooms(hub) ?? undefined
+  } catch (e) {
+    hub.log('main', '群聊模块启动失败', e)
+  }
+  const app = hub.pet(hub.defaultPet())
+  let srv
+  try {
+    srv = await startServer(hub, o.port !== undefined ? { port: o.port } : {})
+  } catch (e) {
+    await hub.rooms?.shutdown().catch(() => {})
+    await hub.shutdown()
+    const code = (e as NodeJS.ErrnoException).code
+    throw new Error(code === 'EADDRINUSE' ? t('端口被别的程序占用了') : t('启动失败：{msg}', { msg: (e as Error).message }))
+  }
+  hub.log('main', `启动，端口 ${srv.port}`)
+  let stopped: Promise<void> | null = null
+  const stop = () =>
+    (stopped ??= (async () => {
+      hub.log('main', '关闭')
+      try {
+        await hub.rooms?.shutdown().catch((e) => hub.log('main', '关群聊出错', e))
+        await srv.close()
+        await hub.shutdown()
+      } catch (e) {
+        hub.log('main', '关闭时出错', e)
+      }
     })())
-  return { app, url: `http://localhost:${srv.port}`, port: srv.port, stop }
+  return { hub, app, url: `http://localhost:${srv.port}`, port: srv.port, stop }
 }
 
 export async function main() {

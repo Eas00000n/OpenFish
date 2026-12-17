@@ -72,7 +72,7 @@ const RULES: Record<string, [string, Record<string, [string, Check]>]> = {
   }],
   ui: ['外观', {
     fontScale: ['字的大小', num(0.7, 1.6)], sound: ['新消息提示音', bool], notifications: ['系统通知', bool], theme: ['颜色', oneOf(['system', 'light', 'dark', 'navy'])],
-    showThinking: ['显示「她在想什么」', bool],
+    showThinking: ['显示「她在想什么」', bool], language: ['语言', oneOf(['system', 'zh-CN', 'zh-TW', 'en'])],
   }],
   computer: ['电脑操作', {
     enabled: ['她自己的浏览器窗口', bool], desktop: ['让她用你真正的屏幕', bool], maxMinutes: ['每次最多用多久', num(1, 240, true)], selfStart: ['闲着的时候可以自己去刷', bool],
@@ -170,4 +170,34 @@ function contextSizes(llm: CoreLlm, wanted: number, prov: Config['provider']) {
   const limit = llm.modelInfo(prov.id, prov.model)?.contextTokens ?? MAX_CONTEXT
   const m = Math.round(Math.min(limit, Math.max(MIN_CONTEXT, wanted)))
   return { maxTokens: m, ...llm.contextShape(m) }
+}
+
+/**
+ * Everything a settings change does, for PATCH /api/settings and for her change_setting tool: checks the patch
+ * (SettingsError with a plain message), fills in what follows from it, writes it (shared parts for all pets),
+ * tells the agent, and stops computer use that was just switched off. The LAN switch is the server's (it rebinds).
+ */
+export async function updateSettings(app: App, body: unknown): Promise<{ before: Config; next: Config }> {
+  const before = app.config.get()
+  const patch = applySettings(app, before, cleanSettings(body))
+  const next = app.config.patch(patch)
+  const agent = app.agent as { settingsChanged?: () => void; kick?: () => void }
+  if (next.provider.id !== before.provider.id || next.provider.model !== before.provider.model || next.context.maxTokens !== before.context.maxTokens) agent.settingsChanged?.()
+  // a new key, model or address may let waiting messages through (other changes: no retry, no repeated error)
+  if (JSON.stringify(next.provider) !== JSON.stringify(before.provider)) agent.kick?.()
+  // shared settings reach every awake pet: provider changes wake up waiting messages there too
+  const others = (app.hub as { pets?: { loaded?: () => App[] } } | undefined)?.pets?.loaded?.().filter((a) => a !== app) ?? []
+  if (JSON.stringify(next.provider) !== JSON.stringify(before.provider))
+    for (const a of others) {
+      const ag = a.agent as { settingsChanged?: () => void; kick?: () => void }
+      ag.settingsChanged?.()
+      ag.kick?.()
+    }
+  for (const a of [app, ...others]) {
+    const cur = a.activity?.current()
+    const running = cur && ['starting', 'running', 'waiting_user', 'paused'].includes(cur.state)
+    if (running && (!next.computer.enabled || (cur.kind === 'desktop' && !next.computer.desktop)))
+      await a.activity!.stop(cur.id).catch((e) => a.log('settings', '关掉电脑操作时停下活动失败', e))
+  }
+  return { before, next }
 }

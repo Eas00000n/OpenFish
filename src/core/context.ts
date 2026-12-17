@@ -73,7 +73,13 @@ export function createContext(app: App) {
     } catch (e) {
       app.log('context', '读取长期记忆失败', e)
     }
-    return [houseRules(userName(app)), snap && `# 你记得的事（长期记忆）\n${snap}`, renderSections(sections)].filter(Boolean).join('\n\n')
+    let skills = ''
+    try {
+      skills = app.skills?.index().trim() ?? ''
+    } catch (e) {
+      app.log('context', '读取技能目录失败', e)
+    }
+    return [houseRules(userName(app)), skills, snap && `# 你记得的事（长期记忆）\n${snap}`, renderSections(sections)].filter(Boolean).join('\n\n')
   }
   /** Room the frozen part may take: the window minus reserve and a minimum for the conversation itself. */
   const frozenRoom = () => {

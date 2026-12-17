@@ -46,7 +46,7 @@ test('activity remarks: shown at once, recorded at the next turn boundary withou
     assert.equal(await b.agent.requestApproval!({ tool: 'douyin_like', title: '点个赞', detail: '给这条视频点赞', risk: 'public' }), 'allow')
     off()
 
-    assert.deepEqual((await api('GET', '/api/activity')).body, { current: act, recent: [act] })
+    assert.deepEqual((await api('GET', '/api/activity')).body, { current: act, recent: [act], window: null })
     assert.equal((await api('POST', '/api/activity', { kind: 'douyin', goal: '看猫' })).body.goal, '看猫')
     assert.equal((await api('POST', '/api/activity', { kind: 'hack', goal: '' })).status, 400)
     const f = await api('GET', '/api/activity/frame/3')

@@ -5,14 +5,16 @@ import { networkInterfaces } from 'node:os'
 import { extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import qrcode from 'qrcode-generator'
-import type { App, Config } from '../types.ts'
+import type { App, Config, Lang, PetSummary } from '../types.ts'
+import type { CoreHub, CorePets } from './hub.ts'
+import { resolveLang, setLang } from '../i18n/index.ts'
 import type { CoreAgent } from './agent.ts'
 import type { CoreLlm } from './llm.ts'
 import { isMasked, maskedConfig } from './config.ts'
 import { SERVER_VERSION } from './version.ts'
 import { FileError, MAX_IMAGE_BYTES, readFileRef, saveFile } from './files.ts'
 import { isProviderId, keySlot, presetList, presetOf } from './providers.ts'
-import { SettingsError, applySettings, cleanSettings } from './settings.ts'
+import { SettingsError, updateSettings } from './settings.ts'
 
 const WEB_DIST = resolve(fileURLToPath(new URL('../../web/dist', import.meta.url)))
 const WEB_PUBLIC = resolve(fileURLToPath(new URL('../../web/public', import.meta.url)))
@@ -55,15 +57,38 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 
 export interface StartedServer { server: Server; port: number; close(): Promise<void> }
 
-export async function startServer(app: App, opts: { port?: number; host?: string } = {}): Promise<StartedServer> {
-  const agent = app.agent as CoreAgent
-  const llm = app.llm as CoreLlm
+/** The server works on a whole hub (all pets) or, in tests, on one app (as the only pet 'main'). */
+type ServerHub = Pick<CoreHub, 'home' | 'config' | 'db' | 'pets' | 'rooms' | 'defaultPet' | 'pet' | 'windowOwner' | 'on'>
+const isHub = (x: App | CoreHub): x is CoreHub => typeof (x as CoreHub).pet === 'function' && !!(x as CoreHub).pets
+
+function soloHub(app: App): ServerHub {
+  const no = () => {
+    throw new HttpError(400, '这里只有一条鱼')
+  }
+  const summary = (): PetSummary => ({ id: 'main', profile: app.life.profile(), status: app.life.status(), onboarded: app.config.get().onboarded, createdAt: 0, order: 0, muted: false, unread: 0, awake: true })
+  return {
+    home: app.home, config: app.config, db: app.db, rooms: app.hub?.rooms,
+    pets: { list: () => [summary()], ids: () => ['main'], get: (id) => (id === 'main' ? app : null), summary: (id) => (id === 'main' ? summary() : null), awake: () => true, loaded: () => [app], create: no, remove: no, patch: no, read: () => summary() },
+    defaultPet: () => 'main',
+    pet: (id) => {
+      if (id && id !== 'main' && id !== app.petId) throw new HttpError(404, '没有这条鱼，可能已经送走了')
+      return app
+    },
+    windowOwner: () => null,
+    on: (fn) => app.bus.on((e) => fn({ ...e, petId: 'main' })),
+  }
+}
+
+export async function startServer(base: App | CoreHub, opts: { port?: number; host?: string } = {}): Promise<StartedServer> {
+  const hub: ServerHub = isHub(base) ? base : soloHub(base)
+  /** The shared side (config, LAN, pairing); a pet's own data goes through pet(). */
+  const app = { log: (scope: string, msg: string, extra?: unknown) => base.log(scope, msg, extra), config: hub.config }
   let pairing: { pin: string; exp: number } | null = null
   const fails = new Map<string, number[]>()
   const sse = new Set<ServerResponse>()
   let port = 0
 
-  const unsubscribe = app.bus.on((e) => {
+  const unsubscribe = hub.on((e) => {
     const line = `data: ${JSON.stringify(e)}\n\n`
     for (const res of sse) res.write(line)
   })
@@ -87,10 +112,10 @@ export async function startServer(app: App, opts: { port?: number; host?: string
     let paired = false
     if (!local && token && sameOrigin) {
       const h = sha(token)
-      const r = app.db.prepare('SELECT token_hash FROM devices WHERE token_hash = ?').get(h)
+      const r = hub.db.prepare('SELECT token_hash FROM devices WHERE token_hash = ?').get(h)
       if (r) {
         paired = true
-        app.db.prepare('UPDATE devices SET last_seen = ? WHERE token_hash = ?').run(Date.now(), h)
+        hub.db.prepare('UPDATE devices SET last_seen = ? WHERE token_hash = ?').run(Date.now(), h)
       }
     }
     const lanOff = !local && !app.config.get().server.lan
@@ -153,24 +178,24 @@ export async function startServer(app: App, opts: { port?: number; host?: string
       throw new HttpError(403, pairing && pairing.exp > now ? '配对码不对' : '配对码过期了，在电脑上重新打开配对页面')
     }
     const token = randomBytes(32).toString('hex')
-    app.db.prepare('INSERT INTO devices(token_hash, name, created_at, last_seen) VALUES(?,?,?,?)').run(sha(token), String(req.headers['user-agent'] ?? '').slice(0, 120), now, now)
+    const dev = [sha(token), String(req.headers['user-agent'] ?? '').slice(0, 120), now, now] as const
+    hub.db.prepare('INSERT INTO devices(token_hash, name, created_at, last_seen) VALUES(?,?,?,?)').run(...dev)
+    // also in the first pet's own database, where an older version looks for it
+    const main = hub.pets.awake('main') ? hub.pets.get('main') : null
+    if (main && main.db !== hub.db) {
+      try {
+        main.db.prepare('INSERT OR IGNORE INTO devices(token_hash, name, created_at, last_seen) VALUES(?,?,?,?)').run(...dev)
+      } catch {}
+    }
     res.setHeader('set-cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${3600 * 24 * 365}`)
     app.log('server', `新设备配对成功（${ip}）`)
     send(res, 200, { ok: true })
   }
 
-  /** Settings that act at once: the LAN switch rebinds the server, switching computer use off stops what is running. */
+  /** Settings that act at once here: the LAN switch rebinds the server, the language changes server messages. */
   async function afterSettings(before: Config, next: Config) {
     if (next.server.lan !== before.server.lan && !opts.host) await rebind(next.server.lan ? '::' : '127.0.0.1')
-    const cur = app.activity?.current()
-    const running = cur && ['starting', 'running', 'waiting_user', 'paused'].includes(cur.state)
-    if (running && (!next.computer.enabled || (cur.kind === 'desktop' && !next.computer.desktop)))
-      await app.activity!.stop(cur.id).catch((e) => app.log('server', '关掉电脑操作时停下活动失败', e))
-  }
-
-  function needActivity() {
-    if (!app.activity) throw new HttpError(503, '电脑操作功能还没装好')
-    return app.activity
+    if (next.ui.language !== before.ui.language) setLang(next.ui.language ?? 'system')
   }
 
   /** {providerId, baseUrl?, apiKey?} -> where to ask and with which key. A stored key is only used for its own host. */
@@ -200,9 +225,27 @@ export async function startServer(app: App, opts: { port?: number; host?: string
     return []
   }
 
-  function boot(a: { local: boolean }) {
+  function windowInfo() {
+    const o = hub.windowOwner()
+    return o ? { petId: o.petId, name: o.name, activityId: o.activity.id, title: o.activity.title } : null
+  }
+
+  function langOf(req: IncomingMessage): Lang {
+    const pref = hub.config.get().ui.language
+    if (pref && pref !== 'system') return pref
+    const al = String(req.headers['accept-language'] ?? '').split(',')[0]?.trim() ?? ''
+    return al ? (/^zh[-_](TW|HK|MO|Hant)/i.test(al) ? 'zh-TW' : /^zh/i.test(al) ? 'zh-CN' : 'en') : resolveLang('system')
+  }
+
+  function boot(app: App, a: { local: boolean }, req: IncomingMessage) {
+    const agent = app.agent as CoreAgent
+    const llm = app.llm as CoreLlm
     const c = app.config.get()
     return {
+      pet: app.petId ?? 'main',
+      pets: hub.pets.list(),
+      rooms: hub.rooms?.list() ?? [],
+      language: langOf(req),
       onboarded: c.onboarded && !!app.life.profile(),
       hasKey: llm.hasKey(),
       profile: app.life.profile(),
@@ -212,12 +255,16 @@ export async function startServer(app: App, opts: { port?: number; host?: string
       context: agent.context(),
       approvals: agent.pendingApprovals(),
       local: a.local,
+      window: windowInfo(),
       version: SERVER_VERSION,
     }
   }
 
   async function api(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams, a: ReturnType<typeof access>) {
     const m = req.method ?? 'GET'
+    let cur: App | null = null
+    const pet = () => (cur ??= hub.pet(q.get('pet')))
+    const ag = () => pet().agent as CoreAgent
     if (path === '/api/pair' && m === 'POST' && !a.lanOff) return tryPair(req, res, (await json(req)).pin)
     if (a.lanOff) throw new HttpError(403, '电脑上的 OpenFish 关掉了「允许手机连接」，要在电脑上打开「设置 → 手机配对」重新允许')
     if (!a.ok) throw new HttpError(401, '这台设备还没配对。在电脑上打开 OpenFish →「设置」→「手机配对」，扫码或输入配对码', { needPair: true })
@@ -226,74 +273,140 @@ export async function startServer(app: App, opts: { port?: number; host?: string
     const fixed = path === '/api/context/compact' || path === '/api/settings/test-key' || path === '/api/life/today'
     const route = fixed ? `${m} ${path}` : `${m} /${seg.slice(0, 2).join('/')}${seg.length > 2 ? '/:id' : ''}`
     const id = seg[2] ? decodeURIComponent(seg[2]) : ''
+    const needActivity = () => {
+      if (!pet().activity) throw new HttpError(503, '电脑操作功能还没装好')
+      return pet().activity!
+    }
+    const rooms = () => {
+      if (!hub.rooms) throw new HttpError(503, '群聊功能还没装好')
+      return hub.rooms
+    }
+    const skills = () => {
+      if (!pet().skills) throw new HttpError(503, '技能功能还没装好')
+      return pet().skills!
+    }
     switch (route) {
+      // ---- pets ----
+      case 'GET /api/pets':
+        return send(res, 200, hub.pets.list())
+      case 'POST /api/pets':
+        return send(res, 200, await hub.pets.create())
+      case 'PATCH /api/pets/:id': {
+        const b = await json(req)
+        const p: Parameters<CorePets['patch']>[1] = {}
+        if (typeof b.muted === 'boolean') p.muted = b.muted
+        if (typeof b.order === 'number') p.order = b.order
+        if (typeof b.lang === 'string') p.lang = b.lang
+        if (b.provider !== undefined) p.provider = b.provider
+        return send(res, 200, hub.pets.patch(id, p))
+      }
+      case 'DELETE /api/pets/:id':
+        await hub.pets.remove(id)
+        return send(res, 200, { ok: true, pets: hub.pets.list() })
+      case 'POST /api/pets/:id':
+        if (seg[3] !== 'read') break
+        return send(res, 200, hub.pets.read(id))
+      // ---- group chats (src/rooms/) ----
+      case 'GET /api/rooms':
+        return send(res, 200, rooms().list())
+      case 'POST /api/rooms': {
+        const b = await json(req)
+        return send(res, 200, rooms().create({ ...(typeof b.name === 'string' ? { name: b.name } : {}), members: Array.isArray(b.members) ? b.members.filter((x: unknown) => typeof x === 'string') : [] }))
+      }
+      case 'PATCH /api/rooms/:id':
+        return send(res, 200, rooms().patch(id, await json(req)))
+      case 'DELETE /api/rooms/:id':
+        rooms().remove(id)
+        return send(res, 200, { ok: true })
+      case 'GET /api/rooms/:id':
+        if (seg[3] !== 'messages') break
+        return send(res, 200, rooms().messages(id, { ...(q.get('before') ? { before: q.get('before')! } : {}), limit: Math.min(200, Number(q.get('limit')) || 50) }))
+      case 'POST /api/rooms/:id': {
+        const b = await json(req)
+        if (seg[3] === 'messages') {
+          const text = typeof b.text === 'string' ? b.text : ''
+          const images = Array.isArray(b.images) ? b.images.filter((x: unknown) => typeof x === 'string').slice(0, 9) : []
+          if (!text.trim() && !images.length) throw new HttpError(400, '消息是空的')
+          return send(res, 200, rooms().send(id, { text, images, ...(typeof b.clientId === 'string' ? { clientId: b.clientId.slice(0, 80) } : {}), ...(typeof b.replyTo === 'string' ? { replyTo: b.replyTo } : {}) }))
+        }
+        if (seg[3] === 'stop') rooms().stop(id)
+        else if (seg[3] === 'typing') rooms().userTyping(id, !!b.active)
+        else if (seg[3] === 'read') rooms().read(id)
+        else break
+        return send(res, 200, { ok: true })
+      }
+      // ---- skills (src/skills/) ----
+      case 'GET /api/skills':
+        return send(res, 200, skills().list())
+      case 'PATCH /api/skills/:id': {
+        const b = await json(req)
+        if (typeof b.enabled !== 'boolean') throw new HttpError(400, '只能打开或者关掉')
+        skills().setEnabled(id, b.enabled)
+        return send(res, 200, skills().list())
+      }
       case 'GET /api/boot':
-        return send(res, 200, boot(a))
+        return send(res, 200, boot(pet(), a, req))
       case 'GET /api/messages': {
         const before = Number(q.get('before')) || undefined
-        return send(res, 200, agent.history(before, Number(q.get('limit')) || 50))
+        return send(res, 200, ag().history(before, Number(q.get('limit')) || 50))
       }
       case 'POST /api/messages': {
         const b = await json(req)
         const text = typeof b.text === 'string' ? b.text : ''
         const images = Array.isArray(b.images) ? b.images.filter((x: unknown) => typeof x === 'string').slice(0, 9) : []
         if (!text.trim() && !images.length) throw new HttpError(400, '消息是空的')
-        return send(res, 200, agent.send({ text, images, clientId: typeof b.clientId === 'string' ? b.clientId.slice(0, 80) : undefined }))
+        return send(res, 200, ag().send({ text, images, clientId: typeof b.clientId === 'string' ? b.clientId.slice(0, 80) : undefined }))
       }
       case 'POST /api/uploads': {
         const ct = String(req.headers['content-type'] ?? '')
         if (!ct.startsWith('image/')) throw new HttpError(415, '只能上传图片')
         try {
-          return send(res, 200, saveFile(app, await body(req, MAX_IMAGE_BYTES), ct))
+          return send(res, 200, saveFile(pet(), await body(req, MAX_IMAGE_BYTES), ct))
         } catch (e) {
           if (e instanceof FileError) throw new HttpError(400, e.message)
           throw e
         }
       }
       case 'POST /api/typing':
-        agent.userTyping(!!(await json(req)).active)
+        ag().userTyping(!!(await json(req)).active)
         return send(res, 200, { ok: true })
       case 'POST /api/stop':
-        agent.stop()
+        ag().stop()
         return send(res, 200, { ok: true })
       case 'GET /api/settings':
-        return send(res, 200, { ...maskedConfig(app.config.get()), knowledge: app.life.knowledge?.() })
+        return send(res, 200, { ...maskedConfig(pet().config.get()), knowledge: pet().life.knowledge?.() })
       case 'PUT /api/knowledge': {
         const level = (await json(req)).level
         if (!['kid', 'normal', 'ai'].includes(level)) throw new HttpError(400, '认知档位只有三种：傻子、正常人、AI 助手')
-        if (!app.life.setKnowledge) throw new HttpError(503, '这个版本还不能改认知档位')
-        const r = app.life.setKnowledge(level) as unknown
-        agent.personaChanged()
-        return send(res, 200, { knowledge: app.life.knowledge?.() ?? level, ...(typeof r === 'string' ? { note: r } : {}) })
+        if (!pet().life.setKnowledge) throw new HttpError(503, '这个版本还不能改认知档位')
+        const r = pet().life.setKnowledge!(level) as unknown
+        ag().personaChanged()
+        return send(res, 200, { knowledge: pet().life.knowledge?.() ?? level, ...(typeof r === 'string' ? { note: r } : {}) })
       }
       case 'PATCH /api/settings': {
-        const before = app.config.get()
-        let patch
+        const body = await json(req)
+        let r
         try {
-          patch = applySettings(app, before, cleanSettings(await json(req)))
+          r = await updateSettings(pet(), body)
         } catch (e) {
           if (e instanceof SettingsError) throw new HttpError(400, e.message)
           throw e
         }
-        const next = app.config.patch(patch)
-        if (next.provider.id !== before.provider.id || next.provider.model !== before.provider.model || next.context.maxTokens !== before.context.maxTokens) agent.settingsChanged?.()
-        // a new key, model or address may let waiting messages through (other changes: no retry, no repeated error)
-        if (JSON.stringify(next.provider) !== JSON.stringify(before.provider)) agent.kick()
-        await afterSettings(before, next)
-        return send(res, 200, maskedConfig(next))
+        await afterSettings(r.before, r.next)
+        return send(res, 200, maskedConfig(r.next))
       }
       case 'GET /api/providers':
         return send(res, 200, presetList())
       case 'POST /api/models': {
         const t = target(await json(req))
-        return send(res, 200, await llm.listModels(t))
+        return send(res, 200, await (pet().llm as CoreLlm).listModels(t))
       }
       case 'POST /api/settings/test-key': {
         const b = await json(req)
         const t = target(b)
-        const c = app.config.get().provider
-        const thinking = THINKING.includes(b.thinking) ? b.thinking : app.config.get().human.thinking
-        return send(res, 200, await llm.testKey({ ...t, model: String(b.model || (t.providerId === c.id ? c.model : presetOf(t.providerId)?.models[0]?.id) || ''), thinking }))
+        const c = pet().config.get().provider
+        const thinking = THINKING.includes(b.thinking) ? b.thinking : pet().config.get().human.thinking
+        return send(res, 200, await (pet().llm as CoreLlm).testKey({ ...t, model: String(b.model || (t.providerId === c.id ? c.model : presetOf(t.providerId)?.models[0]?.id) || ''), thinking }))
       }
       case 'GET /api/avatars':
         return send(res, 200, await avatars())
@@ -304,14 +417,14 @@ export async function startServer(app: App, opts: { port?: number; host?: string
           if (!(await avatars()).some((x) => x.id === b.id)) throw new HttpError(404, '没有这个头像')
           url = `/art/avatars/${b.id}.webp`
         } else if (typeof b.fileId === 'string') {
-          const f = readFileRef(app, b.fileId)
+          const f = readFileRef(pet(), b.fileId)
           if (!f || !f.mime.startsWith('image/')) throw new HttpError(400, '头像只能用图片')
           url = `/files/${b.fileId}`
         } else if (typeof b.emoji === 'string') url = b.emoji // checked by life.setAvatar
         else throw new HttpError(400, '要选一个头像，或者先上传一张图片')
-        if (!app.life.setAvatar) throw new HttpError(503, '这个版本还不能换头像')
+        if (!pet().life.setAvatar) throw new HttpError(503, '这个版本还不能换头像')
         try {
-          return send(res, 200, app.life.setAvatar(url))
+          return send(res, 200, pet().life.setAvatar!(url))
         } catch (e) {
           throw new HttpError(400, (e as Error).message || '换头像失败了')
         }
@@ -321,8 +434,8 @@ export async function startServer(app: App, opts: { port?: number; host?: string
         return send(res, 200, act.computerStatus ? await act.computerStatus() : { browser: { ok: false, why: '还没准备好' }, desktop: { ok: false, why: '还没准备好' } })
       }
       case 'GET /api/activity': {
-        const act = app.activity
-        return send(res, 200, { current: act?.current() ?? null, recent: act?.recent?.(10) ?? [] })
+        const act = pet().activity
+        return send(res, 200, { current: act?.current() ?? null, recent: act?.recent?.(10) ?? [], window: windowInfo() })
       }
       case 'POST /api/activity': {
         const b = await json(req)
@@ -333,9 +446,9 @@ export async function startServer(app: App, opts: { port?: number; host?: string
         try {
           return send(res, 200, await act.start({ kind: b.kind, goal, ...(typeof b.url === 'string' && b.url ? { url: b.url } : {}) }))
         } catch (e) {
-          // switched off, no vision model, no window: the owner can fix it, so it is not a server error
+          // switched off, no vision model, the window busy with another pet: the owner can fix it, so it is not a server error
           const msg = String((e as Error)?.message ?? '')
-          if (/[一-鿿]/.test(msg)) throw new HttpError(400, msg)
+          if (msg && (e as Error).constructor === Error) throw new HttpError(400, msg)
           throw e
         }
       }
@@ -348,61 +461,63 @@ export async function startServer(app: App, opts: { port?: number; host?: string
       }
       case 'GET /api/activity/:id': {
         if (id !== 'frame') break
-        const f = app.activity?.frame?.()
+        const f = pet().activity?.frame?.()
         if (!f) throw new HttpError(404, '现在没有画面')
         res.writeHead(200, { 'content-type': f.mime, 'cache-control': 'no-store', 'content-length': f.data.length })
         return res.end(f.data)
       }
       case 'GET /api/onboarding':
-        return send(res, 200, app.life.questions())
+        return send(res, 200, pet().life.questions())
       case 'POST /api/onboarding': {
         const b = await json(req)
-        const r = await app.life.hatch(b.answers && typeof b.answers === 'object' ? b.answers : {})
-        app.config.patch({ onboarded: true })
-        agent.personaChanged()
+        const r = await pet().life.hatch(b.answers && typeof b.answers === 'object' ? b.answers : {})
+        pet().config.patch({ onboarded: true })
+        ag().personaChanged()
         send(res, 200, r)
-        if (r.intro) agent.greet(r.intro).catch((e) => app.log('server', '打招呼失败', e))
+        if (r.intro) ag().greet(r.intro).catch((e) => pet().log('server', '打招呼失败', e))
         return
       }
       case 'GET /api/persona':
-        return send(res, 200, { text: app.life.persona() })
+        return send(res, 200, { text: pet().life.persona() })
       case 'PUT /api/persona': {
         const b = await json(req)
         if (typeof b.text !== 'string') throw new HttpError(400, '人设要是一段文字')
-        app.life.editPersona(b.text)
-        agent.personaChanged()
-        return send(res, 200, { text: app.life.persona() })
+        pet().life.editPersona(b.text)
+        ag().personaChanged()
+        return send(res, 200, { text: pet().life.persona() })
       }
       case 'GET /api/memory':
-        return send(res, 200, app.memory.list(q.get('q') ?? undefined))
+        return send(res, 200, pet().memory.list(q.get('q') ?? undefined))
       case 'POST /api/memory': {
         const b = await json(req)
         if (typeof b.text !== 'string' || !b.text.trim()) throw new HttpError(400, '记忆内容不能是空的')
-        return send(res, 200, app.memory.add({ ...b, kind: b.kind || 'event' }))
+        return send(res, 200, pet().memory.add({ ...b, kind: b.kind || 'event' }))
       }
       case 'PATCH /api/memory/:id':
-        return send(res, 200, app.memory.update(id, await json(req)))
+        return send(res, 200, pet().memory.update(id, await json(req)))
       case 'DELETE /api/memory/:id':
-        app.memory.remove(id)
+        pet().memory.remove(id)
         return send(res, 200, { ok: true })
       case 'GET /api/archive':
-        return send(res, 200, app.memory.searchArchive(q.get('q') ?? '', { limit: Math.min(100, Number(q.get('limit')) || 50) }))
+        return send(res, 200, pet().memory.searchArchive(q.get('q') ?? '', { limit: Math.min(100, Number(q.get('limit')) || 50) }))
       case 'GET /api/context':
-        return send(res, 200, agent.context())
+        return send(res, 200, ag().context())
       case 'POST /api/context/compact':
         try {
-          await agent.compact()
+          await ag().compact()
         } catch (e) {
           throw new HttpError(502, `整理失败了，原来的对话都还在：${(e as Error).message}`)
         }
-        return send(res, 200, agent.context())
+        return send(res, 200, ag().context())
       case 'GET /api/status':
-        return send(res, 200, app.life.status())
+        return send(res, 200, pet().life.status())
       case 'GET /api/life/today':
-        return send(res, 200, app.life.today())
+        return send(res, 200, pet().life.today())
       case 'POST /api/approvals/:id': {
         const d = (await json(req)).decision
-        agent.decide(id, d === 'allow' ? 'allow' : 'deny')
+        // without ?pet= the approval is looked up among the awake pets
+        const owner = q.get('pet') ? pet() : (hub.pets.loaded().find((x) => x.agent.pendingApprovals().some((p) => p.id === id)) ?? pet())
+        owner.agent.decide(id, d === 'allow' ? 'allow' : 'deny')
         return send(res, 200, { ok: true })
       }
       case 'GET /api/pair':
@@ -419,8 +534,9 @@ export async function startServer(app: App, opts: { port?: number; host?: string
     throw new HttpError(404, '没有这个接口')
   }
 
-  async function serveFile(res: ServerResponse, id: string) {
-    const f = readFileRef(app, id)
+  async function serveFile(res: ServerResponse, id: string, petId: string | null) {
+    let f = null
+    for (const p of petId ? [hub.pet(petId)] : [hub.pet(null), ...hub.pets.loaded()]) if ((f = readFileRef(p, id))) break
     if (!f) throw new HttpError(404, '图片找不到了')
     res.writeHead(200, { 'content-type': f.mime, 'cache-control': 'private, max-age=31536000, immutable', 'content-length': f.bytes.length })
     res.end(f.bytes)
@@ -465,13 +581,15 @@ export async function startServer(app: App, opts: { port?: number; host?: string
       if (path.startsWith('/files/')) {
         if (access(req).lanOff) throw new HttpError(403, '电脑上的 OpenFish 关掉了「允许手机连接」')
         if (!access(req).ok) throw new HttpError(401, '这台设备还没配对', { needPair: true })
-        return await serveFile(res, path.slice(7))
+        return await serveFile(res, path.slice(7), url.searchParams.get('pet'))
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, '不支持')
       return await serveStatic(req, res, path)
     } catch (e) {
       if (res.headersSent) return res.end()
       if (e instanceof HttpError) return send(res, e.status, { error: e.message, ...e.extra })
+      const st = (e as { status?: unknown })?.status
+      if (typeof st === 'number' && st >= 400 && st < 600 && e instanceof Error) return send(res, st, { error: e.message })
       app.log('server', `${req.method} ${path} 出错`, e)
       const msg = e instanceof Error && /[一-鿿]/.test(e.message) ? e.message : '服务器出了点问题，看看日志'
       send(res, 500, { error: msg })

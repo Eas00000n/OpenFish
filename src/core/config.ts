@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import type { Config, ConfigStore, DeepPartial } from '../types.ts'
+import type { Config, ConfigStore, DeepPartial, Lang, PetProvider, ThinkingLevel } from '../types.ts'
 import { keySlot, presetOf } from './providers.ts'
 import { contextShape } from './llm.ts'
 
@@ -15,7 +15,7 @@ export function defaultConfig(home: string): Config {
     human: { typingSpeed: 9, debounceMs: 2500, proactive: 'normal', respectSleep: true, thinking: 'low' },
     // The workspace sits in the user's home, outside the data dir (the tools refuse to touch the data dir).
     tools: { workspace: process.env.OPENFISH_WORKSPACE || join(homedir(), 'OpenFish-files'), approval: 'ask', disabled: [], searchProvider: 'auto', searchKey: '' },
-    ui: { fontScale: 1, sound: true, notifications: true, theme: 'system', showThinking: true },
+    ui: { fontScale: 1, sound: true, notifications: true, theme: 'system', showThinking: true, language: 'system' },
     computer: { enabled: true, desktop: false, maxMinutes: 30, selfStart: false },
     server: { port: 5210, lan: true },
     onboarded: false,
@@ -52,7 +52,7 @@ export function migrateConfig(raw: any): any {
 
 const ENUMS: [keyof Config, string, string[]][] = [
   ['human', 'proactive', ['off', 'low', 'normal', 'high']], ['human', 'thinking', ['off', 'low', 'medium', 'high']], ['tools', 'approval', ['ask', 'auto']],
-  ['tools', 'searchProvider', ['auto', 'tavily', 'brave', 'bocha']], ['ui', 'theme', ['system', 'light', 'dark', 'navy']],
+  ['tools', 'searchProvider', ['auto', 'tavily', 'brave', 'bocha']], ['ui', 'theme', ['system', 'light', 'dark', 'navy']], ['ui', 'language', ['system', 'zh-CN', 'zh-TW', 'en']],
 ]
 const RANGES: [keyof Config, string, number, number][] = [
   ['human', 'typingSpeed', 1, 100], ['human', 'debounceMs', 0, 20_000], ['computer', 'maxMinutes', 1, 240], ['ui', 'fontScale', 0.7, 1.6],
@@ -154,4 +154,110 @@ export const isMasked = (k: unknown) => typeof k === 'string' && k.includes('•
 export function maskedConfig(c: Config): Config {
   const keys = Object.fromEntries(Object.entries(c.provider.keys ?? {}).map(([id, k]) => [id, maskKey(k)]))
   return { ...c, provider: { ...c.provider, apiKey: maskKey(c.provider.apiKey), keys }, tools: { ...c.tools, searchKey: maskKey(c.tools.searchKey) } }
+}
+
+// ---------- round 3: shared config + per pet config ----------
+/** Sections that belong to one pet; everything else is shared by all pets (keys, appearance, server, computer use). */
+export const PET_SECTIONS = ['human', 'context', 'onboarded'] as const
+const LANGS = ['zh-CN', 'zh-TW', 'en']
+const THINK = ['off', 'low', 'medium', 'high']
+
+interface PetFile { human?: Config['human']; context?: Config['context']; onboarded?: boolean; lang?: Lang; provider?: PetProvider | null }
+
+function readJson(file: string): any {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+function writeJson(dir: string, file: string, data: unknown) {
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(file + '.tmp', JSON.stringify(data, null, 2), { mode: 0o600 })
+  renameSync(file + '.tmp', file)
+}
+
+export function cleanPetProvider(v: unknown): PetProvider | null {
+  if (!isObj(v) || typeof v.id !== 'string' || typeof v.model !== 'string' || !v.model.trim()) return null
+  if (v.id !== 'custom' && !presetOf(v.id)) return null
+  const out: PetProvider = { id: v.id, model: v.model.trim().slice(0, 200) }
+  if (typeof v.thinking === 'string' && THINK.includes(v.thinking)) out.thinking = v.thinking as ThinkingLevel
+  return out
+}
+
+/** The provider a pet really uses: the shared one, or her own model (with the shared key of that provider). */
+export function withPetProvider(c: Config, o: PetProvider | null | undefined): Config {
+  if (!o) return c
+  const p = c.provider
+  let provider = p
+  if (o.id === p.id) provider = { ...p, model: o.model, utilityModel: o.model }
+  else if (o.id !== 'custom') {
+    const preset = presetOf(o.id)!
+    const baseUrl = preset.baseUrl
+    const info = preset.models.find((m) => m.id === o.model)
+    provider = { ...p, id: o.id, baseUrl, model: o.model, utilityModel: o.model, apiKey: p.keys?.[keySlot(o.id, baseUrl)] ?? '', vision: info?.vision ?? p.vision }
+  }
+  return { ...c, provider, human: o.thinking ? { ...c.human, thinking: o.thinking } : c.human }
+}
+
+/**
+ * The config one pet sees: shared values from <home>/config.json and its own. The first pet ('main') keeps its
+ * own sections in <home>/config.json, exactly where round 2 had them (an older build still reads them); only
+ * the new per-pet values go to <home>/pet.json. Other pets keep all of theirs in <dir>/config.json.
+ * get() returns one merged Config; patch() writes each part to the file it belongs to.
+ */
+export function createPetConfig(shared: ConfigStore, dir: string, petId: string, init: { lang?: Lang } = {}): ConfigStore {
+  const main = petId === 'main'
+  const file = join(dir, main ? 'pet.json' : 'config.json')
+  const def = defaultConfig(dir)
+  const raw = readJson(file)
+  let own: PetFile = isObj(raw) ? raw : {}
+  const fix = (o: PetFile): PetFile => {
+    const out: PetFile = {}
+    if (!main) {
+      const base = shared.get()
+      const c = sanitizeConfig(deepMerge({ ...base, human: def.human, context: def.context, onboarded: false }, migrateConfig({ human: o.human, context: o.context, onboarded: o.onboarded })), def)
+      out.human = c.human
+      out.context = c.context
+      out.onboarded = c.onboarded
+    }
+    out.lang = typeof o.lang === 'string' && LANGS.includes(o.lang) ? o.lang : (init.lang ?? 'zh-CN')
+    out.provider = cleanPetProvider(o.provider)
+    return out
+  }
+  own = fix(own)
+  const save = () => writeJson(dir, file, own)
+  if (JSON.stringify(own) !== JSON.stringify(raw)) save()
+
+  const get = (): Config => {
+    const base = shared.get()
+    const c: Config = main ? base : { ...base, human: own.human!, context: own.context!, onboarded: !!own.onboarded }
+    return { ...withPetProvider(c, own.provider), lang: own.lang, petProvider: own.provider ?? null }
+  }
+  return {
+    get,
+    patch(p) {
+      const { lang, petProvider, ...rest } = p as DeepPartial<Config> & { lang?: Lang; petProvider?: PetProvider | null }
+      const mine: Record<string, unknown> = {}
+      const others: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(rest)) ((PET_SECTIONS as readonly string[]).includes(k) && !main ? mine : others)[k] = v
+      if (Object.keys(others).length) shared.patch(others as DeepPartial<Config>)
+      let changed = false
+      if (Object.keys(mine).length) {
+        const next = deepMerge({ human: own.human, context: own.context, onboarded: own.onboarded }, mine) as PetFile
+        own = { ...own, human: next.human, context: next.context, onboarded: next.onboarded }
+        changed = true
+      }
+      if (lang !== undefined && LANGS.includes(lang)) {
+        own.lang = lang
+        changed = true
+      }
+      if (petProvider !== undefined) {
+        own.provider = cleanPetProvider(petProvider)
+        changed = true
+      }
+      if (changed) save()
+      return get()
+    },
+  }
 }
