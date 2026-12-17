@@ -286,3 +286,23 @@ test('unlabeled icons ask (a like heart without label); the X of a login popup d
   assert.match(approvals[1].title, /点赞快捷键/)
   assert.ok(!drv.s.acts.some((a) => a.type === 'key' && a.keys === 'z'))
 })
+
+test('free time: goes to scroll by herself only when switched on, awake, not chatting, daytime, not too often', async () => {
+  let clock = new Date(2026, 11, 17, 15, 0).getTime()
+  const { act, app } = boot((r) => (isSummary(r) ? SUMMARY : J({ state: 'done' })), { now: () => clock, random: () => 0.1 })
+  const status = { asleep: false, activity: 'read', busyWith: undefined as string | undefined }
+  ;(app.life as any).status = () => status
+  assert.equal(await act.idleTick(), false, '默认关着')
+  const get0 = app.config.get.bind(app.config)
+  app.config.get = () => ({ ...get0(), computer: { ...get0().computer, selfStart: true } })
+  status.asleep = true
+  assert.equal(await act.idleTick(), false, '睡着不去')
+  status.asleep = false
+  assert.equal(await act.idleTick(), true)
+  assert.equal(act.current()!.goal, '闲着没事，自己刷会儿')
+  await until(() => act.current()?.state === 'done', 5000)
+  clock += 3600_000
+  assert.equal(await act.idleTick(), false, '三小时内不再去')
+  clock = new Date(2026, 11, 18, 2, 0).getTime()
+  assert.equal(await act.idleTick(), false, '半夜不去')
+})

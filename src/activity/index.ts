@@ -8,6 +8,8 @@ import { siteFor } from './sites.ts'
 
 export interface ActivityOpts {
   timeScale?: number // tests: 0.01 makes every wait 100x shorter
+  random?: () => number
+  now?: () => number
   maxCalls?: number
   maxMs?: number
   desktop?: ScreenDriver | null // tests / no real desktop
@@ -21,6 +23,8 @@ export type ActivityModule = ActivityApi & {
   shutdown(): Promise<void>
   /** The driver a single `computer` tool step uses. */
   driver(kind: 'browser' | 'desktop'): ScreenDriver | undefined
+  /** Free time: maybe go scroll Douyin by herself (only with config.computer.selfStart). Runs on a timer; exposed for tests. */
+  idleTick(): Promise<boolean>
   /** Desktop control is approved once per app run. */
   approveDesktop(signal?: AbortSignal): Promise<boolean>
   session(): Session | null
@@ -61,6 +65,36 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
       }
     }
   }
+
+  // Free time: only when the owner allowed it, she is awake, not chatting, daytime, at most every 3 hours.
+  const SELF_EVERY = 3 * 3600_000
+  const now = opts.now ?? Date.now
+  const rnd = opts.random ?? Math.random
+  let lastSelf = Number((app.db.prepare("SELECT max(started_at) AS t FROM activities WHERE goal = '闲着没事，自己刷会儿'").get() as any)?.t ?? 0)
+  async function idleTick(): Promise<boolean> {
+    const c = app.config.get()
+    if (!c.computer?.enabled || !c.computer.selfStart || !c.provider.vision || !app.screens?.browser) return false
+    if (session && ACTIVE.includes(session.activity.state)) return false
+    const h = new Date(now()).getHours()
+    if (h < 10 || h >= 23 || now() - lastSelf < SELF_EVERY) return false
+    try {
+      const st = app.life.status()
+      if (st.asleep || st.activity === 'chat' || st.busyWith) return false
+    } catch {
+      return false
+    }
+    if (rnd() > 0.2) return false
+    lastSelf = now()
+    try {
+      await api.start({ kind: 'douyin', goal: '闲着没事，自己刷会儿' })
+      return true
+    } catch (e) {
+      app.log('activity', '自己去刷没开始成', String((e as Error)?.message ?? e))
+      return false
+    }
+  }
+  const idleTimer = setInterval(() => void idleTick(), 10 * 60_000)
+  idleTimer.unref?.()
 
   const driverFor = (kind: 'browser' | 'desktop'): ScreenDriver | undefined => (kind === 'browser' ? app.screens?.browser : app.screens?.desktop ?? desktop ?? undefined)
 
@@ -157,12 +191,14 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
       return { browser, desktop: desk }
     },
     async shutdown() {
+      clearInterval(idleTimer)
       if (session && ACTIVE.includes(session.activity.state)) {
         await session.stop('程序关掉了')
         await Promise.race([session.done(), new Promise((r) => setTimeout(r, 4000))])
       }
     },
     driver: driverFor,
+    idleTick,
     approveDesktop,
     session: () => session,
   }
