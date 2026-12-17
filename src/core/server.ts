@@ -9,6 +9,7 @@ import type { App, Config } from '../types.ts'
 import type { CoreAgent } from './agent.ts'
 import type { CoreLlm } from './llm.ts'
 import { defaultConfig, isMasked, maskedConfig } from './config.ts'
+import { SERVER_VERSION } from './version.ts'
 import { FileError, MAX_IMAGE_BYTES, readFileRef, saveFile } from './files.ts'
 import { PROVIDERS, keySlot, presetList } from './providers.ts'
 
@@ -254,6 +255,7 @@ export async function startServer(app: App, opts: { port?: number; host?: string
       context: agent.context(),
       approvals: agent.pendingApprovals(),
       local: a.local,
+      version: SERVER_VERSION,
     }
   }
 
