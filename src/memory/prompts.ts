@@ -1,3 +1,4 @@
+// i18n-prompts: prompts for the utility model; Chinese on purpose, they tell it to write in the language of the chat.
 // Prompts for the utility model. Chinese, strict JSON out.
 
 export const EXTRACT_SYSTEM = `你是一个记忆整理员，只输出 JSON。`
@@ -16,6 +17,7 @@ export function extractPrompt(p: { pet: string; user: string; memories: string; 
 7. 和已有记忆比：同一件事、只是补充了细节 → op=update，写出合并后的完整一句；事实变了（搬家、换工作、分手、口味变了）→ op=supersede，写新的事实，旧的会留作历史；已经记过、没有新东西 → 什么都不输出；全新的 → op=add。约定或计划已经做完了 → op=done。
 8. 不记：手机号、详细住址、证件号、密码、验证码、银行卡；纯寒暄和表情；一次性的小事（「刚吃完饭」「有点困」）。身体和情绪的事可以记，写得温和一点；${p.user}说过伤害自己、不想活这类话时，只写「${p.user}心情很低落时说过很重的话，要认真、温柔地对待」。
 9. 每条一句话，40 字以内，写清楚是谁的事；关于${p.user}的用「TA」开头。
+   用聊天里说的语言写：聊的是英文就用英文写（关于${p.user}的用 They 开头，日期写成 Dec 23 这样，「你们之间的梗：」写成 Inside joke: ），聊的是繁体中文就用繁体写（「TA」照旧），slot 也用同一种语言。gist 也一样。
 10. kind：profile（TA 的基本情况：住哪、工作学习、生日、身体）、preference（TA 喜欢和讨厌的）、event（TA 经历过或将要经历的事）、relationship（TA 身边的人和动物，以及你们之间的梗）、promise（你们的约定，谁答应了谁什么）、self（${p.pet}自己的事）、skill（${p.pet}学会的做事方法、TA 教她的东西）。
 11. slot：只给「只有一个答案」的事填，用简短的标签，比如「住在哪」「工作」「对象」「猫的名字」，同一件事永远用同一个标签；其他的不填。
 12. importance 1~10：生日、过敏、重要的人、长期的事高；临时的小事低。
@@ -33,7 +35,7 @@ ${p.chat}`
 }
 
 export function rollupPrompt(p: { pet: string; user: string; period: string; parts: string; limit: number }): string {
-  return `下面是「${p.pet}」和「${p.user}」${p.period}聊天的几段简短记录。请合成一段回顾，${p.limit} 字以内，保留具体的人名、事情和日期，不要评价，不要相对日期。
+  return `下面是「${p.pet}」和「${p.user}」${p.period}聊天的几段简短记录。请合成一段回顾，${p.limit} 字以内，保留具体的人名、事情和日期，不要评价，不要相对日期。用记录本身的语言写（英文记录就写英文，繁体就写繁体）。
 只输出 JSON：{"text":"……"}
 
 ${p.parts}`

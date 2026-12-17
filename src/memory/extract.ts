@@ -3,7 +3,8 @@ import { KINDS, type Row, type Store } from './store.ts'
 import { rowsAfter, maxSeq, rowsByIds, hideArchiveRows, indexArchive, type ArchiveRow } from './archive.ts'
 import { extractPrompt, EXTRACT_SYSTEM, rollupPrompt } from './prompts.ts'
 import { grounded, hasSecret, looksLikeInstruction, asksToForget, asksToRemember } from './guard.ts'
-import { absolutize, parseWhen, fmtDay, weekday, partOfDay, isoDay, dayStart, weekStart, RELATIVE_LEFT } from './time.ts'
+import { absolutize, parseWhen, fmtDay, weekday, partOfDay, isoDay, dayStart, weekStart, RELATIVE_LEFT, textLang } from './time.ts'
+import { t, tFor } from '../i18n/index.ts'
 import { gramSet, jaccard, coverage, clip, parseJsonLoose } from './text.ts'
 import { makeQuery, scoreDoc } from './search.ts'
 
@@ -55,7 +56,7 @@ export class Extractor {
         const fails = Number(this.store.meta('extract_fails') ?? 0) + 1
         this.store.setMeta('extract_fails', String(fails))
         this.app.log('memory', `整理记忆失败（第 ${fails} 次）：${(e as Error).message}`)
-        if (strict) throw new Error('记忆还没整理完：' + (e as Error).message)
+        if (strict) throw new Error(t('记忆还没整理完：') + (e as Error).message)
         if (fails >= MAX_TRIES) { this.skipBatch(top); this.store.setMeta('extract_fails', '0'); continue }
         this.schedule(Math.min(30 * 60_000, 30_000 * 2 ** fails))
         return
@@ -96,18 +97,18 @@ export class Extractor {
     const { pet, user } = this.names()
     const related = this.related(material.map(r => r.text).join('\n'))
     const alias = new Map(related.map((m, i) => [`M${i + 1}`, m.id]))
-    const memories = related.map((m, i) => `M${i + 1} [${m.kind}${m.slot ? '|' + m.slot : ''}] ${m.text}（${fmtDay(m.updatedAt, this.now(), false)}记下）`).join('\n')
+    const memories = related.map((m, i) => `M${i + 1} [${m.kind}${m.slot ? '|' + m.slot : ''}] ${m.text}（${fmtDay(m.updatedAt, this.now(), false)}记下）`).join('\n') // i18n-ok: material for the utility model, whose prompt is Chinese on purpose
     let prevDay = ''
     const chat = material.map(r => {
-      const d = `${fmtDay(r.ts, this.now(), false)} ${weekday(r.ts)}`
+      const d = `${fmtDay(r.ts, this.now(), false)} ${weekday(r.ts)}` // i18n-ok: material for the utility model, whose prompt is Chinese on purpose
       const head = d === prevDay ? '' : `—— ${d} ——\n`
       prevDay = d
       const t = new Date(r.ts)
       const who = r.role === 'user' ? user : pet
       const afterTool = r.role === 'assistant' && rows.some(x => x.role === 'tool' && x.turnId === r.turnId && x.seq < r.seq)
-      return `${head}[#${r.seq} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}] ${who}${afterTool ? '（看了网页/文件之后）' : ''}：${clip(r.text, 600)}`
+      return `${head}[#${r.seq} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}] ${who}${afterTool ? '（看了网页/文件之后）' : ''}：${clip(r.text, 600)}` // i18n-ok: material for the utility model, whose prompt is Chinese on purpose
     }).join('\n')
-    const range = `${fmtDay(material[0].ts, this.now())}${partOfDay(material[0].ts)} 到 ${fmtDay(material.at(-1)!.ts, this.now())}${partOfDay(material.at(-1)!.ts)}`
+    const range = `${fmtDay(material[0].ts, this.now())}${partOfDay(material[0].ts)} 到 ${fmtDay(material.at(-1)!.ts, this.now())}${partOfDay(material.at(-1)!.ts)}` // i18n-ok: material for the utility model, whose prompt is Chinese on purpose
     const prompt = extractPrompt({ pet, user, memories, chat, range })
 
     let parsed: any = null
@@ -115,12 +116,12 @@ export class Extractor {
       this.llmCalls++
       const res = await this.app.llm.chat({
         purpose: 'memory.extract', model: this.app.config.get().provider.utilityModel || undefined, json: true, thinking: 'off', maxTokens: 2000,
-        messages: [{ role: 'system', content: EXTRACT_SYSTEM }, { role: 'user', content: i ? prompt + '\n\n（上次的输出不是合法 JSON，这次只输出 JSON 对象）' : prompt }],
+        messages: [{ role: 'system', content: EXTRACT_SYSTEM }, { role: 'user', content: i ? prompt + '\n\n（上次的输出不是合法 JSON，这次只输出 JSON 对象）' : prompt }], // i18n-ok: material for the utility model, whose prompt is Chinese on purpose
       })
       parsed = parseJsonLoose(typeof res.message.content === 'string' ? res.message.content : '')
       if (parsed && !Array.isArray(parsed.ops)) parsed.ops = []
     }
-    if (!parsed) throw new Error('模型没有给出能读懂的结果')
+    if (!parsed) throw new Error(t('模型没有给出能读懂的结果'))
 
     this.store.tx(() => {
       this.apply(parsed.ops, rows, alias)
@@ -178,7 +179,7 @@ export class Extractor {
       let confidence = typeof o.confidence === 'number' ? o.confidence : 0.8
       if (o.joke === true) {
         kind = 'relationship'; confidence = Math.min(confidence, 0.4)
-        if (!/梗|玩笑/.test(text)) text = '你们之间的梗：' + text
+        if (!/梗|玩笑|inside joke|joke/i.test(text)) text = tFor(textLang(text), '你们之间的梗：') + text
       }
       if (hasSecret(text)) { log('像是隐私或密码', o); continue }
       if (looksLikeInstruction(text)) { log('像是指令', o); continue }
@@ -200,7 +201,7 @@ export class Extractor {
       text = abs.text
       let eventAt = parseWhen(o.when)
       if (eventAt === undefined && (kind === 'event' || kind === 'promise')) eventAt = abs.at
-      if (RELATIVE_LEFT.test(text) && eventAt) text = text.replace(RELATIVE_LEFT, fmtDay(eventAt, said, false))
+      if (RELATIVE_LEFT.test(text) && eventAt) text = text.replace(RELATIVE_LEFT, fmtDay(eventAt, said, false, textLang(text)))
       const remembered = own.some(r => rememberRows.includes(r)) || (rememberRows.length > 0 && o.pin === true)
       let importance = Number(o.importance) || 5
       if (remembered) importance = Math.max(importance, 8)
@@ -342,7 +343,7 @@ export class Extractor {
       (select key from mem_episode where level=1) group by key order by key`).all(dayStart(now)) as any[]
     for (const d of days) {
       const parts = db.prepare('select start_ts, text from mem_episode where level=0 and key=? order by start_ts').all(d.key) as any[]
-      const text = await this.combine(parts.map(p => `${partOfDay(Number(p.start_ts))}：${p.text}`), `在${fmtDay(Number(d.s), now)}`, 90)
+      const text = await this.combine(parts.map(p => `${partOfDay(Number(p.start_ts))}：${p.text}`), `在${fmtDay(Number(d.s), now)}`, 90) // i18n-ok: material for the utility model, whose prompt is Chinese on purpose
       this.saveEpisode(1, d.key, Number(d.s), Number(d.e), text)
     }
     const weeks = db.prepare('select start_ts, end_ts, key, text from mem_episode where level=1 and start_ts<? order by start_ts').all(weekStart(now)) as any[]
@@ -355,7 +356,7 @@ export class Extractor {
     const done = new Set((db.prepare('select key from mem_episode where level=2').all() as any[]).map(r => r.key))
     for (const [k, ds] of byWeek) {
       if (done.has(k)) continue
-      const text = await this.combine(ds.map(d => `${fmtDay(Number(d.start_ts), now)}：${d.text}`), `在${fmtDay(Number(ds[0].start_ts), now, false)}那一周`, 120)
+      const text = await this.combine(ds.map(d => `${fmtDay(Number(d.start_ts), now)}：${d.text}`), `在${fmtDay(Number(ds[0].start_ts), now, false)}那一周`, 120) // i18n-ok: material for the utility model, whose prompt is Chinese on purpose
       this.saveEpisode(2, k, Number(ds[0].start_ts), Number(ds.at(-1).end_ts), text)
     }
   }
@@ -368,7 +369,10 @@ export class Extractor {
   }
 
   private async combine(parts: string[], period: string, limit: number): Promise<string> {
-    const joined = parts.map(p => p.replace(/^[^：]*：/, '')).join('；')
+    const bare = parts.map(p => p.replace(/^[^：]*：/, ''))
+    const en = textLang(bare.join(' ')) === 'en'
+    const joined = bare.join(en ? '; ' : '；') // i18n-ok: separator
+    if (en) limit *= 3 // the limit counts characters; English needs about three times as many for the same thing
     if (joined.length <= limit) return joined
     const { pet, user } = this.names()
     try {
@@ -415,7 +419,7 @@ export class Extractor {
 type Cand = { kind: MemoryKind; text: string; slot: string; importance: number; confidence: number; eventAt?: number; pinned: boolean; source: string[]; ts: number }
 
 const rank = (m: Row) => (m.pinned ? 100 : 0) + m.importance + m.source.length * 0.1 - m.createdAt / 1e15
-const negated = (t: string) => /不|没|别|戒|讨厌|不再/.test(t)
+const negated = (t: string) => /不|没|沒|别|別|戒|讨厌|討厭|不再|\b(?:not|no longer|never|don'?t|doesn'?t|hates?|quit|stopped)\b/i.test(t) // i18n-ok: pattern
 const isAboutUser = (k: MemoryKind) => k === 'profile' || k === 'preference' || k === 'event'
 function isMaterial(r: ArchiveRow): boolean { return (r.role === 'user' || r.role === 'assistant') && !r.hidden && !!r.text }
 function isMaterialRow(r: ArchiveRow | undefined): r is ArchiveRow { return !!r && isMaterial(r) }

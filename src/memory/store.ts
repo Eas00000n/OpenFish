@@ -8,6 +8,10 @@ export const KINDS: MemoryKind[] = ['profile', 'preference', 'event', 'relations
 export interface Row extends MemoryItem { n: number; slot: string; useCount: number }
 
 /** Long-term memory items, their edit history, episodes and bookkeeping. Every table is prefixed mem_. */
+import { t } from '../i18n/index.ts'
+
+const TOKENIZER = '2'
+
 export class Store {
   db: DatabaseSync
   items: Fts
@@ -40,6 +44,18 @@ export class Store {
     this.items = new Fts(db, 'mem_item_fts')
     this.episodes = new Fts(db, 'mem_episode_fts')
     this.archive = new Fts(db, 'mem_archive_fts')
+    if (this.meta('tokenizer') !== TOKENIZER) this.reindex()
+  }
+
+  /** Tokens changed (Traditional folded to Simplified, English stemmed): index everything again; the archive refills lazily. */
+  private reindex() {
+    this.tx(() => {
+      for (const r of this.db.prepare('select n, text from mem_item').all() as any[]) if (this.items.has(Number(r.n))) this.items.put(Number(r.n), r.text)
+      for (const r of this.db.prepare('select n, text from mem_episode').all() as any[]) this.episodes.put(Number(r.n), r.text)
+      this.archive.clear()
+      this.setMeta('archive_indexed', '0')
+      this.setMeta('tokenizer', TOKENIZER)
+    })
   }
 
   meta(k: string): string | undefined { return (this.db.prepare('select v from mem_meta where k=?').get(k) as any)?.v ?? undefined }
@@ -102,7 +118,7 @@ export class Store {
 
   patch(id: string, p: Partial<MemoryItem> & { slot?: string }, ts: number, op = 'update', source?: string[]): Row {
     const cur = this.get(id)
-    if (!cur) throw new Error('没有这条记忆')
+    if (!cur) throw new Error(t('没有这条记忆'))
     const next = { ...cur, ...p }
     if (source?.length) next.source = uniq([...cur.source, ...source])
     this.db.prepare(`update mem_item set kind=?, text=?, slot=?, importance=?, confidence=?, updated_at=?, event_at=?, last_used_at=?,

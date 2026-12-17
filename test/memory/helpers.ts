@@ -10,16 +10,16 @@ export function openDb(path: string): DatabaseSync {
   return db
 }
 
-export function makeApp(db: DatabaseSync, llm: Llm) {
+export function makeApp(db: DatabaseSync, llm: Llm, lang = 'zh-CN', names = { pet: '大肥鱼', user: '阿星' }) {
   const tools = new Map<string, Tool>()
   const events: AppEvent[] = []
   const logs: string[] = []
   const app = {
     home: '/nonexistent', db, llm,
-    config: { get: () => ({ provider: { utilityModel: 'fake-utility' } }), patch: () => ({}) },
+    config: { get: () => ({ provider: { utilityModel: 'fake-utility' }, lang }), patch: () => ({}) },
     bus: { emit: (e: AppEvent) => events.push(e), on: () => () => {} },
     log: (_s: string, msg: string, extra?: unknown) => logs.push(msg + (extra ? ' ' + JSON.stringify(extra) : '')),
-    life: { profile: () => ({ name: '大肥鱼', userName: '阿星', species: '鲸鱼', avatar: '', tagline: '', bornAt: 0 }) },
+    life: { profile: () => ({ name: names.pet, userName: names.user, species: '鲸鱼', avatar: '', tagline: '', bornAt: 0 }) },
     tools: {
       register(t: Tool) { if (tools.has(t.name)) throw new Error('dup tool ' + t.name); tools.set(t.name, t) },
       defs: () => [...tools.values()].sort((a, b) => a.name.localeCompare(b.name)).map(t => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.parameters } })),
@@ -60,6 +60,8 @@ export class FakeLlm implements Llm {
   facts = new Map<number, { facts: Fact[]; role: string; pair?: number }>()
   calls: LlmRequest[] = []
   failOn = new Set<number>() // call numbers (1-based) that throw
+  user = '阿星'
+  tw = false // answer in Traditional Chinese
   n = 0
   async chat(r: LlmRequest): Promise<LlmResult> {
     this.n++
@@ -91,12 +93,14 @@ export class FakeLlm implements Llm {
           if (hit) ops.push({ ...base, op: f.op, id: hit.id })
           else if (f.op === 'update' || f.op === 'supersede') ops.push({ ...base, op: 'add' })
         } else ops.push({ ...base, op: 'add' })
-        if (!gist && f.text) gist = '聊了' + f.text.replace(/^TA/, 'TA说').slice(0, 30)
+        if (!gist && f.text) gist = !/[一-鿿]/.test(f.text) ? 'talked about how ' + f.text.replace(/^They/, 'they').slice(0, 60)
+          : '聊了' + f.text.replace(/^TA/, this.tw ? 'TA說' : 'TA说').slice(0, 30)
       }
     }
     if (!gist) {
-      const first = prompt.match(/^\[#\d+ [\d:]+\] 阿星：(.*)$/m)
-      gist = first ? '随便聊了聊，TA说' + first[1].slice(0, 16) : ''
+      const first = prompt.match(new RegExp(`^\\[#\\d+ [\\d:]+\\] ${this.user}：(.*)$`, 'm'))
+      gist = !first ? '' : !/[一-鿿]/.test(first[1]) ? 'small talk, they said ' + first[1].slice(0, 40)
+        : (this.tw ? '隨便聊了聊，TA說' : '随便聊了聊，TA说') + first[1].slice(0, 16)
     }
     const json = JSON.stringify({ ops, gist })
     switch (this.n % 4) {

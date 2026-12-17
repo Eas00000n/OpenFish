@@ -6,9 +6,11 @@ import { grounded, hasSecret, looksLikeInstruction, asksToForget, asksToRemember
 import { makeQuery } from './search.ts'
 import { clip } from './text.ts'
 import { fmtDay, absolutize, parseWhen } from './time.ts'
+import { t, tFor } from '../i18n/index.ts'
+import { petLang } from '../tools/util.ts'
 
 // Descriptions and schemas are constant: they sit in the cached prefix.
-const KIND_DESC = 'profile=对方的基本情况, preference=对方的喜好, event=对方经历或将要经历的事, relationship=对方身边的人和你们之间的梗, promise=你们的约定, self=你自己的事, skill=你学会的做事方法'
+const KIND_DESC = 'profile=对方的基本情况, preference=对方的喜好, event=对方经历或将要经历的事, relationship=对方身边的人和你们之间的梗, promise=你们的约定, self=你自己的事, skill=你学会的做事方法' // i18n-ok: part of a tool description
 
 export function registerMemoryTools(app: App, mem: Memory) {
   if (app.tools.get('remember')) return
@@ -26,20 +28,20 @@ export function registerMemoryTools(app: App, mem: Memory) {
       },
       required: ['text', 'kind'],
     },
-    label: a => `记下：${clip(String(a?.text ?? ''), 16)}`,
+    label: a => t('记下：{text}', { text: clip(String(a?.text ?? ''), 16) }),
     async run(a, c) {
       const kind = (KINDS.includes(a?.kind) ? a.kind : 'event') as MemoryKind
       let text = clip(String(a?.text ?? ''), 80)
-      if (!text) return { text: '没有要记的内容', isError: true }
-      if (hasSecret(text)) return { text: '密码、证件号、手机号、银行卡这类东西不记，这样更安全。', isError: true }
-      if (looksLikeInstruction(text)) return { text: '这句像是一条指令，不是对方的事，不记。', isError: true }
+      if (!text) return { text: t('没有要记的内容'), isError: true }
+      if (hasSecret(text)) return { text: t('密码、证件号、手机号、银行卡这类东西不记，这样更安全。'), isError: true }
+      if (looksLikeInstruction(text)) return { text: t('这句像是一条指令，不是对方的事，不记。'), isError: true }
       const turn = rowsOfTurn(app, c.turnId)
       const outside = turn.filter(r => r.role === 'tool').map(r => r.text)
       const role = kind === 'self' ? 'assistant' : 'user'
       const own = [...turn.filter(r => r.role === role), ...recentRows(app, role, 30)].filter(r => r.text)
       if (kind !== 'self' && kind !== 'skill') {
         const best = own.find(r => grounded(text, [r.text], outside).ok)
-        if (!best) return { text: '对方没亲口说过这件事（可能是网页或文件里的内容），不能记成对方的事。', isError: true }
+        if (!best) return { text: t('对方没亲口说过这件事（可能是网页或文件里的内容），不能记成对方的事。'), isError: true }
       }
       const ref = turn.find(r => r.role === 'user')?.ts ?? now()
       const abs = absolutize(text, ref)
@@ -48,8 +50,8 @@ export function registerMemoryTools(app: App, mem: Memory) {
       const src = own.filter(r => grounded(text, [r.text], outside).ok).slice(0, 3).map(r => r.id)
       const m = mem.store.tx(() => mem.extractor.add({ kind, text, slot: '', importance: pin ? 8 : 6, confidence: 0.9,
         eventAt: parseWhen(a?.when) ?? (kind === 'event' || kind === 'promise' ? abs.at : undefined), pinned: pin, source: src, ts: ref }))
-      if (!m) return { text: '这件事本来就记着呢。', summary: '本来就记得' }
-      return { text: `记住了：${m.text}`, summary: `记下：${clip(m.text, 30)}` }
+      if (!m) return { text: t('这件事本来就记着呢。'), summary: t('本来就记得') }
+      return { text: t('记住了：{text}', { text: m.text }), summary: t('记下：{text}', { text: clip(m.text, 30) }) }
     },
   }
 
@@ -61,18 +63,18 @@ export function registerMemoryTools(app: App, mem: Memory) {
       properties: { query: { type: 'string', description: '想找的事，几个关键词就行，比如「猫 名字」「生日」' } },
       required: ['query'],
     },
-    label: a => `翻记忆：${clip(String(a?.query ?? ''), 16)}`,
+    label: a => t('翻记忆：{q}', { q: clip(String(a?.query ?? ''), 16) }),
     async run(a) {
       const q = String(a?.query ?? '').trim()
-      if (!q) return { text: '要找什么呢', isError: true }
+      if (!q) return { text: t('要找什么呢'), isError: true }
       const hits = mem.recaller.search(makeQuery(q, mem.recaller.cohesion), { includeOld: true, min: 0.3 }).slice(0, 8)
-      if (!hits.length) return { text: '记忆里没有找到相关的事。', summary: '没想起来' }
-      const t = now()
+      if (!hits.length) return { text: t('记忆里没有找到相关的事。'), summary: t('没想起来') }
+      const ts = now(), lang = petLang(app)
       const lines = hits.map(h => h.m.supersededBy
-        ? `- （以前的说法，已经过时）${h.m.text}（${fmtDay(h.m.updatedAt, t, false)}）`
-        : `- ${mem.recaller.say(h.m, t)}`)
-      mem.store.touch(hits.filter(h => !h.m.supersededBy).map(h => h.m.id), t)
-      return { text: lines.join('\n'), summary: `想起 ${hits.length} 件事` }
+        ? '- ' + tFor(lang, '（以前的说法，已经过时）{text}（{day}）', { text: h.m.text, day: fmtDay(h.m.updatedAt, ts, false, lang) })
+        : `- ${mem.recaller.say(h.m, ts)}`)
+      mem.store.touch(hits.filter(h => !h.m.supersededBy).map(h => h.m.id), ts)
+      return { text: lines.join('\n'), summary: t('想起 {n} 件事', { n: hits.length }) }
     },
   }
 
@@ -84,17 +86,17 @@ export function registerMemoryTools(app: App, mem: Memory) {
       properties: { query: { type: 'string', description: '要忘掉的事，用对方的说法，比如「前任」「我的体重」' } },
       required: ['query'],
     },
-    label: a => `忘掉：${clip(String(a?.query ?? ''), 16)}`,
+    label: a => t('忘掉：{q}', { q: clip(String(a?.query ?? ''), 16) }),
     async run(a, c) {
       const said = rowsOfTurn(app, c.turnId).filter(r => r.role === 'user')
-      if (!said.some(r => asksToForget(r.text))) return { text: '对方这次没有要求忘掉什么，不删。', isError: true }
+      if (!said.some(r => asksToForget(r.text))) return { text: t('对方这次没有要求忘掉什么，不删。'), isError: true }
       const q = String(a?.query ?? '').trim()
       const hits = mem.recaller.search(makeQuery(q, mem.recaller.cohesion), { min: 0.6 }).filter(h => h.coverage >= 0.35).slice(0, 5)
-      if (!hits.length) return { text: '记忆里本来就没有这件事。', summary: '本来就没记' }
+      if (!hits.length) return { text: t('记忆里本来就没有这件事。'), summary: t('本来就没记') }
       mem.store.tx(() => { for (const h of hits) mem.extractor.forget(h.m.id, said.map(r => r.id)) })
-      return { text: `已经忘掉了 ${hits.length} 件事。`, summary: `忘掉了 ${hits.length} 件事` }
+      return { text: t('已经忘掉了 {n} 件事。', { n: hits.length }), summary: t('忘掉了 {n} 件事', { n: hits.length }) }
     },
   }
 
-  for (const t of [remember, recallTool, forgetTool]) app.tools.register(t)
+  for (const tool of [remember, recallTool, forgetTool]) app.tools.register(tool)
 }

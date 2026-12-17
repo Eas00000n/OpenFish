@@ -2,17 +2,18 @@ import type { App, ArchiveHit } from '../types.ts'
 import type { Store } from './store.ts'
 import { makeQuery, scoreDoc, idfFor } from './search.ts'
 import { clip, ftsQuery } from './text.ts'
+import { t, tk } from '../i18n/index.ts'
 
 // Reading core's raw archive (never writing it, except redactArchive which core calls itself).
 export interface ArchiveRow { seq: number; id: string; turnId: string; segment: number; ts: number; role: string; text: string; hidden: number }
 
 // Whatever core glues to the end of a user message (time, mood, recalled memories) is not what the user said.
-const NOTE_START = /\n\s*(?:【(?:你想起来的事|现在|此刻|系统|备注|提醒)|<note>|\(系统|（系统)/
+const NOTE_START = /\n\s*(?:【(?:你想起来的事|你想起來的事|现在|現在|此刻|系统|系統|备注|備註|提醒)|\[(?:Things you remember|Now|System|Note|Reminder)|<note>|\(系统|（系统|（系統)/ // i18n-ok: pattern
 
 export function cleanText(role: string, text: string): string {
   let t = text || ''
   if (role === 'user') {
-    t = t.replace(/<备注>[\s\S]*?<\/备注>/g, '')
+    t = t.replace(/<(备注|備註|note)>[\s\S]*?<\/\1>/g, '') // i18n-ok: pattern
     const m = t.match(NOTE_START); if (m) t = t.slice(0, m.index)
   }
   return t.trim()
@@ -108,9 +109,10 @@ export function searchArchive(app: App, store: Store, cohesion: (g: string) => n
   const next = app.db.prepare(`select role, text from archive where seq>? and role in ('user','assistant') and hidden=0 order by seq limit 1`)
   return scored.slice(0, limit).map(({ r }) => {
     const p = near.get(r.seq) as any, x = next.get(r.seq) as any
-    const who = (role: string) => (role === 'user' ? '对方' : '她')
-    const context = [p && `前一句（${who(p.role)}）：${clip(cleanText(p.role, p.text), 60)}`, x && `后一句（${who(x.role)}）：${clip(cleanText(x.role, x.text), 60)}`]
-      .filter(Boolean).join('｜')
+    const before = (role: string, text: string) => t(role === 'user' ? tk('前一句（对方说）：{text}') : tk('前一句（她说）：{text}'), { text })
+    const after = (role: string, text: string) => t(role === 'user' ? tk('后一句（对方说）：{text}') : tk('后一句（她说）：{text}'), { text })
+    const context = [p && before(p.role, clip(cleanText(p.role, p.text), 60)), x && after(x.role, clip(cleanText(x.role, x.text), 60))]
+      .filter(Boolean).join(t('｜'))
     return { seq: r.seq, ts: r.ts, role: r.role, text: clip(r.text, 400), context }
   })
 }

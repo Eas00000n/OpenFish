@@ -1,5 +1,8 @@
+// i18n-prompts: word lists for search (Chinese and English stop words), not user-visible text.
 // Chinese-friendly tokens without native modules: Intl.Segmenter words + CJK bigrams + single CJK chars.
 // Bigrams make search independent of how well the segmenter knows a word (names like 团子 are split by it).
+// Traditional characters are folded to Simplified first, so 「記得」 finds 「记得」; English words are lightly stemmed.
+import { T_CHARS, S_CHARS } from './t2s.ts'
 
 const seg = new Intl.Segmenter('zh', { granularity: 'word' })
 const CJK = /[㐀-鿿豈-﫿]/
@@ -16,18 +19,53 @@ export const STOP = new Set((
   '晚上 早上 上午 下午 中午 凌晨 周末 每天 天天 今年 明年 去年 一杯 一只 一个 一家 一次 喜欢 还是 不是 我们 了一 了个 个人'
 ).split(/\s+/))
 
+// English words that say nothing about the topic (single letters never count).
+const STOP_EN = ('the and you your yours are was were but not with this that these those have has had for from what when where who ' +
+  'how why which will would can could should just very really too also then than there here they them their she her his him ' +
+  'its our ours out about into onto over some any all much many more most only even still yet again been being does did doing ' +
+  'done get got gets going gonna wanna want like know think said say says tell told today tomorrow yesterday tonight morning ' +
+  'evening night week weekend month year time day days now lol haha yeah yes okay ok well oh hey hmm let lets don dont didn ' +
+  'isn wasn aren won can cant ill ive im youre thats whats remember forget something anything thing things ta user ' +
+  'to of in on at is it me my we us so do be an or if as by up no go am oh')
+  .split(/\s+/)
+for (const w of STOP_EN) { STOP.add(w); STOP.add(stem(w)) }
+
+const T2S = new Map<string, string>()
+{ const t = [...T_CHARS], s = [...S_CHARS]; t.forEach((c, i) => T2S.set(c, s[i])) }
+const HAS_T = new RegExp('[' + T_CHARS + ']')
+/** Traditional characters folded to Simplified; Simplified text comes back unchanged. */
+export function toSimplified(text: string): string {
+  if (!text || !HAS_T.test(text)) return text
+  let o = ''
+  for (const ch of text) o += T2S.get(ch) ?? ch
+  return o
+}
+/** Very light English stemming so cat/cats, bake/baking/baked, study/studies meet. */
+export function stem(w: string): string {
+  if (w.length <= 3 || !/^[a-z]+$/.test(w)) return w
+  let x = w
+  if (x.endsWith('ies')) x = x.slice(0, -3) + 'i'
+  else if (x.endsWith('ing') && x.length > 5) x = x.slice(0, -3).replace(/([^aeiouls])\1$/, '$1')
+  else if (x.endsWith('ed') && x.length > 4) x = x.slice(0, -2).replace(/([^aeiouls])\1$/, '$1')
+  else if (/(?:ch|sh|x|ss)es$/.test(x)) x = x.slice(0, -2)
+  else if (x.endsWith('s') && !/(?:ss|us)$/.test(x) && !/^(?:this|basis|crisis|analysis|tennis|series|always|perhaps)$/.test(x)) x = x.slice(0, -1)
+  if (x.length > 3) x = x.replace(/e$/, '').replace(/y$/, 'i')
+  return x
+}
+const englishWord = (w: string) => /^[a-z]+$/.test(w)
+
 export interface Tokens { w: string[]; g: string[]; u: string[] }
 
 /** words (segmenter, >=2 chars or latin), CJK bigrams, CJK unigrams; all lowercase and unique per list. */
 export function tokenize(text: string, maxChars = 4000): Tokens {
-  const t = (text || '').slice(0, maxChars).toLowerCase()
+  const t = toSimplified((text || '').slice(0, maxChars).toLowerCase()).replace(/[’']s\b/g, '').replace(/[’']/g, '')
   const w = new Set<string>(), g = new Set<string>(), u = new Set<string>()
   for (const s of seg.segment(t)) {
     if (!s.isWordLike) continue
     const x = s.segment
     if (x.length >= 2 && CJK.test(x) && !/[^\u3400-\u9fff\uf900-\ufaff]/.test(x)) w.add(x)
   }
-  for (const m of t.match(LATIN) || []) if (m.length >= 2) w.add(m)
+  for (const m of t.match(LATIN) || []) if (m.length >= 2) w.add(englishWord(m) ? stem(m) : m)
   for (const run of t.match(CJK_RUN) || []) {
     for (const ch of run) u.add(ch)
     for (let i = 0; i + 1 < run.length; i++) g.add(run.slice(i, i + 2))

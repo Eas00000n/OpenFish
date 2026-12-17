@@ -2,9 +2,12 @@ import type { App, MemoryKind } from '../types.ts'
 import type { Row, Store } from './store.ts'
 import { rowsByIds } from './archive.ts'
 import { makeQuery, scoreDoc, idfFor, type Query } from './search.ts'
-import { fmtDay, relDay, partOfDay, dayStart } from './time.ts'
+import { fmtDay, relDay, partOfDay, dayStart, textLang } from './time.ts'
+import { toSimplified } from './text.ts'
+import { tFor, tk, type Lang } from '../i18n/index.ts'
 
 const DAY = 86_400_000
+export const RECALL_HEADER = tk('【你想起来的事】（自然地用，用不上就当没想起）')
 const HALF_LIFE: Record<MemoryKind, number> = { profile: 720, relationship: 365, preference: 240, skill: 365, self: 365, event: 45, promise: 30 }
 
 /** Importance after gentle decay: never below 40 % of what it was; using a memory keeps it fresh. Nothing is deleted. */
@@ -21,9 +24,10 @@ export class Recaller {
   private store: Store
   cohesion: (g: string) => number
   private userName: () => string
+  private lang: () => Lang
 
-  constructor(app: App, store: Store, cohesion: (g: string) => number, userName: () => string) {
-    this.app = app; this.store = store; this.cohesion = cohesion; this.userName = userName
+  constructor(app: App, store: Store, cohesion: (g: string) => number, userName: () => string, lang: () => Lang = () => 'zh-CN') {
+    this.app = app; this.store = store; this.cohesion = cohesion; this.userName = userName; this.lang = lang
   }
 
   /** The newest moment the memory DB knows about: snapshot depends on the DB only, never on the wall clock. */
@@ -35,6 +39,7 @@ export class Recaller {
 
   snapshot(maxTokens: number): string {
     const ref = this.refTime()
+    const lang = this.lang()
     const active = this.store.active()
     const eps = this.store.db.prepare('select n, level, key, start_ts, end_ts, text from mem_episode order by start_ts, n').all() as any[]
     if (!active.length && !eps.length) { this.store.setMeta('snapshot_ids', '[]'); return '' }
@@ -49,10 +54,10 @@ export class Recaller {
       else if ((m.kind === 'promise' || m.kind === 'event') && m.eventAt && m.eventAt >= dayStart(ref)) section = 5
       else section = { profile: 1, preference: 1, event: 1, relationship: 2, self: 3, skill: 4, promise: 2 }[m.kind]
       if (section === 5 || ((m.kind === 'event' || m.kind === 'promise') && m.eventAt)) {
-        if (!text.includes(fmtDay(m.eventAt!, ref, false))) text = `${fmtDay(m.eventAt!, ref)}：${text}`
-      } else if (m.kind === 'event') text += `（${fmtDay(m.createdAt, ref, false)}）`
+        if (!text.includes(fmtDay(m.eventAt!, ref, false, textLang(text)))) text = tFor(lang, '{day}：{text}', { day: fmtDay(m.eventAt!, ref, true, lang), text })
+      } else if (m.kind === 'event') text += tFor(lang, '（{day}）', { day: fmtDay(m.createdAt, ref, false, lang) })
       const prev = this.store.predecessors(m.id).at(-1)
-      if (prev && (m.kind === 'profile' || m.kind === 'relationship') && prev.text.length < 30) text += `（之前：${prev.text.replace(/^TA/, '')}）`
+      if (prev && (m.kind === 'profile' || m.kind === 'relationship') && prev.text.length < 30) text += tFor(lang, '（之前：{text}）', { text: prev.text.replace(/^TA/, '') })
       if (m.eventAt && m.eventAt < ref - 2 * DAY && m.importance <= 2) continue // finished plans
       const prio = section === 0 ? 1000 + eff : section === 5 ? 300 + eff : eff * 10 + (section === 3 ? 15 : 0)
       lines.push({ section, prio, order: section === 5 ? m.eventAt! : -eff, text: '- ' + text, id: m.id })
@@ -65,15 +70,15 @@ export class Recaller {
     const chunks = eps.filter(e => e.level === 0 && !dayKeys.has(e.key) && Number(e.start_ts) >= dayStart(last) - 2 * DAY).slice(-6)
     const weeks = eps.filter(e => e.level === 2 && Number(e.end_ts) >= last - 35 * DAY && Number(e.end_ts) < dayStart(last) - 6 * DAY)
     const epLines = [
-      ...weeks.map(e => ({ e, t: `${fmtDay(Number(e.start_ts), ref, false)}那周：${e.text}` })),
-      ...days.map(e => ({ e, t: `${fmtDay(Number(e.start_ts), ref)}：${e.text}` })),
-      ...chunks.map(e => ({ e, t: `${fmtDay(Number(e.start_ts), ref)}${partOfDay(Number(e.start_ts))}：${e.text}` })),
+      ...weeks.map(e => ({ e, t: tFor(lang, '{day}那周：{text}', { day: fmtDay(Number(e.start_ts), ref, false, lang), text: e.text }) })),
+      ...days.map(e => ({ e, t: tFor(lang, '{day}：{text}', { day: fmtDay(Number(e.start_ts), ref, true, lang), text: e.text }) })),
+      ...chunks.map(e => ({ e, t: tFor(lang, '{day}{part}：{text}', { day: fmtDay(Number(e.start_ts), ref, true, lang), part: partOfDay(Number(e.start_ts), lang), text: e.text }) })),
     ]
     epLines.forEach(({ e, t }, i) => lines.push({ section: 6, prio: 200 + i, order: Number(e.start_ts), text: '- ' + t, id: 'e' + e.n }))
 
-    const titles = ['TA特别交代要记住的：', `关于TA（${this.userName()}）：`, 'TA身边的人，和你们之间的事：', '你自己说过的事（别前后矛盾）：',
-      '你学会的：', '接下来的事：', '最近聊过的：']
-    const header = '【长期记忆】下面是你一直记得的事。日期都是绝对日期，今天几号看最新消息末尾的时间。聊到了再自然地用，别一次全倒出来，也别说「根据记忆」。'
+    const titles = [tFor(lang, 'TA特别交代要记住的：'), tFor(lang, '关于TA（{name}）：', { name: this.userName() }), tFor(lang, 'TA身边的人，和你们之间的事：'),
+      tFor(lang, '你自己说过的事（别前后矛盾）：'), tFor(lang, '你学会的：'), tFor(lang, '接下来的事：'), tFor(lang, '最近聊过的：')]
+    const header = tFor(lang, '【长期记忆】下面是你一直记得的事。日期都是绝对日期，今天几号看最新消息末尾的时间。聊到了再自然地用，别一次全倒出来，也别说「根据记忆」。')
     let budget = maxTokens - count(header) - 20
     const chosen: Line[] = []
     const usedSections = new Set<number>()
@@ -154,7 +159,8 @@ export class Recaller {
     }
 
     // what you talked about some day: one line at most, when the message points back in time (or nothing else came up)
-    const pointsBack = /昨天|前天|上次|那天|那次|之前|以前|前几天|上周|上个月|还记得|记得吗|聊过|说过|提过|讲过/.test(query)
+    const pointsBack = /昨天|前天|上次|那天|那次|之前|以前|前几天|上周|上个月|还记得|记得吗|聊过|说过|提过|讲过/.test(toSimplified(query)) || // i18n-ok: pattern
+      /\b(?:yesterday|last (?:time|week|month|night)|that (?:day|time)|before|earlier|the other day|remember|we talked|you said|i told you|i said)\b/i.test(query)
     if (pointsBack || !lines.length) {
       const eidf = (() => { const n = this.store.episodes.count(); return (t: string) => idfFor(n, this.store.episodes.df(t)) })()
       const rolled = this.store.db.prepare('select 1 from mem_episode where level=1 and key=?')
@@ -168,14 +174,14 @@ export class Recaller {
         if (s.score < (pointsBack ? 0.9 : 1.6) || s.strong < 1) continue
         const rank = s.score * 0.5
         if (!best || rank > best.rank)
-          best = { id: 'e' + n, text: `${relDay(Number(e.start_ts), now)}${e.level === 0 ? partOfDay(Number(e.start_ts)) : ''}聊过：${e.text}`, rank }
+          best = { id: 'e' + n, text: this.talked(Number(e.start_ts), now, e.level === 0, e.text), rank }
       }
       if (best) lines.push(best)
     }
 
     if (!lines.length) return ''
     lines.sort((a, b) => b.rank - a.rank)
-    const header = '【你想起来的事】（自然地用，用不上就当没想起）'
+    const header = tFor(this.lang(), RECALL_HEADER)
     let budget = maxTokens - this.app.llm.countTokens(header)
     const out: typeof lines = []
     for (const l of lines.slice(0, 4)) {
@@ -194,17 +200,25 @@ export class Recaller {
 
   /** One memory in words for now: 「上周三聊到的：TA……（之前：……）」. */
   say(m: Row, now: number): string {
+    const lang = this.lang()
     const src = rowsByIds(this.app, m.source).sort((a, b) => a.ts - b.ts)
     const when = src.length ? src.at(-1)!.ts : m.updatedAt
     let t = m.text
     if (m.eventAt) {
-      const rel = relDay(m.eventAt, now)
-      if (!t.includes(rel)) t += `（${m.eventAt < dayStart(now) ? '那是' : '就是'}${rel}）`
+      const rel = relDay(m.eventAt, now, lang)
+      if (!t.includes(rel) && !t.includes(relDay(m.eventAt, now, textLang(t)))) t += tFor(lang, m.eventAt < dayStart(now) ? tk('（那是{rel}）') : tk('（就是{rel}）'), { rel })
     }
     const prev = this.store.predecessors(m.id).at(-1)
-    if (prev && prev.text.length < 30) t += `（之前：${prev.text.replace(/^TA/, '')}）`
-    if (m.kind === 'self') return `你${relDay(when, now)}说过自己：${t}`
+    if (prev && prev.text.length < 30) t += tFor(lang, '（之前：{text}）', { text: prev.text.replace(/^TA/, '') })
+    if (m.kind === 'self') return tFor(lang, '你{when}说过自己：{text}', { when: relDay(when, now, lang), text: t })
     if (!src.length) return t
-    return `${relDay(when, now)}聊到的：${t}`
+    return tFor(lang, '{when}聊到的：{text}', { when: relDay(when, now, lang), text: t })
+  }
+
+  /** 「上周三晚上聊过：……」 */
+  private talked(ts: number, now: number, withPart: boolean, text: string): string {
+    const lang = this.lang()
+    const when = relDay(ts, now, lang)
+    return withPart ? tFor(lang, '{when}{part}聊过：{text}', { when, part: partOfDay(ts, lang), text }) : tFor(lang, '{when}聊过：{text}', { when, text })
   }
 }

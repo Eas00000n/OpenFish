@@ -1,9 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { STOP, tokenize, ftsQuery, type Tokens } from './text.ts'
+import { STOP, tokenize, ftsQuery, toSimplified, type Tokens } from './text.ts'
 
 // One full-text index: FTS5 when node:sqlite has it, else a plain table scanned with LIKE (slower, same results shape).
 export class Fts {
   readonly fts5: boolean
+  version = 0 // bumped on every change, so caches built on df() know when to go
   private db: DatabaseSync
   private name: string
   constructor(db: DatabaseSync, name: string, plain = false) {
@@ -21,9 +22,11 @@ export class Fts {
   put(rowid: number, text: string) {
     const t = tokenize(text)
     this.del(rowid)
+    this.version++
     this.db.prepare(`insert into ${this.table}(rowid, w, g, u) values(?,?,?,?)`).run(rowid, t.w.join(' '), t.g.join(' '), t.u.join(' '))
   }
-  del(rowid: number) { this.db.prepare(`delete from ${this.table} where rowid=?`).run(rowid) }
+  clear() { this.version++; this.db.exec(`delete from ${this.table}`) }
+  del(rowid: number) { this.version++; this.db.prepare(`delete from ${this.table} where rowid=?`).run(rowid) }
   has(rowid: number): boolean { return !!this.db.prepare(`select 1 from ${this.table} where rowid=?`).get(rowid) }
   count(): number { return Number((this.db.prepare(`select count(*) n from ${this.table}`).get() as any).n) }
 
@@ -54,7 +57,7 @@ export class Fts {
   }
 }
 
-const STOP_CHARS = new Set('的了吗吧呢啊哦嗯呀哈么我你他她它是在有和就都也还又很太这那个不没好要会能说去来到看想让把被给对'.split(''))
+const STOP_CHARS = new Set('的了吗吧呢啊哦嗯呀哈么我你他她它是在有和就都也还又很太这那个不没好要会能说去来到看想让把被给对'.split('')) // i18n-ok: stop characters
 
 export interface Query { terms: Map<string, number>; tokens: Tokens }
 
@@ -75,7 +78,7 @@ export function makeQuery(text: string, cohesion: (gram: string) => number): Que
   }
   for (const w of words) if (!/[㐀-鿿]/.test(w) && !STOP.has(w)) terms.set(w, 1)
   // single CJK characters standing alone (猫, 狗) are words too
-  for (const run of (text || '').match(/[㐀-鿿]+/g) || []) if (run.length === 1 && !STOP_CHARS.has(run)) terms.set(run, 0.6)
+  for (const run of toSimplified(text || '').match(/[㐀-鿿]+/g) || []) if (run.length === 1 && !STOP_CHARS.has(run)) terms.set(run, 0.6)
   return { terms, tokens }
 }
 

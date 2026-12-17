@@ -6,6 +6,8 @@ import { searchArchive, indexArchive, rowsOfTurn, maxSeq, hasArchive } from './a
 import { asksToForget, asksToRemember } from './guard.ts'
 import { makeQuery, type EmbeddingProvider } from './search.ts'
 import { registerMemoryTools } from './tools.ts'
+import { t, tFor, tk } from '../i18n/index.ts'
+import { petLang } from '../tools/util.ts'
 export { registerMemoryTools }
 
 export interface MemoryOptions {
@@ -23,12 +25,12 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
 
   const names = () => {
     const p = safe(() => app.life?.profile())
-    return { pet: p?.name || '大肥鱼', user: p?.userName || 'TA' }
+    return { pet: p?.name || '大肥鱼', user: p?.userName || 'TA' } // i18n-ok: names inside the Chinese utility prompt
   }
   const cohesion = makeCohesion(store)
   const extractor = new Extractor(app, store, { now, debounceMs: opts.debounceMs ?? 45_000, names })
   extractor.cohesion = cohesion
-  const recaller = new Recaller(app, store, cohesion, () => names().user)
+  const recaller = new Recaller(app, store, cohesion, () => names().user, () => petLang(app))
 
   // pick up what was said while we were not running (crash, restart)
   setTimeout(() => { if (extractor.cursor < maxSeq(app)) extractor.schedule(5_000) }, 0).unref?.()
@@ -61,9 +63,9 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
       return all.sort((a, b) => order(b) - order(a) || b.updatedAt - a.updatedAt).map(pub)
     },
     add(m) {
-      if (!KINDS.includes(m.kind)) throw new Error('记忆类型不对')
+      if (!KINDS.includes(m.kind)) throw new Error(t('记忆类型不对'))
       const text = m.text.trim()
-      if (!text) throw new Error('记忆内容是空的')
+      if (!text) throw new Error(t('记忆内容是空的'))
       return pub(store.tx(() => store.insert({ kind: m.kind, text, importance: m.importance ?? 7, confidence: m.confidence ?? 1,
         eventAt: m.eventAt, pinned: m.pinned ?? false, source: m.source ?? [], ts: now() })))
     },
@@ -72,11 +74,11 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
       if (p.text !== undefined) allowed.text = String(p.text).trim()
       if (p.kind !== undefined && KINDS.includes(p.kind as MemoryKind)) allowed.kind = p.kind
       for (const k of ['importance', 'confidence', 'eventAt', 'pinned'] as const) if (p[k] !== undefined) (allowed as any)[k] = p[k]
-      if (allowed.text === '') throw new Error('记忆内容是空的')
+      if (allowed.text === '') throw new Error(t('记忆内容是空的'))
       return pub(store.tx(() => store.patch(id, allowed, now(), 'edit')))
     },
     remove(id) {
-      store.tx(() => { if (!store.delete(id)) throw new Error('没有这条记忆') })
+      store.tx(() => { if (!store.delete(id)) throw new Error(t('没有这条记忆')) })
     },
     close() { extractor.stop() },
   }
@@ -102,19 +104,27 @@ function makeCohesion(store: Store): (g: string) => number {
     if (ab < minDf) return 0
     return Math.min(1, ab / Math.max(1, Math.min(f.df(g[0]), f.df(g[1]))))
   }
+  // The memory-item part is looked up again whenever the items change: a name said only once or twice becomes a word as
+  // soon as a memory holds it (the extractor asks before the memory exists). The archive part stays cached as before.
+  const fromItems = new Map<string, number>()
+  let seen = -1
   return g => {
-    let v = cache.get(g)
-    if (v !== undefined) return v
-    v = Math.max(store.archive.df(g) < 2 ? 0.4 : of(store.archive, g, 2), of(store.items, g, 1))
-    if (cache.size > 20_000) cache.clear()
-    cache.set(g, v)
-    return v
+    if (store.items.version !== seen) { fromItems.clear(); seen = store.items.version }
+    let a = cache.get(g)
+    if (a === undefined) {
+      a = store.archive.df(g) < 2 ? 0.4 : of(store.archive, g, 2)
+      if (cache.size > 20_000) cache.clear()
+      cache.set(g, a)
+    }
+    let i = fromItems.get(g)
+    if (i === undefined) { i = of(store.items, g, 1); fromItems.set(g, i) }
+    return Math.max(a, i)
   }
 }
 
 function safe<T>(fn: () => T): T | undefined { try { return fn() } catch { return undefined } }
 
-const REDACTED = '（这条按主人的要求忘掉了）'
+const REDACTED = tk('（这条按主人的要求忘掉了）')
 
 /**
  * For core: overwrite archive rows the owner asked to forget (text and the message content in llm_json), mark them hidden.
@@ -126,6 +136,7 @@ export function redactArchive(app: App, ids?: string[]): number {
   const store = new Store(app.db)
   const list = ids ?? pendingRedactions(app)
   let n = 0
+  const gone = tFor(petLang(app), REDACTED)
   store.tx(() => {
     for (const id of list) {
       const r = app.db.prepare('select seq, llm_json from archive where id=?').get(id) as any
@@ -133,9 +144,9 @@ export function redactArchive(app: App, ids?: string[]): number {
         let json = r.llm_json
         try {
           const m = JSON.parse(r.llm_json)
-          if (m && typeof m === 'object') { m.content = REDACTED; delete m.reasoning_content; json = JSON.stringify(m) }
-        } catch { json = JSON.stringify({ role: 'user', content: REDACTED }) }
-        app.db.prepare('update archive set text=?, llm_json=?, hidden=1 where id=?').run(REDACTED, json, id)
+          if (m && typeof m === 'object') { m.content = gone; delete m.reasoning_content; json = JSON.stringify(m) }
+        } catch { json = JSON.stringify({ role: 'user', content: gone }) }
+        app.db.prepare('update archive set text=?, llm_json=?, hidden=1 where id=?').run(gone, json, id)
         store.archive.del(Number(r.seq))
         n++
       }
