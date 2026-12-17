@@ -1,0 +1,49 @@
+import { DatabaseSync } from 'node:sqlite'
+import { join } from 'node:path'
+
+// Core tables. Other modules create their own tables in their create*().
+export function openDb(home: string, file = 'openfish.db'): DatabaseSync {
+  const db = new DatabaseSync(join(home, file))
+  db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;`)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS archive (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE, turn_id TEXT, segment INTEGER, ts INTEGER,
+      role TEXT, text TEXT, llm_json TEXT, hidden INTEGER DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS archive_turn ON archive(turn_id);
+    CREATE TABLE IF NOT EXISTS bubbles (
+      id TEXT PRIMARY KEY, role TEXT, text TEXT, images TEXT, sticker TEXT, ts INTEGER, turn_id TEXT,
+      proactive INTEGER DEFAULT 0, client_id TEXT, consumed INTEGER DEFAULT 1);
+    CREATE INDEX IF NOT EXISTS bubbles_ts ON bubbles(ts);
+    CREATE TABLE IF NOT EXISTS segments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, started_at INTEGER, start_seq INTEGER,
+      persona TEXT, tools_json TEXT, misc TEXT, summary_json TEXT, reason TEXT);
+    CREATE TABLE IF NOT EXISTS usage (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, purpose TEXT, model TEXT,
+      prompt INTEGER, completion INTEGER, hit INTEGER, miss INTEGER, ms INTEGER, est INTEGER);
+    CREATE TABLE IF NOT EXISTS files (
+      id TEXT PRIMARY KEY, mime TEXT, size INTEGER, width INTEGER, height INTEGER, path TEXT, ts INTEGER);
+    CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS devices (token_hash TEXT PRIMARY KEY, name TEXT, created_at INTEGER, last_seen INTEGER);
+  `)
+  return db
+}
+
+export function kvGet(db: DatabaseSync, key: string): string | undefined {
+  const r = db.prepare('SELECT value FROM kv WHERE key = ?').get(key) as { value: string } | undefined
+  return r?.value
+}
+export function kvSet(db: DatabaseSync, key: string, value: string): void {
+  db.prepare('INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value)
+}
+
+export function tx<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const r = fn()
+    db.exec('COMMIT')
+    return r
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}
