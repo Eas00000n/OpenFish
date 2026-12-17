@@ -7,6 +7,7 @@ import { RichText } from './RichText.tsx'
 import { Composer } from './Composer.tsx'
 import { Avatar } from './Avatar.tsx'
 import { Viewer } from './Viewer.tsx'
+import { ActivityBar, KIND } from './Activity.tsx'
 
 type Item =
   | { kind: 'divider'; key: string; ts: number }
@@ -47,7 +48,7 @@ function buildItems(messages: Msg[], tools: ToolRun[], approvals: Approval[]): I
   return items
 }
 
-export function Chat({ showHeader }: { showHeader: boolean }) {
+export function Chat({ showHeader, showActivity }: { showHeader: boolean; showActivity: boolean }) {
   const messages = useStore(s => s.messages)
   const tools = useStore(s => s.tools)
   const approvals = useStore(s => s.approvals)
@@ -58,6 +59,7 @@ export function Chat({ showHeader }: { showHeader: boolean }) {
   const newBelow = useStore(s => s.newBelow)
   const profile = useStore(s => s.profile)
   const conn = useStore(s => s.conn)
+  const thinkingOn = useStore(s => s.config?.ui.showThinking !== false && s.config?.human.thinking !== 'off')
   const [viewer, setViewer] = useState<{ images: ImageRef[]; i: number } | null>(null)
   const [dragging, setDragging] = useState(false)
   const [dropped, setDropped] = useState<File[]>([])
@@ -120,6 +122,7 @@ export function Chat({ showHeader }: { showHeader: boolean }) {
         if (files.length) setDropped(files)
       }}>
       {showHeader && <ChatHeader />}
+      {showActivity && <ActivityBar />}
       {conn === 'reconnecting' && <div className="conn-banner" role="status">连接断了，正在重新连上…</div>}
       <div className="scroller" ref={scroller} onScroll={onScroll}>
         <div ref={top} className="top-sentinel" />
@@ -131,8 +134,9 @@ export function Chat({ showHeader }: { showHeader: boolean }) {
           {typing && (
             <li className="tl-group">
               <div className="group pet">
-                <Avatar profile={profile} size={52} />
+                <Avatar profile={profile} size={36} />
                 <div className="bubbles">
+                  {thinkingOn && <div className="thought live"><span className="thought-toggle"><Icon name="brain" size={14} /><span className="thinking-dots">她在想</span></span></div>}
                   <div className="bubble pet typing-bubble" role="status" aria-label={`${petName(profile)}正在输入`}>
                     <span className="dot" /><span className="dot" /><span className="dot" />
                   </div>
@@ -144,7 +148,7 @@ export function Chat({ showHeader }: { showHeader: boolean }) {
       </div>
       {newBelow > 0 && (
         <button type="button" className="new-pill" onClick={() => toBottom(true)}>
-          <Icon name="down" size={22} />{newBelow} 条新消息
+          <Icon name="down" size={18} />{newBelow} 条新消息
         </button>
       )}
       <Composer busy={busy} dropped={dropped} onDroppedTaken={() => setDropped([])} />
@@ -159,13 +163,15 @@ function ChatHeader() {
   const status = useStore(s => s.status)
   return (
     <header className="chat-head">
+      <button type="button" className="avatar-btn" onClick={() => set({ avatarPicker: true })} aria-label="换头像" title="换头像">
+        <Avatar profile={profile} size={36} />
+      </button>
       <button type="button" className="chat-head-btn" onClick={() => set({ tab: 'live' })} aria-label="看看她在干嘛">
-        <Avatar profile={profile} size={52} />
         <span className="chat-head-text">
           <span className="chat-head-name">{petName(profile)}</span>
           <span className="chat-head-status">{status?.asleep ? '睡着了' : status?.text || '在线'}</span>
         </span>
-        <Icon name="chevron" size={22} />
+        <Icon name="chevron" size={18} />
       </button>
     </header>
   )
@@ -175,7 +181,7 @@ function EmptyChat() {
   const profile = useStore(s => s.profile)
   return (
     <div className="empty-chat">
-      <img src={stickerUrl('hi')} alt="" width={160} height={160} />
+      <img src={stickerUrl('hi')} alt="" width={128} height={128} />
       <p>这里还空空的。跟{petName(profile)}打个招呼吧，她在等你说第一句话。</p>
     </div>
   )
@@ -188,9 +194,13 @@ function renderItem(it: Item, open: (v: { images: ImageRef[]; i: number }) => vo
   const pet = it.role === 'pet'
   return (
     <div className={'group ' + it.role}>
-      {pet && <Avatar profile={profile} size={52} alt />}
+      {pet && (
+        <button type="button" className="avatar-btn" onClick={() => set({ avatarPicker: true })} title="换头像" aria-label={`${petName(profile)}的头像，点一下可以换`}>
+          <Avatar profile={profile} size={36} />
+        </button>
+      )}
       <div className="bubbles">
-        {it.msgs.map(m => <Bubble key={m.clientId || m.id} m={m} open={open} />)}
+        {it.msgs.map((m, i) => <Bubble key={m.clientId || m.id} m={m} open={open} firstOfActivity={!!m.activityId && it.msgs[i - 1]?.activityId !== m.activityId} />)}
         <div className="meta">{hm(it.msgs[it.msgs.length - 1].ts)}</div>
       </div>
     </div>
@@ -203,12 +213,28 @@ const stickerFromText = (t: string) => {
   return m ? STICKERS.find(s => s[1] === m[1])?.[0] : undefined
 }
 
-function Bubble({ m, open }: { m: Msg; open: (v: { images: ImageRef[]; i: number }) => void }) {
+function Thought({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="thought">
+      <button type="button" className="thought-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="chevron" size={14} />她在想什么
+      </button>
+      {open && <div className="thought-body" tabIndex={0} aria-label="她的思考过程">{text.trim()}</div>}
+    </div>
+  )
+}
+
+function Bubble({ m, open, firstOfActivity }: { m: Msg; open: (v: { images: ImageRef[]; i: number }) => void; firstOfActivity?: boolean }) {
   const whale = useStore(s => isWhale(s.profile)) // the sticker pictures are of the whale girl
+  const showThinking = useStore(s => s.config?.ui.showThinking !== false)
+  const act = useStore(s => m.activityId ? s.activities[m.activityId] : undefined)
   const sticker = m.sticker || (m.role === 'user' ? stickerFromText(m.text) : undefined)
   const showText = m.text && !(sticker && stickerFromText(m.text))
   return (
-    <div className={'msg ' + m.role + (m.local ? ' ' + m.local : '')}>
+    <div className={'msg ' + m.role + (m.local ? ' ' + m.local : '') + (m.activityId ? ' remark' : '')}>
+      {m.role === 'pet' && m.thinking?.trim() && showThinking && <Thought text={m.thinking} />}
+      {firstOfActivity && <span className="remark-mark"><Icon name="eye" size={14} />{act ? KIND[act.kind][1] : '边看边说的'}</span>}
       {showText && <div className={'bubble ' + m.role}><RichText text={m.text} /></div>}
       {m.images.length > 0 && (
         <div className={'pics n' + Math.min(m.images.length, 3)}>
@@ -220,13 +246,13 @@ function Bubble({ m, open }: { m: Msg; open: (v: { images: ImageRef[]; i: number
         </div>
       )}
       {sticker && (whale
-        ? <img className="sticker" src={stickerUrl(sticker)} alt={`表情：${stickerName(sticker)}`} width={160} height={160} loading="lazy" />
+        ? <img className="sticker" src={stickerUrl(sticker)} alt={`表情：${stickerName(sticker)}`} width={128} height={128} loading="lazy" />
         : <span className="sticker-text">（{stickerName(sticker)}）</span>)}
       {m.local === 'sending' && <div className="msg-state">发送中…</div>}
       {m.local === 'failed' && (
         <div className="msg-state failed" role="alert">
           <span>没发出去：{m.error}</span>
-          <button type="button" className="chip" onClick={() => retry(m.clientId!)}><Icon name="retry" size={20} />重新发送</button>
+          <button type="button" className="chip" onClick={() => retry(m.clientId!)}><Icon name="retry" size={16} />重新发送</button>
           <button type="button" className="chip ghost" onClick={() => discard(m.clientId!)}>不发了</button>
         </div>
       )}
@@ -252,10 +278,10 @@ function ToolLine({ r }: { r: ToolRun }) {
   return (
     <li className={'tool ' + r.state}>
       <button type="button" className="tool-line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="tool-ic">{r.state === 'running' ? <span className="spinner" aria-hidden="true" /> : <Icon name={toolIcon(r.name)} size={22} />}</span>
+        <span className="tool-ic">{r.state === 'running' ? <span className="spinner" aria-hidden="true" /> : <Icon name={toolIcon(r.name)} size={18} />}</span>
         <span className="tool-label">{r.label}</span>
         <span className="tool-state">{STATE_TEXT[r.state]}{secs ? ` · ${secs} 秒` : ''}</span>
-        <Icon name="chevron" size={20} />
+        <Icon name="chevron" size={16} />
       </button>
       {open && (
         <div className="tool-detail">
@@ -279,15 +305,15 @@ function ApprovalCard({ a }: { a: Approval }) {
   const decided = useStore(s => s.decided[a.id])
   const profile = useStore(s => s.profile)
   return (
-    <div className={'approval' + (decided ? ' decided' : '')} role="group" aria-label={`${petName(profile)}想做一件事，需要你同意`}>
-      <div className="approval-head"><Icon name="alert" size={26} /><span>{petName(profile)}{a.title.startsWith("想") ? "" : "想"}{a.title}</span></div>
+    <div className={'approval ' + a.risk + (decided ? ' decided' : '')} role="group" aria-label={`${petName(profile)}想做一件事，需要你同意`}>
+      <div className="approval-head"><Icon name="alert" size={22} /><span>{petName(profile)}{a.title.startsWith("想") ? "" : "想"}{a.title}</span></div>
       <p className="approval-risk">这件事{RISK[a.risk] ?? '需要你点头'}。</p>
       {a.detail && <pre className="approval-detail">{a.detail}</pre>}
       {decided ? (
         <p className="approval-done">{decided === 'allow' ? '你允许了' : '你没允许，她不会做'}</p>
       ) : (
         <div className="approval-actions">
-          <button type="button" className="btn primary" onClick={() => void decide(a, 'allow')}><Icon name="check" size={22} />允许</button>
+          <button type="button" className="btn primary" onClick={() => void decide(a, 'allow')}><Icon name="check" size={18} />允许</button>
           <button type="button" className="btn" onClick={() => void decide(a, 'deny')}>不允许</button>
         </div>
       )}

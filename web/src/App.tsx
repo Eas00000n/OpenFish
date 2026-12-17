@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { boot, dismissToast, get, onPetMessage, set, toast, useStore, type Tab } from './store.ts'
+import { boot, dismissToast, get, onPetMessage, set, setLiveOpen, toast, useStore, type Tab } from './store.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { avatarUrl, petName } from './util.ts'
 import { Avatar } from './ui/Avatar.tsx'
@@ -7,7 +7,8 @@ import { Chat } from './ui/Chat.tsx'
 import { Live } from './ui/Live.tsx'
 import { Memory } from './ui/Memory.tsx'
 import { Settings } from './ui/Settings.tsx'
-import { Hatchery, KeyStep } from './ui/Onboarding.tsx'
+import { Setup, KeyStep } from './ui/Onboarding.tsx'
+import { AvatarDialog } from './ui/AvatarPicker.tsx'
 import { Offline, Pair } from './ui/Pair.tsx'
 
 function useMedia(q: string) {
@@ -95,7 +96,7 @@ function Toasts() {
       {toasts.map(t => (
         <div key={t.id} className={'toast ' + t.kind}>
           {t.onClick ? <button type="button" className="toast-main" onClick={() => { t.onClick!(); dismissToast(t.id) }}>{t.text}</button> : <span className="toast-main">{t.text}</span>}
-          <button type="button" className="toast-x" aria-label="关掉提示" onClick={() => dismissToast(t.id)}><Icon name="close" size={20} /></button>
+          <button type="button" className="toast-x" aria-label="关掉提示" onClick={() => dismissToast(t.id)}><Icon name="close" size={16} /></button>
         </div>
       ))}
     </div>
@@ -109,6 +110,7 @@ function Shell() {
   const profile = useStore(s => s.profile)
   const unseen = useStore(s => s.unseen)
   const approvals = useStore(s => s.approvals)
+  const liveOpen = useStore(s => s.liveOpen)
   const decided = useStore(s => s.decided)
   const asking = approvals.some(a => !decided[a.id])
   useAlerts(desktop)
@@ -117,23 +119,32 @@ function Shell() {
 
   return (
     <div className={'app ' + (desktop ? 'desktop' : 'phone') + (kb ? ' kb' : '')}>
+      <div className="shell-drag app-drag" aria-hidden="true" />
       <nav className="nav" aria-label="页面">
-        {desktop && <Avatar profile={profile} size={60} className="nav-avatar" alt />}
+        {desktop && (
+          <button type="button" className="nav-avatar-btn" onClick={() => set({ avatarPicker: true })} title="换头像" aria-label={`${profile?.name ?? '她'}的头像，点一下可以换`}>
+            <Avatar profile={profile} size={44} className="nav-avatar" />
+          </button>
+        )}
         {tabs.map(([id, label, icon]) => (
           <button key={id} type="button" className={'nav-btn' + (shown === id ? ' on' : '')} aria-current={shown === id ? 'page' : undefined}
             onClick={() => set(id === "chat" ? { tab: id, unseen: 0 } : { tab: id })}>
-            <span className="nav-ic"><Icon name={icon} size={28} />{id === 'chat' && shown !== 'chat' && (unseen > 0 || asking) && <i className="badge" aria-label="有新消息" />}</span>
+            <span className="nav-ic"><Icon name={icon} size={22} />{id === 'chat' && shown !== 'chat' && (unseen > 0 || asking) && <i className="badge" aria-label="有新消息" />}</span>
             <span>{desktop && id === 'chat' ? '聊天' : label}</span>
           </button>
         ))}
       </nav>
-      <main className={'main tab-' + shown}>
-        {shown === 'chat' && <Chat showHeader={!desktop} />}
-        {shown === 'chat' && desktop && <Live side />}
+      <main className={'main tab-' + shown + (desktop && !liveOpen ? ' live-closed' : '')}>
+        {shown === 'chat' && <Chat showHeader={!desktop} showActivity={!desktop || !liveOpen} />}
+        {shown === 'chat' && desktop && liveOpen && <Live side />}
+        {shown === 'chat' && desktop && !liveOpen && (
+          <button type="button" className="btn small live-reopen" onClick={() => setLiveOpen(true)}><Icon name="panel" size={16} />她的房间</button>
+        )}
         {shown === 'live' && <Live side={false} />}
         {shown === 'memory' && <Memory />}
         {shown === 'settings' && <Settings />}
       </main>
+      <AvatarDialog />
       <Toasts />
     </div>
   )
@@ -142,10 +153,10 @@ function Shell() {
 export function App() {
   const phase = useStore(s => s.phase)
   useEffect(() => { void boot() }, [])
-  if (phase === 'loading') return <div className="splash" role="status"><img src="/art/avatar.webp" alt="" width={120} height={120} /><span>正在叫醒她…</span></div>
+  if (phase === 'loading') return <div className="splash" role="status"><img src="/art/avatar.webp" alt="" width={96} height={96} /><span>正在叫醒她…</span></div>
   if (phase === 'offline') return <Offline />
   if (phase === 'pair') return <Pair />
   if (phase === 'key') return <><KeyStep /><Toasts /></>
-  if (phase === 'onboard') return <><Hatchery /><Toasts /></>
+  if (phase === 'onboard') return <><Setup /><Toasts /></>
   return <Shell />
 }

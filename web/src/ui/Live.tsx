@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useStore } from '../store.ts'
+import { set, setLiveOpen, useStore } from '../store.ts'
+import { ActivityCard } from './Activity.tsx'
 import { Icon } from '../icons.tsx'
 import { ago, hm, isWhale, petName, sceneFor } from '../util.ts'
 import { Avatar } from './Avatar.tsx'
@@ -64,7 +65,7 @@ export const SwimFish = () => (
       <div key={i} className={'swim ' + dir} style={{ top: top + '%', animationDuration: dur + 's', animationDelay: -i * 7 + 's' }}>
         <svg viewBox="0 0 64 36" width={w as number} height={(w as number) * 0.56}>
           <path fill="currentColor" d="M3 18C13 5 35 2 47 12l13-9c-3 9-3 21 0 30l-13-9C35 34 13 31 3 18z" />
-          <circle cx="15" cy="15" r="2.2" fill="#071330" />
+          <circle cx="15" cy="15" r="2.2" fill="var(--bg)" />
         </svg>
       </div>
     ))}
@@ -76,6 +77,7 @@ export function Live({ side }: { side: boolean }) {
   const profile = useStore(s => s.profile)
   const today = useStore(s => s.today)
   const tools = useStore(s => s.tools)
+  const activity = useStore(s => s.activity)
   const now = useClock(30_000)
   const name = petName(profile)
   const recent = tools.filter(t => t.state === 'running' || (t.endedAt && now - t.endedAt < 10 * 60_000)).slice(-4).reverse()
@@ -84,9 +86,13 @@ export function Live({ side }: { side: boolean }) {
     <section className={'live' + (side ? ' side' : ' full')} aria-label={`${name}的房间`}>
       <div className="live-inner">
         <div className="live-head">
-          <span className="live-dot" aria-hidden="true" />
+          <button type="button" className="avatar-btn" onClick={() => set({ avatarPicker: true })} title="换头像" aria-label="换头像">
+            <Avatar profile={profile} size={28} className="avatar live-avatar" />
+          </button>
           <h2>{name}的房间</h2>
+          {side && <button type="button" className="icon-btn" onClick={() => setLiveOpen(false)} title="收起这一栏" aria-label="收起她的房间"><Icon name="panel" size={20} /></button>}
         </div>
+        {activity && <ActivityCard a={activity} />}
         <Stage />
         <div className="now" aria-live="polite">
           {status ? (
@@ -112,7 +118,7 @@ export function Live({ side }: { side: boolean }) {
             <ul className="work">
               {recent.map(t => (
                 <li key={t.id} className={t.state}>
-                  {t.state === 'running' ? <span className="spinner" aria-hidden="true" /> : <Icon name={t.state === "denied" || t.state === "error" ? "alert" : "check"} size={20} />}
+                  {t.state === 'running' ? <span className="spinner" aria-hidden="true" /> : <Icon name={t.state === "denied" || t.state === "error" ? "alert" : "check"} size={16} />}
                   <span>{t.label}</span>
                   <span className="when">{t.state === 'running' ? '进行中' : ago(t.endedAt!, now)}</span>
                 </li>

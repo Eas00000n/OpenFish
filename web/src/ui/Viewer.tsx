@@ -49,11 +49,11 @@ export function Viewer({ images, start, onClose }: { images: ImageRef[]; start: 
   )
 }
 
-export function Dialog({ title, children, onClose, actions }: { title: string; children?: ReactNode; onClose: () => void; actions: ReactNode }) {
+export function Dialog({ title, children, onClose, actions, wide }: { title: string; children?: ReactNode; onClose: () => void; actions: ReactNode; wide?: boolean }) {
   const box = useModal(onClose)
   return (
     <div className="dialog-veil" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-title" ref={box}>
+      <div className={'dialog' + (wide ? ' wide' : '')} role={wide ? 'dialog' : 'alertdialog'} aria-modal="true" aria-labelledby="dlg-title" ref={box}>
         <h2 id="dlg-title">{title}</h2>
         {children}
         <div className="dialog-actions">{actions}</div>
