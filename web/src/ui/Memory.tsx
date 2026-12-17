@@ -190,6 +190,9 @@ function AddMemory({ onDone }: { onDone: (m: MemoryItem | null) => void }) {
   )
 }
 
+// her raw replies separate chat bubbles with //
+const bubbles = (t: string) => t.replace(/\s*\/\/\s*/g, '\n')
+
 function Highlight({ text, q }: { text: string; q: string }) {
   if (!q) return <>{text}</>
   const parts = text.split(new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'))
@@ -227,9 +230,9 @@ function Archive() {
         <ul className="hits">
           {hits.map(h => (
             <li key={h.seq}>
-              <div className="hit-meta"><span className={'who ' + h.role}>{h.role === 'user' ? '你' : petName(profile)}</span><span>{dayLabel(h.ts)} {hm(h.ts)}</span></div>
-              <p className="hit-text"><Highlight text={h.text} q={dq} /></p>
-              {h.context && h.context !== h.text && <p className="hit-ctx">{h.context}</p>}
+              <div className="hit-meta"><span className={'who ' + (h.role === 'user' ? 'user' : 'pet')}>{h.role === 'user' ? '你' : petName(profile)}</span><span>{dayLabel(h.ts)} {hm(h.ts)}</span></div>
+              <p className="hit-text"><Highlight text={bubbles(h.text)} q={dq} /></p>
+              {h.context && h.context !== h.text && <p className="hit-ctx">{bubbles(h.context)}</p>}
             </li>
           ))}
         </ul>

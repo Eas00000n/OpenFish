@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { decide, discard, get, loadOlder, retry, set, useStore, type Msg } from '../store.ts'
 import type { Approval, ImageRef, ToolRun } from '../api.ts'
 import { Icon, type IconName } from '../icons.tsx'
-import { dayLabel, hm, petName, stickerName, stickerUrl } from '../util.ts'
+import { dayLabel, hm, isWhale, petName, stickerName, STICKERS, stickerUrl } from '../util.ts'
 import { RichText } from './RichText.tsx'
 import { Composer } from './Composer.tsx'
 import { Avatar } from './Avatar.tsx'
@@ -199,10 +199,16 @@ function renderItem(it: Item, open: (v: { images: ImageRef[]; i: number }) => vo
   )
 }
 
-const isStickerText = (t: string) => /^\[表情[:：][^\]]*\]$/.test(t.trim())
+// stickers the user sends travel as text like [表情：抱抱]; show the picture again
+const stickerFromText = (t: string) => {
+  const m = t.trim().match(/^\[表情[:：]([^\]]+)\]$/)
+  return m ? STICKERS.find(s => s[1] === m[1])?.[0] : undefined
+}
 
 function Bubble({ m, open }: { m: Msg; open: (v: { images: ImageRef[]; i: number }) => void }) {
-  const showText = m.text && !(m.sticker && isStickerText(m.text))
+  const whale = useStore(s => isWhale(s.profile)) // the sticker pictures are of the whale girl
+  const sticker = m.sticker || (m.role === 'user' ? stickerFromText(m.text) : undefined)
+  const showText = m.text && !(sticker && stickerFromText(m.text))
   return (
     <div className={'msg ' + m.role + (m.local ? ' ' + m.local : '')}>
       {showText && <div className={'bubble ' + m.role}><RichText text={m.text} /></div>}
@@ -215,7 +221,9 @@ function Bubble({ m, open }: { m: Msg; open: (v: { images: ImageRef[]; i: number
           ))}
         </div>
       )}
-      {m.sticker && <img className="sticker" src={stickerUrl(m.sticker)} alt={`表情：${stickerName(m.sticker)}`} width={160} height={160} loading="lazy" />}
+      {sticker && (whale
+        ? <img className="sticker" src={stickerUrl(sticker)} alt={`表情：${stickerName(sticker)}`} width={160} height={160} loading="lazy" />
+        : <span className="sticker-text">（{stickerName(sticker)}）</span>)}
       {m.local === 'sending' && <div className="msg-state">发送中…</div>}
       {m.local === 'failed' && (
         <div className="msg-state failed" role="alert">

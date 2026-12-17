@@ -62,12 +62,12 @@ export function KeyFields({ initial, onSaved, compact }: { initial: Config['prov
   const hasKey = !!initial.apiKey
   const doTest = async () => {
     setBusy('test'); setTest(null)
-    try { setTest(await api.testKey({ apiKey, baseUrl, model })) } catch (e) { setTest({ ok: false, message: errText(e) }) }
+    try { setTest(await api.testKey(compact ? { apiKey, baseUrl: initial.baseUrl, model: initial.model } : { apiKey, baseUrl, model })) } catch (e) { setTest({ ok: false, message: errText(e) }) }
     setBusy('')
   }
   const doSave = async () => {
     setBusy('save')
-    if (await save({ provider: { apiKey, baseUrl, model } }, !!onSaved)) { setKey(''); onSaved?.() }
+    if (await save({ provider: compact ? { apiKey } : { apiKey, baseUrl, model } }, !!onSaved)) { setKey(''); onSaved?.() }
     setBusy('')
   }
   return (
@@ -245,7 +245,7 @@ function DisplaySection({ config }: { config: Config }) {
 
 const fmtTok = (n: number) => n >= 10000 ? (n / 10000).toFixed(n >= 100000 ? 0 : 1) + ' 万' : n.toLocaleString('zh-CN')
 const PARTS: [keyof ContextStats['parts'], string, string][] = [
-  ['persona', '人设', 'p1'], ['tools', '工具说明', 'p2'], ['misc', '长期记忆和前情提要', 'p3'], ['messages', '最近的聊天', 'p4'], ['reserve', '留给回复和整理的空间', 'p5'],
+  ['persona', '人设', 'p1'], ['tools', '工具说明', 'p2'], ['misc', '长期记忆和前情提要', 'p3'], ['messages', '最近的聊天', 'p4'], ['reserve', '留给回复的空间', 'p5'],
 ]
 
 function ContextSection() {
@@ -294,7 +294,7 @@ function PhoneSection() {
   const config = useStore(s => s.config)
   useEffect(() => { api.pairInfo().then(setInfo).catch(e => setErr(errText(e))) }, [config?.server.lan])
   return (
-    <Section id="s-phone" title="在手机上用" desc="手机和这台电脑连同一个 Wi-Fi，用手机相机扫下面的码，再输入配对码。">
+    <Section id="s-phone" title="手机配对" desc="手机和这台电脑连同一个 Wi-Fi，用手机相机扫下面的码，再输入配对码。">
       {config && !config.server.lan && (
         <div className="state">
           <p>现在只有这台电脑能打开。要在手机上用，得先允许同一个 Wi-Fi 里的设备连进来。</p>

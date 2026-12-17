@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api.ts'
 import { boot, errText, useStore } from '../store.ts'
 
@@ -6,17 +6,30 @@ export function Pair() {
   const [pin, setPin] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const submit = async () => {
+  const submit = async (code = pin) => {
     setBusy(true); setErr('')
-    try { await api.pair(pin.trim()); await boot() } catch (e) { setErr(errText(e)); setPin('') }
+    try { await api.pair(code.trim()); await boot() } catch (e) { setErr(errText(e)); setPin('') }
     setBusy(false)
   }
+  // the QR code carries the PIN as #pair=123456, so scanning it pairs straight away
+  useEffect(() => {
+    const fromHash = () => {
+      const m = location.hash.match(/pair=(\d{4,8})/)
+      if (!m) return
+      history.replaceState(null, '', location.pathname + location.search)
+      setPin(m[1])
+      void submit(m[1])
+    }
+    fromHash()
+    window.addEventListener('hashchange', fromHash)
+    return () => window.removeEventListener('hashchange', fromHash)
+  }, [])
   return (
     <main className="onb center">
       <form className="onb-card narrow" onSubmit={e => { e.preventDefault(); if (pin.trim().length >= 4) void submit() }}>
         <img className="pair-avatar" src="/art/stickers/peek.webp" alt="" width={150} height={150} />
         <h1>先配个对</h1>
-        <p className="onb-lead">在电脑上打开 OpenFish，进「设置」里的「在手机上用」，那里有一串配对码。把它输到下面。</p>
+        <p className="onb-lead">在电脑上打开 OpenFish，进「设置」里的「手机配对」，那里有一串配对码。把它输到下面。</p>
         <label className="sr-only" htmlFor="pin">配对码</label>
         <input id="pin" className="pin-input" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={pin}
           onChange={e => setPin(e.target.value.replace(/\D/g, ''))} autoFocus placeholder="配对码" />

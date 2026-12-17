@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.ts'
 import { sendMessage, stopPet, toast, errText, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
-import { coarsePointer, petName, prepareImage, STICKERS, stickerUrl } from '../util.ts'
+import { coarsePointer, isWhale, petName, prepareImage, STICKERS, stickerUrl } from '../util.ts'
 
 interface Pending { id: number; blob: Blob; url: string }
 let pid = 0
@@ -25,6 +25,7 @@ export function Composer({ busy, dropped, onDroppedTaken }: { busy: boolean; dro
   const [stickers, setStickers] = useState(false)
   const [tray, setTray] = useState(false)
   const narrow = useNarrow()
+  const whale = isWhale(profile)
   const ta = useRef<HTMLTextAreaElement>(null)
   const fileIn = useRef<HTMLInputElement>(null)
   const camIn = useRef<HTMLInputElement>(null)
@@ -89,10 +90,10 @@ export function Composer({ busy, dropped, onDroppedTaken }: { busy: boolean; dro
     <div className="composer-wrap">
       {stickers && (
         <div className="sticker-panel" role="dialog" aria-label="选一个表情">
-          <div className="sticker-grid">
+          <div className={'sticker-grid' + (whale ? '' : ' words')}>
             {STICKERS.map(([id, name]) => (
               <button type="button" key={id} className="sticker-btn" onClick={() => sendSticker(id, name)} aria-label={name}>
-                <img src={stickerUrl(id)} alt="" width={96} height={96} loading="lazy" />
+                {whale && <img src={stickerUrl(id)} alt="" width={96} height={96} loading="lazy" />}
                 <span>{name}</span>
               </button>
             ))}

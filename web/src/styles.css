@@ -398,9 +398,9 @@ select { min-height: 48px; padding: 0 12px; border-radius: 12px; background: #0a
 .hit-meta { display: flex; gap: 12px; font-size: 1rem; color: var(--text-2); }
 .who { font-weight: 700; color: var(--text); }
 .who.pet { color: var(--lamp); }
-.hit-text { margin: 4px 0 0; font-size: 1.15rem; }
-.hit-ctx { margin: 6px 0 0; color: var(--text-2); font-size: 1rem; }
-mark { background: rgba(255, 203, 122, .3); color: #fff; border-radius: 4px; padding: 0 2px; }
+.hit-text { margin: 4px 0 0; font-size: 1.15rem; white-space: pre-line; }
+.hit-ctx { margin: 6px 0 0; color: var(--text-2); font-size: 1rem; white-space: pre-line; }
+mark { background: var(--lamp); color: var(--lamp-ink); border-radius: 4px; padding: 0 2px; }
 
 /* ---------- settings ---------- */
 .set-section { padding: 26px 0; border-top: 1px solid var(--line); }
@@ -607,3 +607,8 @@ input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--lamp); heigh
 .onb > .swimmers { position: fixed; }
 .onb > :not(.swimmers) { position: relative; z-index: 1; }
 .custom-species { margin-top: 6px; }
+.sticker-text { font-size: var(--chat); color: var(--text-2); padding: 4px 6px; }
+.sticker-grid.words { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+.sticker-grid.words .sticker-btn { min-height: 52px; justify-content: center; background: var(--tide); font-size: 1.05rem; color: var(--text); }
+.pin-input::placeholder { color: #a9bbdf; opacity: 1; letter-spacing: .1em; font-size: 1.6rem; }
+.composer-tools .icon-btn[aria-label^="发图片、"] { background: var(--tide); color: var(--text); border-radius: 50%; }
