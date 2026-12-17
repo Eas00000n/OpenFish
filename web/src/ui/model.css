@@ -1,0 +1,4 @@
+/* Provider cards: a long host name (ark.cn-beijing.volces.com) or a long translation wraps at large text sizes instead of ending in "…". */
+.prov-grid .prov small { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
+/* The hidden radio inside a choice card sits in its corner, not after the text where it could poke past a narrow screen. */
+.choice input { top: 0; left: 0; }

@@ -5,6 +5,7 @@ import { errText, saveSettings, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { openExternal } from '../shell.ts'
 import { t, tk, useLang } from '../i18n.ts'
+import './model.css'
 
 export const LEVELS = (): Record<ThinkingLevel, [string, string]> => ({
   off: [t('不想'), t('直接回，最快也最省')],
@@ -17,6 +18,8 @@ const ALL: ThinkingLevel[] = ['off', 'low', 'medium', 'high']
 export const fmtCtx = (n?: number) => !n ? '' : n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : `${Math.round(n / 1000)}k`
 const bare = (name: string) => name.replace(/\s*(（默认）|（預設）|\(default\))$/i, '') // the list says which one is the default; sentences don't need it
 const host = (u: string) => { try { return new URL(u).host } catch { return '' } }
+/** A host name that may break only after a dot (never as open.bigmodel.c / n). */
+const hostBreaks = (h: string) => h.split('.').map((part, i) => i ? <span key={i}>.<wbr />{part}</span> : part)
 const origin = (u: string) => { try { return new URL(u.trim()).origin.toLowerCase() } catch { return '' } }
 
 /** Same slot rule as the server: the provider id for its own URL, `id@host` for any other. */
@@ -138,7 +141,7 @@ export function ModelSetup({ onDone, onBack, setup, config: given }: { onDone?: 
           {shown.map(p => (
             <button key={p.id} type="button" role="radio" aria-checked={p.id === pid} className={'prov' + (p.id === pid ? ' on' : '')} onClick={() => pick(p)}>
               <b>{p.name}</b>
-              <small>{p.id === 'custom' ? t('任何 OpenAI 兼容的接口') : !p.needsKey ? t('在你电脑上运行，不用 key') : host(p.baseUrl)}</small>
+              <small>{p.id === 'custom' ? t('任何 OpenAI 兼容的接口') : !p.needsKey ? t('在你电脑上运行，不用 key') : hostBreaks(host(p.baseUrl))}</small>
             </button>
           ))}
           {shown.length === 0 && <p className="hint">{t('没找到。可以选「自定义」，自己填接口地址。')}</p>}
