@@ -1105,6 +1105,18 @@ fieldset.field legend { margin-bottom: 6px; }
 .pet-strip + .live.full .live-inner { padding-top: 14px; }
 .hatch-layer { position: fixed; inset: 0; z-index: 85; overflow: hidden auto; overscroll-behavior: contain; background: var(--bg-fx), var(--bg); }
 .hatch-layer .setup-top .btn { flex: none; align-self: flex-start; }
+/* the header of another egg: picture, title and "not now" on one line, the explanation under them at full width on
+   phones (it used to be squeezed into a narrow column, one or two words a line, in English or at large text) */
+.hatch-layer .setup-top { display: grid; grid-template-columns: auto 1fr auto; column-gap: 14px; row-gap: 2px; align-items: center; }
+.hatch-layer .setup-top > div { display: contents; }
+.hatch-layer .setup-top img { grid-row: 1 / 3; }
+.hatch-layer .setup-top h1 { grid-column: 2; grid-row: 1; min-width: 0; }
+.hatch-layer .setup-top .btn { grid-column: 3; grid-row: 1; align-self: center; }
+.hatch-layer .setup-top p { grid-column: 2 / 4; grid-row: 2; margin: 0; }
+@media (max-width: 560px) {
+  .hatch-layer .setup-top img { grid-row: 1; width: 40px; height: 40px; }
+  .hatch-layer .setup-top p { grid-column: 1 / 4; margin-top: 4px; }
+}
 body:has(.viewer) .toasts { top: auto; bottom: calc(84px + env(safe-area-inset-bottom)); }
 
 /* ---------- small screens ---------- */
