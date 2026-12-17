@@ -85,6 +85,8 @@ export interface ToolRegistry {
   register(t: Tool): void
   defs(): LlmToolDef[] // sorted by name, byte-stable
   get(name: string): Tool | undefined
+  start?(): void // reminders; called once app.agent exists
+  stop?(): void
 }
 
 // ---------- memory ----------
