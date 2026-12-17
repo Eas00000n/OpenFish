@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 import type { App, LlmMessage } from '../types.ts'
 import type { Context, Row, SummarySection } from './context.ts'
 import type { CoreLlm } from './llm.ts'
@@ -14,6 +15,7 @@ import { pendingRedactions } from '../memory/index.ts'
 
 export type CompactReason = 'idle' | 'emergency' | 'overflow' | 'manual' | 'rebase'
 
+// i18n-ok: text for the model
 const SUMMARY_PROMPT = (until: string) => `【整理记忆】先别回复我，这条是系统消息。上面的对话太长了，要把较早的部分整理成笔记，之后只保留笔记和最近的对话，原话还能用 recall_history 翻到。
 请整理${until}。前面「之前聊过的事」里已经有的不用重复。
 用第一人称写（我=你自己，主人=和你聊天的人），按下面的标题，每条一行以“- ”开头，越具体越好。原话、名字、数字、日期、时间、地点、链接、文件名都要原样保留；不确定的标“（不确定）”；某一项没有就写“- 无”。
@@ -26,8 +28,10 @@ const SUMMARY_PROMPT = (until: string) => `【整理记忆】先别回复我，�
 ## 重要原话（逐字引用，注明是谁说的）
 ## 时间线（日期时间 + 一句话）`
 
+// i18n-ok: text for the model
 const CHECK_PROMPT = `【整理记忆·检查】先别回复我，这条也是系统消息。对照被整理的那部分对话，逐条找出上面笔记里漏掉或写错的具体事实：人名、数字、日期、时间、地点、链接、文件名、承诺、原话、主人的喜好和忌讳、发生过的事。只输出要补充或更正的条目，每条一行以“- ”开头；如果什么都没漏，只输出“无”。`
 
+// i18n-ok: text for the model
 const TRANSCRIPT_SYSTEM = `你在帮一个聊天角色整理她和主人的聊天记录。只根据给你的记录写笔记，不要编。`
 
 export interface CompactDeps { app: App; ctx: Context }
@@ -58,6 +62,7 @@ export async function compact(d: CompactDeps, reason: CompactReason, signal?: Ab
   const keep = reason === 'rebase' ? Math.max(conf.keepRecentTokens, budget(app) - ctx.tokens().persona - ctx.tokens().misc - 4000) : conf.keepRecentTokens
   const cut = findCut(rows, keep, ctx.rowTokens)
   if (cut === 0) {
+    // i18n-ok: text for the model
     if (reason !== 'rebase') return { done: false, dropped: 0, kept: rows.length, reason: '没有可以整理的旧消息' }
     ctx.startSegment({ startSeq: seg.startSeq, sections: seg.sections, reason: 'rebase' })
     return { done: true, dropped: 0, kept: rows.length, reason }
@@ -75,6 +80,7 @@ export async function compact(d: CompactDeps, reason: CompactReason, signal?: Ab
       app.log('compact', '记忆提取没完成，先继续压缩（原话都还在档案里）', e)
     }
     const forget = forgottenNote(app)
+    // i18n-ok: text for the model
     const until = cut < rows.length ? `从这一段开头，到主人说「${firstLine(rows[cut].text)}」之前的内容（这句和它后面的不用写）` : '上面这一段全部的对话'
     let text: string
     let check = ''
@@ -85,7 +91,7 @@ export async function compact(d: CompactDeps, reason: CompactReason, signal?: Ab
       const ask: LlmMessage = { role: 'user', content: SUMMARY_PROMPT(until) + forget }
       const r1 = await llm.chat(ctx.request([ask], { purpose: 'compact.summary', toolChoice: 'none', maxTokens: 6000, signal }))
       text = String(r1.message.content ?? '').trim()
-      if (!text) throw new Error('总结是空的')
+      if (!text) throw new Error(t('总结是空的'))
       try {
         const said: LlmMessage = { ...r1.message, content: text, reasoning_content: r1.message.reasoning_content ?? '' }
         const r2 = await llm.chat(ctx.request([ask, said, { role: 'user', content: CHECK_PROMPT }], { purpose: 'compact.check', toolChoice: 'none', maxTokens: 3000, signal }))
@@ -97,17 +103,18 @@ export async function compact(d: CompactDeps, reason: CompactReason, signal?: Ab
     } else {
       ;({ text, check } = await summarizeTranscript(app, dropped, forget, signal))
     }
+    // i18n-ok: text for the model
     if (check && !/^[-\s]*无[。.]?$/.test(check)) text += `\n## 补充和更正\n${check}`
     let sections: SummarySection[] = [...seg.sections, { fromSeq: dropped[0].seq, toSeq: last.seq, fromTs: dropped[0].ts, toTs: last.ts, text }]
     sections = await condense(app, sections, signal)
     ctx.startSegment({ startSeq: nextSeq, sections, reason })
     app.log('compact', `压缩完成（${reason}）：整理了 ${dropped.length} 条，保留 ${rows.length - cut} 条原话`)
-    app.bus.emit({ type: 'compaction', phase: 'done', detail: `整理了 ${dropped.length} 条旧消息` })
+    app.bus.emit({ type: 'compaction', phase: 'done', detail: t('整理了 {n} 条旧消息', { n: dropped.length }) })
     return { done: true, dropped: dropped.length, kept: rows.length - cut, reason }
   } catch (e) {
     const msg = e instanceof LlmError ? e.message : String((e as Error)?.message ?? e)
     app.log('compact', `压缩失败，保留原来的上下文：${msg}`, e)
-    app.bus.emit({ type: 'compaction', phase: 'error', detail: `整理旧消息失败，稍后再试（${msg}）` })
+    app.bus.emit({ type: 'compaction', phase: 'error', detail: t('整理旧消息失败，稍后再试（{msg}）', { msg }) })
     throw e
   }
 }
@@ -131,6 +138,7 @@ function forgottenNote(app: App): string {
   if (!ids.length) return ''
   const q = app.db.prepare('SELECT text FROM archive WHERE id = ?')
   const said = ids.map((id) => (q.get(id) as { text: string } | undefined)?.text?.trim()).filter(Boolean).slice(0, 30)
+  // i18n-ok: text for the model
   return `\n注意：主人要求忘掉一些话${said.length ? '（下面这些）' : ''}，它们的内容一个字都不要写进笔记。${said.map((t) => `\n- 「${t!.slice(0, 200)}」`).join('')}`
 }
 
@@ -138,12 +146,15 @@ function transcript(rows: Row[]): string {
   const fmt = (ts: number) => new Date(ts).toLocaleString('zh-CN', { hour12: false })
   return rows
     .map((r) => {
+      // i18n-ok: text for the model
       const who = r.role === 'user' ? (r.hidden ? '（系统提示）' : '主人') : r.role === 'assistant' ? '我' : '工具'
       let t = r.text
       if (r.role === 'assistant' && !t) {
         const m = JSON.parse(r.json) as LlmMessage
+        // i18n-ok: text for the model
         t = (m.tool_calls ?? []).map((c) => `（用了工具 ${c.function.name} ${c.function.arguments.slice(0, 200)}）`).join(' ')
       }
+      // i18n-ok: text for the model
       return `[${fmt(r.ts)}] ${who}：${r.role === 'tool' ? t.slice(0, 1500) : t}`
     })
     .join('\n')
@@ -171,11 +182,12 @@ async function summarizeTranscript(app: App, rows: Row[], forget: string, signal
   for (const c of chunks) {
     if (!c.length) continue
     const log = transcript(c)
+    // i18n-ok: text for the model
     const ask = SUMMARY_PROMPT('下面这段聊天记录').replace('上面的对话太长了', '这段对话太长了') + forget
     const msgs: LlmMessage[] = [{ role: 'system', content: TRANSCRIPT_SYSTEM }, { role: 'user', content: `${log}\n\n${ask}` }]
     const r = await llm.chat({ purpose: 'compact.summary', model: conf.provider.utilityModel, messages: msgs, maxTokens: 6000, signal })
     const text = String(r.message.content ?? '').trim()
-    if (!text) throw new Error('总结是空的')
+    if (!text) throw new Error(t('总结是空的'))
     parts.push(text)
     try {
       const r2 = await llm.chat({ purpose: 'compact.check', model: conf.provider.utilityModel, messages: [...msgs, { role: 'assistant', content: text }, { role: 'user', content: CHECK_PROMPT }], maxTokens: 3000, signal })
@@ -185,6 +197,7 @@ async function summarizeTranscript(app: App, rows: Row[], forget: string, signal
       if (signal?.aborted) throw e
     }
   }
+  // i18n-ok: text for the model
   return { text: parts.join('\n\n') || '- 无', check: checks.join('\n') }
 }
 
@@ -197,7 +210,9 @@ async function condense(app: App, sections: SummarySection[], signal?: AbortSign
   if (sections.length < 3 || size(sections) <= limit) return sections
   const n = Math.max(2, Math.floor(sections.length / 2))
   const old = sections.slice(0, n)
+  // i18n-ok: text for the model
   const ask = `下面是我（一个聊天角色）和主人之前聊天整理出来的几段笔记，按时间从早到晚。请把它们合并成一份更短的笔记，用同样的标题。规则：所有具体事实（名字、数字、日期、地点、链接、文件名、约定、原话、主人的喜好）一个都不能丢；已经过时或被后来推翻的事写成“以前……后来……”；重复的合并；只删客套和废话。\n\n` +
+    // i18n-ok: text for the model
     old.map((s, i) => `=== 第 ${i + 1} 段 ===\n${s.text}`).join('\n\n')
   try {
     const r = await llm.chat({ purpose: 'compact.condense', model: conf.provider.utilityModel, messages: [{ role: 'system', content: TRANSCRIPT_SYSTEM }, { role: 'user', content: ask }], maxTokens: 8000, signal })

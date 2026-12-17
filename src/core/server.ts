@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http'
+import { t } from '../i18n/index.ts'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { networkInterfaces } from 'node:os'
@@ -7,14 +8,15 @@ import { fileURLToPath } from 'node:url'
 import qrcode from 'qrcode-generator'
 import type { App, Config, Lang, PetSummary } from '../types.ts'
 import type { CoreHub, CorePets } from './hub.ts'
-import { resolveLang, setLang } from '../i18n/index.ts'
+import { getLang, resolveLang, setLang } from '../i18n/index.ts'
 import type { CoreAgent } from './agent.ts'
 import type { CoreLlm } from './llm.ts'
 import { isMasked, maskedConfig } from './config.ts'
 import { SERVER_VERSION } from './version.ts'
 import { FileError, MAX_IMAGE_BYTES, readFileRef, saveFile } from './files.ts'
 import { isProviderId, keySlot, presetList, presetOf } from './providers.ts'
-import { SettingsError, updateSettings } from './settings.ts'
+import { SettingsError, onSettingsApplied, updateSettings } from './settings.ts'
+import { userSticker } from './stickers.ts'
 
 const WEB_DIST = resolve(fileURLToPath(new URL('../../web/dist', import.meta.url)))
 const WEB_PUBLIC = resolve(fileURLToPath(new URL('../../web/public', import.meta.url)))
@@ -63,7 +65,7 @@ const isHub = (x: App | CoreHub): x is CoreHub => typeof (x as CoreHub).pet === 
 
 function soloHub(app: App): ServerHub {
   const no = () => {
-    throw new HttpError(400, '这里只有一条鱼')
+    throw new HttpError(400, t('这里只有一条鱼'))
   }
   const summary = (): PetSummary => ({ id: 'main', profile: app.life.profile(), status: app.life.status(), onboarded: app.config.get().onboarded, createdAt: 0, order: 0, muted: false, unread: 0, awake: true })
   return {
@@ -71,7 +73,7 @@ function soloHub(app: App): ServerHub {
     pets: { list: () => [summary()], ids: () => ['main'], get: (id) => (id === 'main' ? app : null), summary: (id) => (id === 'main' ? summary() : null), awake: () => true, loaded: () => [app], create: no, remove: no, patch: no, read: () => summary() },
     defaultPet: () => 'main',
     pet: (id) => {
-      if (id && id !== 'main' && id !== app.petId) throw new HttpError(404, '没有这条鱼，可能已经送走了')
+      if (id && id !== 'main' && id !== app.petId) throw new HttpError(404, t('没有这条鱼，可能已经送走了'))
       return app
     },
     windowOwner: () => null,
@@ -124,12 +126,12 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
 
   async function body(req: IncomingMessage, limit: number): Promise<Buffer> {
     const len = Number(req.headers['content-length'] || 0)
-    if (len > limit) throw new HttpError(413, '内容太大了')
+    if (len > limit) throw new HttpError(413, t('内容太大了'))
     const chunks: Buffer[] = []
     let n = 0
     for await (const c of req) {
       n += (c as Buffer).length
-      if (n > limit) throw new HttpError(413, '内容太大了')
+      if (n > limit) throw new HttpError(413, t('内容太大了'))
       chunks.push(c as Buffer)
     }
     return Buffer.concat(chunks)
@@ -140,7 +142,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     try {
       return JSON.parse(b.toString('utf8'))
     } catch {
-      throw new HttpError(400, '请求内容不是合法的 JSON')
+      throw new HttpError(400, t('请求内容不是合法的 JSON'))
     }
   }
   const send = (res: ServerResponse, status: number, data: unknown) => {
@@ -162,7 +164,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     }
     return {
       url, pin: pairing.pin, svg, expiresAt: pairing.exp,
-      message: !lan ? '「局域网访问」关着，先在设置里打开它' : !ip ? '这台电脑好像没连上局域网' : '用手机扫码，或者在手机上打开地址后输入配对码',
+      message: !lan ? t('「局域网访问」关着，先在设置里打开它') : !ip ? t('这台电脑好像没连上局域网') : t('用手机扫码，或者在手机上打开地址后输入配对码'),
     }
   }
 
@@ -170,12 +172,12 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     const ip = req.socket.remoteAddress ?? '?'
     const now = Date.now()
     const recent = (k: string) => (fails.get(k) ?? []).filter((t) => now - t < PIN_TTL)
-    if (recent(ip).length >= 5 || recent('*').length >= 30) throw new HttpError(429, '试错太多次了，10 分钟后再试')
+    if (recent(ip).length >= 5 || recent('*').length >= 30) throw new HttpError(429, t('试错太多次了，10 分钟后再试'))
     const good = pairing && pairing.exp > now && typeof pin === 'string' && pin.length === pairing.pin.length && timingSafeEqual(Buffer.from(pin), Buffer.from(pairing.pin))
     if (!good) {
       fails.set(ip, [...recent(ip), now])
       fails.set('*', [...recent('*'), now])
-      throw new HttpError(403, pairing && pairing.exp > now ? '配对码不对' : '配对码过期了，在电脑上重新打开配对页面')
+      throw new HttpError(403, pairing && pairing.exp > now ? t('配对码不对') : t('配对码过期了，在电脑上重新打开配对页面'))
     }
     const token = randomBytes(32).toString('hex')
     const dev = [sha(token), String(req.headers['user-agent'] ?? '').slice(0, 120), now, now] as const
@@ -193,10 +195,10 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
   }
 
   /** Settings that act at once here: the LAN switch rebinds the server, the language changes server messages. */
-  async function afterSettings(before: Config, next: Config) {
+  // whoever changed the settings (this page, her change_setting tool), 「允许手机连接」 re-listens here
+  const offSettings = onSettingsApplied(async (before, next) => {
     if (next.server.lan !== before.server.lan && !opts.host) await rebind(next.server.lan ? '::' : '127.0.0.1')
-    if (next.ui.language !== before.ui.language) setLang(next.ui.language ?? 'system')
-  }
+  })
 
   /** {providerId, baseUrl?, apiKey?} -> where to ask and with which key. A stored key is only used for its own host. */
   function target(b: any) {
@@ -266,23 +268,23 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     const pet = () => (cur ??= hub.pet(q.get('pet')))
     const ag = () => pet().agent as CoreAgent
     if (path === '/api/pair' && m === 'POST' && !a.lanOff) return tryPair(req, res, (await json(req)).pin)
-    if (a.lanOff) throw new HttpError(403, '电脑上的 OpenFish 关掉了「允许手机连接」，要在电脑上打开「设置 → 手机配对」重新允许')
-    if (!a.ok) throw new HttpError(401, '这台设备还没配对。在电脑上打开 OpenFish →「设置」→「手机配对」，扫码或输入配对码', { needPair: true })
-    if (m !== 'GET' && m !== 'HEAD' && !a.sameOrigin) throw new HttpError(403, '来源不对，拒绝了这个请求')
+    if (a.lanOff) throw new HttpError(403, t('电脑上的 OpenFish 关掉了「允许手机连接」，要在电脑上打开「设置 → 手机配对」重新允许'))
+    if (!a.ok) throw new HttpError(401, t('这台设备还没配对。在电脑上打开 OpenFish →「设置」→「手机配对」，扫码或输入配对码'), { needPair: true })
+    if (m !== 'GET' && m !== 'HEAD' && !a.sameOrigin) throw new HttpError(403, t('来源不对，拒绝了这个请求'))
     const seg = path.split('/').filter(Boolean) // ['api', ...]
     const fixed = path === '/api/context/compact' || path === '/api/settings/test-key' || path === '/api/life/today'
     const route = fixed ? `${m} ${path}` : `${m} /${seg.slice(0, 2).join('/')}${seg.length > 2 ? '/:id' : ''}`
     const id = seg[2] ? decodeURIComponent(seg[2]) : ''
     const needActivity = () => {
-      if (!pet().activity) throw new HttpError(503, '电脑操作功能还没装好')
+      if (!pet().activity) throw new HttpError(503, t('电脑操作功能还没装好'))
       return pet().activity!
     }
     const rooms = () => {
-      if (!hub.rooms) throw new HttpError(503, '群聊功能还没装好')
+      if (!hub.rooms) throw new HttpError(503, t('群聊功能还没装好'))
       return hub.rooms
     }
     const skills = () => {
-      if (!pet().skills) throw new HttpError(503, '技能功能还没装好')
+      if (!pet().skills) throw new HttpError(503, t('技能功能还没装好'))
       return pet().skills!
     }
     switch (route) {
@@ -298,6 +300,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         if (typeof b.order === 'number') p.order = b.order
         if (typeof b.lang === 'string') p.lang = b.lang
         if (b.provider !== undefined) p.provider = b.provider
+        if (typeof b.name === 'string') p.name = b.name
         return send(res, 200, hub.pets.patch(id, p))
       }
       case 'DELETE /api/pets/:id':
@@ -319,15 +322,16 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         rooms().remove(id)
         return send(res, 200, { ok: true })
       case 'GET /api/rooms/:id':
+        if (seg[3] === 'search') return send(res, 200, rooms().search(id, String(q.get('q') ?? '').slice(0, 200), Math.min(100, Number(q.get('limit')) || 20)))
         if (seg[3] !== 'messages') break
         return send(res, 200, rooms().messages(id, { ...(q.get('before') ? { before: q.get('before')! } : {}), limit: Math.min(200, Number(q.get('limit')) || 50) }))
       case 'POST /api/rooms/:id': {
         const b = await json(req)
         if (seg[3] === 'messages') {
-          const text = typeof b.text === 'string' ? b.text : ''
+          const { text, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker)
           const images = Array.isArray(b.images) ? b.images.filter((x: unknown) => typeof x === 'string').slice(0, 9) : []
-          if (!text.trim() && !images.length) throw new HttpError(400, '消息是空的')
-          return send(res, 200, rooms().send(id, { text, images, ...(typeof b.clientId === 'string' ? { clientId: b.clientId.slice(0, 80) } : {}), ...(typeof b.replyTo === 'string' ? { replyTo: b.replyTo } : {}) }))
+          if (!text.trim() && !images.length) throw new HttpError(400, t('消息是空的'))
+          return send(res, 200, rooms().send(id, { text, images, ...(sticker ? { sticker } : {}), ...(typeof b.clientId === 'string' ? { clientId: b.clientId.slice(0, 80) } : {}), ...(typeof b.replyTo === 'string' ? { replyTo: b.replyTo } : {}) }))
         }
         if (seg[3] === 'stop') rooms().stop(id)
         else if (seg[3] === 'typing') rooms().userTyping(id, !!b.active)
@@ -337,10 +341,10 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       }
       // ---- skills (src/skills/) ----
       case 'GET /api/skills':
-        return send(res, 200, skills().list())
+        return send(res, 200, skills().list(getLang()))
       case 'PATCH /api/skills/:id': {
         const b = await json(req)
-        if (typeof b.enabled !== 'boolean') throw new HttpError(400, '只能打开或者关掉')
+        if (typeof b.enabled !== 'boolean') throw new HttpError(400, t('只能打开或者关掉'))
         skills().setEnabled(id, b.enabled)
         return send(res, 200, skills().list())
       }
@@ -352,14 +356,14 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       }
       case 'POST /api/messages': {
         const b = await json(req)
-        const text = typeof b.text === 'string' ? b.text : ''
+        const { text, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker)
         const images = Array.isArray(b.images) ? b.images.filter((x: unknown) => typeof x === 'string').slice(0, 9) : []
-        if (!text.trim() && !images.length) throw new HttpError(400, '消息是空的')
-        return send(res, 200, ag().send({ text, images, clientId: typeof b.clientId === 'string' ? b.clientId.slice(0, 80) : undefined }))
+        if (!text.trim() && !images.length) throw new HttpError(400, t('消息是空的'))
+        return send(res, 200, ag().send({ text, images, clientId: typeof b.clientId === 'string' ? b.clientId.slice(0, 80) : undefined, ...(sticker ? { sticker } : {}) }))
       }
       case 'POST /api/uploads': {
         const ct = String(req.headers['content-type'] ?? '')
-        if (!ct.startsWith('image/')) throw new HttpError(415, '只能上传图片')
+        if (!ct.startsWith('image/')) throw new HttpError(415, t('只能上传图片'))
         try {
           return send(res, 200, saveFile(pet(), await body(req, MAX_IMAGE_BYTES), ct))
         } catch (e) {
@@ -377,8 +381,8 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         return send(res, 200, { ...maskedConfig(pet().config.get()), knowledge: pet().life.knowledge?.() })
       case 'PUT /api/knowledge': {
         const level = (await json(req)).level
-        if (!['kid', 'normal', 'ai'].includes(level)) throw new HttpError(400, '认知档位只有三种：傻子、正常人、AI 助手')
-        if (!pet().life.setKnowledge) throw new HttpError(503, '这个版本还不能改认知档位')
+        if (!['kid', 'normal', 'ai'].includes(level)) throw new HttpError(400, t('认知档位只有三种：傻子、正常人、AI 助手'))
+        if (!pet().life.setKnowledge) throw new HttpError(503, t('这个版本还不能改认知档位'))
         const r = pet().life.setKnowledge!(level) as unknown
         ag().personaChanged()
         return send(res, 200, { knowledge: pet().life.knowledge?.() ?? level, ...(typeof r === 'string' ? { note: r } : {}) })
@@ -392,7 +396,6 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
           if (e instanceof SettingsError) throw new HttpError(400, e.message)
           throw e
         }
-        await afterSettings(r.before, r.next)
         return send(res, 200, maskedConfig(r.next))
       }
       case 'GET /api/providers':
@@ -414,24 +417,24 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         const b = await json(req)
         let url = ''
         if (typeof b.id === 'string') {
-          if (!(await avatars()).some((x) => x.id === b.id)) throw new HttpError(404, '没有这个头像')
+          if (!(await avatars()).some((x) => x.id === b.id)) throw new HttpError(404, t('没有这个头像'))
           url = `/art/avatars/${b.id}.webp`
         } else if (typeof b.fileId === 'string') {
           const f = readFileRef(pet(), b.fileId)
-          if (!f || !f.mime.startsWith('image/')) throw new HttpError(400, '头像只能用图片')
+          if (!f || !f.mime.startsWith('image/')) throw new HttpError(400, t('头像只能用图片'))
           url = `/files/${b.fileId}`
         } else if (typeof b.emoji === 'string') url = b.emoji // checked by life.setAvatar
-        else throw new HttpError(400, '要选一个头像，或者先上传一张图片')
-        if (!pet().life.setAvatar) throw new HttpError(503, '这个版本还不能换头像')
+        else throw new HttpError(400, t('要选一个头像，或者先上传一张图片'))
+        if (!pet().life.setAvatar) throw new HttpError(503, t('这个版本还不能换头像'))
         try {
           return send(res, 200, pet().life.setAvatar!(url))
         } catch (e) {
-          throw new HttpError(400, (e as Error).message || '换头像失败了')
+          throw new HttpError(400, (e as Error).message || t('换头像失败了'))
         }
       }
       case 'GET /api/computer': {
         const act = needActivity()
-        return send(res, 200, act.computerStatus ? await act.computerStatus() : { browser: { ok: false, why: '还没准备好' }, desktop: { ok: false, why: '还没准备好' } })
+        return send(res, 200, act.computerStatus ? await act.computerStatus() : { browser: { ok: false, why: t(t('还没准备好')) }, desktop: { ok: false, why: t(t('还没准备好')) } })
       }
       case 'GET /api/activity': {
         const act = pet().activity
@@ -440,7 +443,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       case 'POST /api/activity': {
         const b = await json(req)
         const kinds = ['douyin', 'browse', 'desktop']
-        if (!kinds.includes(b.kind)) throw new HttpError(400, '不知道要做什么')
+        if (!kinds.includes(b.kind)) throw new HttpError(400, t('不知道要做什么'))
         const goal = typeof b.goal === 'string' ? b.goal.slice(0, 500) : ''
         const act = needActivity()
         try {
@@ -456,13 +459,13 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         const act = needActivity()
         if (seg[3] === 'stop') await act.stop(id)
         else if (seg[3] === 'resume') await act.resume(id)
-        else throw new HttpError(404, '没有这个接口')
+        else throw new HttpError(404, t('没有这个接口'))
         return send(res, 200, { current: act.current() })
       }
       case 'GET /api/activity/:id': {
         if (id !== 'frame') break
         const f = pet().activity?.frame?.()
-        if (!f) throw new HttpError(404, '现在没有画面')
+        if (!f) throw new HttpError(404, t('现在没有画面'))
         res.writeHead(200, { 'content-type': f.mime, 'cache-control': 'no-store', 'content-length': f.data.length })
         return res.end(f.data)
       }
@@ -481,7 +484,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         return send(res, 200, { text: pet().life.persona() })
       case 'PUT /api/persona': {
         const b = await json(req)
-        if (typeof b.text !== 'string') throw new HttpError(400, '人设要是一段文字')
+        if (typeof b.text !== 'string') throw new HttpError(400, t('人设要是一段文字'))
         pet().life.editPersona(b.text)
         ag().personaChanged()
         return send(res, 200, { text: pet().life.persona() })
@@ -490,7 +493,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         return send(res, 200, pet().memory.list(q.get('q') ?? undefined))
       case 'POST /api/memory': {
         const b = await json(req)
-        if (typeof b.text !== 'string' || !b.text.trim()) throw new HttpError(400, '记忆内容不能是空的')
+        if (typeof b.text !== 'string' || !b.text.trim()) throw new HttpError(400, t('记忆内容不能是空的'))
         return send(res, 200, pet().memory.add({ ...b, kind: b.kind || 'event' }))
       }
       case 'PATCH /api/memory/:id':
@@ -506,7 +509,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         try {
           await ag().compact()
         } catch (e) {
-          throw new HttpError(502, `整理失败了，原来的对话都还在：${(e as Error).message}`)
+          throw new HttpError(502, t('整理失败了，原来的对话都还在：{msg}', { msg: (e as Error).message }))
         }
         return send(res, 200, ag().context())
       case 'GET /api/status':
@@ -521,7 +524,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         return send(res, 200, { ok: true })
       }
       case 'GET /api/pair':
-        if (!a.local) throw new HttpError(403, '配对码只能在电脑本机上看')
+        if (!a.local) throw new HttpError(403, t('配对码只能在电脑本机上看'))
         return send(res, 200, pairInfo())
       case 'GET /api/events': {
         res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' })
@@ -531,34 +534,36 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         return
       }
     }
-    throw new HttpError(404, '没有这个接口')
+    throw new HttpError(404, t('没有这个接口'))
   }
 
   async function serveFile(res: ServerResponse, id: string, petId: string | null) {
     let f = null
     for (const p of petId ? [hub.pet(petId)] : [hub.pet(null), ...hub.pets.loaded()]) if ((f = readFileRef(p, id))) break
-    if (!f) throw new HttpError(404, '图片找不到了')
+    if (!f) throw new HttpError(404, t('图片找不到了'))
     res.writeHead(200, { 'content-type': f.mime, 'cache-control': 'private, max-age=31536000, immutable', 'content-length': f.bytes.length })
     res.end(f.bytes)
   }
 
   async function serveStatic(req: IncomingMessage, res: ServerResponse, path: string) {
     let file = normalize(join(WEB_DIST, decodeURIComponent(path)))
-    if (!file.startsWith(WEB_DIST)) throw new HttpError(403, '不允许')
+    if (!file.startsWith(WEB_DIST)) throw new HttpError(403, t('不允许'))
     let st = await stat(file).catch(() => null)
     if (st?.isDirectory()) {
       file = join(file, 'index.html')
       st = await stat(file).catch(() => null)
     }
     if (!st) {
-      if (extname(path) && !path.endsWith('.html')) throw new HttpError(404, '文件不存在')
+      if (extname(path) && !path.endsWith('.html')) throw new HttpError(404, t('文件不存在'))
       file = join(WEB_DIST, 'index.html') // SPA fallback
       st = await stat(file).catch(() => null)
     }
     if (!st) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      return res.end(`<!doctype html><meta charset="utf-8"><title>OpenFish</title><body style="font:20px/1.6 sans-serif;background:#0b1b3a;color:#eef4ff;padding:2em">
-        <h1>🐋 OpenFish 在运行</h1><p>不过网页界面还没构建。在项目文件夹里运行 <code>npm run build -w web</code>（或者直接 <code>npm start</code>），再刷新这个页面。</p>`)
+      const head = '<!doctype html><meta charset="utf-8"><title>OpenFish</title><body style="font:20px/1.6 sans-serif;background:#0b1b3a;color:#eef4ff;padding:2em">'
+      const title = t('🐋 OpenFish 在运行')
+      const body = t('不过网页界面还没构建。在项目文件夹里运行 {cmd}（或者直接 {start}），再刷新这个页面。', { cmd: '<code>npm run build -w web</code>', start: '<code>npm start</code>' })
+      return res.end(`${head}<h1>${title}</h1><p>${body}</p>`)
     }
     const hashed = /\/assets\//.test(file)
     res.writeHead(200, {
@@ -579,11 +584,11 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     try {
       if (path.startsWith('/api/')) return await api(req, res, path, url.searchParams, access(req))
       if (path.startsWith('/files/')) {
-        if (access(req).lanOff) throw new HttpError(403, '电脑上的 OpenFish 关掉了「允许手机连接」')
-        if (!access(req).ok) throw new HttpError(401, '这台设备还没配对', { needPair: true })
+        if (access(req).lanOff) throw new HttpError(403, t('电脑上的 OpenFish 关掉了「允许手机连接」'))
+        if (!access(req).ok) throw new HttpError(401, t('这台设备还没配对'), { needPair: true })
         return await serveFile(res, path.slice(7), url.searchParams.get('pet'))
       }
-      if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, '不支持')
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, t('不支持'))
       return await serveStatic(req, res, path)
     } catch (e) {
       if (res.headersSent) return res.end()
@@ -591,7 +596,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       const st = (e as { status?: unknown })?.status
       if (typeof st === 'number' && st >= 400 && st < 600 && e instanceof Error) return send(res, st, { error: e.message })
       app.log('server', `${req.method} ${path} 出错`, e)
-      const msg = e instanceof Error && /[一-鿿]/.test(e.message) ? e.message : '服务器出了点问题，看看日志'
+      const msg = e instanceof Error && /[一-鿿]/.test(e.message) ? e.message : t('服务器出了点问题，看看日志')
       send(res, 500, { error: msg })
     }
   })
@@ -632,7 +637,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     } catch (e) {
       app.log('server', '切换局域网访问失败，保持原样', e)
       bound = await listenAny(port, bound).catch(() => {
-        throw new Error('切换「允许手机连接」失败了，重启 OpenFish 试试')
+        throw new Error(t('切换「允许手机连接」失败了，重启 OpenFish 试试'))
       })
     }
   }
@@ -655,6 +660,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     close: () =>
       new Promise<void>((r) => {
         unsubscribe()
+        offSettings()
         clearInterval(heartbeat)
         for (const res of sse) res.end()
         sse.clear()

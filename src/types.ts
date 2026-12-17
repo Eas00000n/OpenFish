@@ -199,6 +199,8 @@ export interface LifeApi {
   /** Persona text. Frozen: byte-identical until the pet is edited or a new segment starts. */
   persona(): string
   editPersona(text: string): void
+  /** Renames her: profile, sheet and the name in the persona (user edits kept, read again at the next segment); her old name becomes a memory. Throws an Error with a UI message. */
+  setName?(name: string): PetProfile
   setAvatar?(urlOrEmoji: string): PetProfile // '/art/avatars/<id>.webp', '/files/<id>' or an emoji; throws an Error with a Chinese message
   knowledge?(): KnowledgeLevel
   lang?(): Lang; setLang?(lang: Lang): string // the language she speaks (config.lang); setLang re-renders an unedited persona from the next segment on, keeps the user's own edits, returns a short note for the UI or ''
@@ -216,7 +218,7 @@ export interface LifeApi {
 
 // ---------- agent ----------
 export interface AgentApi {
-  send(m: { text: string; images: string[]; clientId?: string }): ChatMessage // returns at once; the reply comes over the bus
+  send(m: { text: string; images: string[]; clientId?: string; sticker?: string }): ChatMessage // returns at once; the reply comes over the bus
   userTyping(active: boolean): void
   /** She speaks first. The instruction is a one-off note to the model, the result a normal pet message (or nothing if she says SKIP). */
   proactive(instruction: string): Promise<ChatMessage[]>
@@ -268,7 +270,9 @@ export interface RoomsApi {
   patch(id: string, p: { name?: string; members?: string[]; muted?: boolean; chatter?: Room['chatter'] }): Room
   remove(id: string): void
   messages(id: string, o: { before?: string; limit?: number }): RoomMessage[]
-  send(id: string, m: { text: string; images: string[]; clientId?: string; replyTo?: string }): RoomMessage
+  /** Full-text search in one group chat (GET /api/rooms/:id/search?q=). */
+  search(id: string, q: string, limit?: number): RoomMessage[]
+  send(id: string, m: { text: string; images: string[]; clientId?: string; replyTo?: string; sticker?: string }): RoomMessage
   stop(id: string): void; userTyping(id: string, active: boolean): void; read(id: string): void
   shutdown(): Promise<void>
 }
@@ -287,4 +291,5 @@ export interface Hub {
 }
 /** A skill is a folder with SKILL.md (front matter: name, description), built in (src/skills/builtin/) or the user's (<home>/skills/). */
 export interface SkillInfo { name: string; description: string; source: 'builtin' | 'user'; enabled: boolean; error?: string } // error: why a user skill can't be used (shown in settings), plain words
-export interface SkillsApi { list(): SkillInfo[]; read(name: string, file?: string): string; setEnabled(name: string, on: boolean): void; index(): string }
+export interface SkillsApi { list(lang?: Lang): SkillInfo[]; // lang: descriptions and errors for the UI (default: her language)
+  read(name: string, file?: string): string; setEnabled(name: string, on: boolean): void; index(): string }

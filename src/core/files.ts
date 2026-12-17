@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { t } from '../i18n/index.ts'
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { App, ImageRef } from '../types.ts'
@@ -47,9 +48,9 @@ export function imageSize(b: Uint8Array, mime: string): { width?: number; height
 
 /** Content-addressed: the same bytes always get the same id, so a resend is byte-identical. */
 export function saveFile(app: Pick<App, 'home' | 'db'>, bytes: Uint8Array, mime: string): ImageRef {
-  if (bytes.length > MAX_IMAGE_BYTES) throw new FileError('图片太大了，最大 10 MB')
+  if (bytes.length > MAX_IMAGE_BYTES) throw new FileError(t('图片太大了，最大 10 MB'))
   const real = sniffImage(bytes)
-  if (!real) throw new FileError(`这不是支持的图片格式（${mime || '未知'}），只能发 PNG、JPG、GIF、WebP`)
+  if (!real) throw new FileError(t('这不是支持的图片格式（{mime}），只能发 PNG、JPG、GIF、WebP', { mime: mime || t('未知') }))
   const id = 'img_' + createHash('sha256').update(bytes).digest('hex').slice(0, 24)
   const old = app.db.prepare('SELECT width, height FROM files WHERE id = ?').get(id) as { width: number | null; height: number | null } | undefined
   if (old) return ref(id, old.width, old.height)

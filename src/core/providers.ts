@@ -1,3 +1,4 @@
+import { t, tk } from '../i18n/index.ts'
 import type { Config, ModelInfo, ProviderPreset, ThinkingLevel } from '../types.ts'
 
 // Presets, checked against each provider's own docs in 2026-12. Values the docs did not state
@@ -15,84 +16,86 @@ const m = (id: string, contextTokens?: number, vision?: boolean, thinking?: Thin
 
 export const PROVIDERS: Record<string, ProviderPreset> = {
   deepseek: {
-    id: 'deepseek', name: 'DeepSeek（默认）', baseUrl: 'https://api.deepseek.com', keyUrl: 'https://platform.deepseek.com/api_keys', keyHint: 'sk- 开头的一串',
+    id: 'deepseek', name: tk('DeepSeek（默认）'), baseUrl: 'https://api.deepseek.com', keyUrl: 'https://platform.deepseek.com/api_keys', keyHint: tk('sk- 开头的一串'),
     models: [m('deepseek-flash', 1_000_000, true, ['off', 'low', 'high']), m('deepseek-v4-pro', 1_000_000, false, ['off', 'low', 'high'])],
     thinking: ['off', 'low', 'high'], needsKey: true,
   },
   openai: {
-    id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', keyUrl: 'https://platform.openai.com/api-keys', keyHint: 'sk- 开头',
+    id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', keyUrl: 'https://platform.openai.com/api-keys', keyHint: tk('sk- 开头'),
     models: [m('gpt-6.1-terra', 1_050_000, true, ALL), m('gpt-6-luna', 1_050_000, true, ALL), m('gpt-6.2-sol', 1_050_000, true, ON)],
     thinking: ALL, needsKey: true,
   },
   anthropic: {
-    id: 'anthropic', name: 'Anthropic（Claude）', baseUrl: 'https://api.anthropic.com', keyUrl: 'https://platform.claude.com/settings/keys', keyHint: 'sk-ant- 开头',
+    id: 'anthropic', name: tk('Anthropic（Claude）'), baseUrl: 'https://api.anthropic.com', keyUrl: 'https://platform.claude.com/settings/keys', keyHint: tk('sk-ant- 开头'),
     // Opus 5.5 cannot switch thinking off: 'off' there means the lowest effort.
     models: [m('claude-sonnet-5-5', 1_000_000, true, ALL), m('claude-opus-5-5', 1_000_000, true, ALL), m('claude-haiku-5-5', 1_000_000, true, ALL)],
     thinking: ALL, needsKey: true,
   },
   gemini: {
-    id: 'gemini', name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', keyUrl: 'https://aistudio.google.com/apikey', keyHint: 'AIza 开头',
+    id: 'gemini', name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', keyUrl: 'https://aistudio.google.com/apikey', keyHint: tk('AIza 开头'),
     // Gemini 3/4 cannot switch reasoning off.
     models: [m('gemini-4-hydrogen', 1_048_576, true, ON), m('gemini-4-neon', 1_048_576, true, ON), m('gemini-4-carbon', 1_048_576, true, ON)],
     thinking: ON, needsKey: true,
   },
   openrouter: {
-    id: 'openrouter', name: 'OpenRouter（很多家模型）', baseUrl: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/settings/keys', keyHint: 'sk-or- 开头',
+    id: 'openrouter', name: tk('OpenRouter（很多家模型）'), baseUrl: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/settings/keys', keyHint: tk('sk-or- 开头'),
     models: [m('deepseek/deepseek-flash'), m('anthropic/claude-sonnet-5-5'), m('google/gemini-4-hydrogen')],
     thinking: ALL, needsKey: true,
   },
   moonshot: {
-    id: 'moonshot', name: 'Kimi（月之暗面）', baseUrl: 'https://api.moonshot.ai/v1', keyUrl: 'https://platform.kimi.ai/console/api-keys', keyHint: 'sk- 开头',
+    id: 'moonshot', name: tk('Kimi（月之暗面）'), baseUrl: 'https://api.moonshot.ai/v1', keyUrl: 'https://platform.kimi.ai/console/api-keys', keyHint: tk('sk- 开头'),
     // Always reasons; effort low/high/max.
     models: [m('kimi-k3.1-pro', 1_000_000, true, ['low', 'high']), m('kimi-k3', 1_000_000, true, ['low', 'high'])],
     thinking: ['low', 'high'], needsKey: true,
   },
   qwen: {
-    id: 'qwen', name: '通义千问（阿里云百炼）', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', keyUrl: 'https://bailian.console.aliyun.com/?tab=model#/api-key', keyHint: 'sk- 开头；百炼控制台里创建',
+    id: 'qwen', name: tk('通义千问（阿里云百炼）'), baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', keyUrl: 'https://bailian.console.aliyun.com/?tab=model#/api-key', keyHint: tk('sk- 开头；百炼控制台里创建'),
     models: [m('qwen3.8-flash', undefined, undefined, ALL), m('qwen3.8-max', undefined, undefined, ALL), m('qwen-plus', undefined, undefined, ALL)],
     thinking: ALL, needsKey: true,
   },
   zhipu: {
-    id: 'zhipu', name: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', keyUrl: 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys', keyHint: '智谱开放平台的 API Key',
-    models: [m('glm-4.7-flash', 200_000, false, ['off', 'high'], 'GLM-4.7-Flash（免费）'), m('glm-5.1', 200_000, false, ['off', 'high']), m('glm-4.6v-flash', 128_000, true, ['off', 'high'], 'GLM-4.6V-Flash（免费，能看图）')],
+    id: 'zhipu', name: tk('智谱 GLM'), baseUrl: 'https://open.bigmodel.cn/api/paas/v4', keyUrl: 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys', keyHint: tk('智谱开放平台的 API Key'),
+    models: [m('glm-4.7-flash', 200_000, false, ['off', 'high'], tk('GLM-4.7-Flash（免费）')), m('glm-5.1', 200_000, false, ['off', 'high']), m('glm-4.6v-flash', 128_000, true, ['off', 'high'], tk('GLM-4.6V-Flash（免费，能看图）'))],
     thinking: ['off', 'high'], needsKey: true,
   },
   siliconflow: {
-    id: 'siliconflow', name: '硅基流动', baseUrl: 'https://api.siliconflow.cn/v1', keyUrl: 'https://cloud.siliconflow.cn/account/ak', keyHint: 'sk- 开头',
+    id: 'siliconflow', name: tk('硅基流动'), baseUrl: 'https://api.siliconflow.cn/v1', keyUrl: 'https://cloud.siliconflow.cn/account/ak', keyHint: tk('sk- 开头'),
     models: [m('deepseek-ai/DeepSeek-V4-Flash')],
     thinking: ALL, needsKey: true,
   },
   ark: {
-    id: 'ark', name: '火山方舟（豆包）', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey', keyHint: '方舟控制台里创建的 API Key',
+    id: 'ark', name: tk('火山方舟（豆包）'), baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey', keyHint: tk('方舟控制台里创建的 API Key'),
     models: [m('doubao-seed-2-2-turbo-261215'), m('doubao-seed-2-1-pro-260915'), m('doubao-seed-2-1-lite-260915')],
     thinking: ALL, needsKey: true,
   },
   minimax: {
-    id: 'minimax', name: 'MiniMax', baseUrl: 'https://api.minimax.cn/v1', keyUrl: 'https://platform.minimax.cn/user-center/basic-information/interface-key', keyHint: 'MiniMax 开放平台的 API Key',
+    id: 'minimax', name: 'MiniMax', baseUrl: 'https://api.minimax.cn/v1', keyUrl: 'https://platform.minimax.cn/user-center/basic-information/interface-key', keyHint: tk('MiniMax 开放平台的 API Key'),
     // M4 cannot switch thinking off.
     models: [m('MiniMax-M4', 1_000_000, true, ON), m('MiniMax-M4-Highspeed', 1_000_000, true, ON), m('MiniMax-M3.1-Flash', 1_000_000, true, ON)],
     thinking: ON, needsKey: true,
   },
   xai: {
-    id: 'xai', name: 'xAI（Grok）', baseUrl: 'https://api.x.ai/v1', keyUrl: 'https://console.x.ai', keyHint: 'xai- 开头',
+    id: 'xai', name: tk('xAI（Grok）'), baseUrl: 'https://api.x.ai/v1', keyUrl: 'https://console.x.ai', keyHint: tk('xai- 开头'),
     models: [m('grok-4.7', 500_000, undefined, ON), m('grok-4.6', 500_000, undefined, ON), m('grok-4.3', 1_000_000, undefined, ALL)],
     thinking: ALL, needsKey: true,
   },
   ollama: {
-    id: 'ollama', name: 'Ollama（本机模型）', baseUrl: 'http://localhost:11434/v1', keyUrl: 'https://ollama.com/download', keyHint: '本机运行不需要 key',
+    id: 'ollama', name: tk('Ollama（本机模型）'), baseUrl: 'http://localhost:11434/v1', keyUrl: 'https://ollama.com/download', keyHint: tk('本机运行不需要 key'),
     models: [], thinking: ALL, needsKey: false,
   },
   lmstudio: {
-    id: 'lmstudio', name: 'LM Studio（本机模型）', baseUrl: 'http://localhost:1234/v1', keyUrl: 'https://lmstudio.ai', keyHint: '本机运行不需要 key',
+    id: 'lmstudio', name: tk('LM Studio（本机模型）'), baseUrl: 'http://localhost:1234/v1', keyUrl: 'https://lmstudio.ai', keyHint: tk('本机运行不需要 key'),
     models: [], thinking: ['off'], needsKey: false,
   },
   custom: {
-    id: 'custom', name: '自定义（OpenAI 兼容接口）', baseUrl: '', keyUrl: '', keyHint: '填服务商给的 key；本机模型可以不填',
+    id: 'custom', name: tk('自定义（OpenAI 兼容接口）'), baseUrl: '', keyUrl: '', keyHint: tk('填服务商给的 key；本机模型可以不填'),
     models: [], thinking: ALL, needsKey: false,
   },
 }
 
-export const presetList = (): ProviderPreset[] => Object.values(PROVIDERS)
+/** The presets as the UI shows them: names, key hints and model names in the UI language. */
+export const presetList = (): ProviderPreset[] =>
+  Object.values(PROVIDERS).map((p) => ({ ...p, name: t(p.name), keyHint: t(p.keyHint), models: p.models.map((m) => (m.name ? { ...m, name: t(m.name) } : m)) }))
 /** Own keys only: ids come from the network, and PROVIDERS['__proto__'] must not count. */
 export const presetOf = (id: string): ProviderPreset | undefined => (Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id] : undefined)
 export const isProviderId = (id: unknown): id is string => typeof id === 'string' && (id === 'custom' || !!presetOf(id))

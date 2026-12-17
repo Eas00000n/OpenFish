@@ -4,6 +4,7 @@ import { createContext, noteBlock, userName, NOTE_OPEN, NOTE_CLOSE, type AppendI
 import { compact as runCompact, budget, type CompactReason } from './compact.ts'
 import { LlmError, type CoreLlm } from './llm.ts'
 import { fileInfo } from './files.ts'
+import { t } from '../i18n/index.ts'
 
 const MAX_STEPS = 12
 const APPROVAL_TIMEOUT = 5 * 60_000
@@ -37,7 +38,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', done, { once: true })
   })
 const isSkip = (s: string) => /^\W*SKIP\W*$/i.test(s.trim())
-const errMsg = (e: unknown) => (e instanceof LlmError ? e.message : `出了点问题：${String((e as Error)?.message ?? e).slice(0, 200)}`)
+const errMsg = (e: unknown) => (e instanceof LlmError ? e.message : t('出了点问题：{msg}', { msg: String((e as Error)?.message ?? e).slice(0, 200) }))
 
 export type CoreAgent = AgentApi & {
   ctx: Context
@@ -125,7 +126,7 @@ export function createAgent(app: App): CoreAgent {
       if (settledIn() > 0) return schedule()
       if (busy || !pending.length) return
       if (!llm.hasKey()) {
-        app.bus.emit({ type: 'error', message: '还没有填 API key，她现在没法回你。去「设置」里填一下就好～' })
+        app.bus.emit({ type: 'error', message: t('还没有填 API key，她现在没法回你。去「设置」里填一下就好～') })
         return
       }
       exclusive(drainLoop).catch((e) => app.log('agent', '回合出错', e))
@@ -171,6 +172,7 @@ export function createAgent(app: App): CoreAgent {
       app.log('agent', '回忆出错', e)
     }
     const tail = noteBlock(note)
+    // i18n-ok: text for the model
     const body = text || (images.length ? '（发了图片）' : '')
     const content: string | LlmPart[] = images.length
       ? [{ type: 'text', text: body }, ...images.map((i): LlmPart => ({ type: 'image_url', image_url: { url: i.url } })), ...(tail ? [{ type: 'text' as const, text: tail.trimStart() }] : [])]
@@ -201,11 +203,13 @@ export function createAgent(app: App): CoreAgent {
     app.db.prepare(`UPDATE bubbles SET turn_id = ?, consumed = 1 WHERE id IN (${items.map(() => '?').join(',')})`).run(turnId, ...items.map((m) => m.id))
     const text = items.map((m) => m.text).filter(Boolean).join('\n')
     const images = items.flatMap((m) => m.images)
+    // i18n-ok: text for the model
     const body = text || (images.length ? '（发了图片）' : '')
     const content: string | LlmPart[] = images.length ? [{ type: 'text', text: body }, ...images.map((i): LlmPart => ({ type: 'image_url', image_url: { url: i.url } }))] : body
     exclusive(async () => {
       ctx.append([
         { turnId, text, msg: { role: 'user', content } },
+        // i18n-ok: text for the model
         { turnId, hidden: true, text: '', msg: { role: 'assistant', content: '（主人刚发完就叫停了，这次没有回）' } },
       ])
     }).catch((e) => app.log('agent', '记录叫停的消息失败', e))
@@ -238,6 +242,7 @@ export function createAgent(app: App): CoreAgent {
         try {
           now = app.life.nowNote()
         } catch {}
+        // i18n-ok: text for the model
         unarchived.push({ hidden: true, turnId: t.id, text: '', msg: { role: 'user', content: `${NOTE_OPEN}\n（这条不是${userName(app)}发的，是给你的提示）${proactive}\n${now}\n${NOTE_CLOSE}` } })
       } else {
         await takeInto()
@@ -329,6 +334,7 @@ export function createAgent(app: App): CoreAgent {
 
   function finishStopped(t: Turn, unarchived: AppendItem[]): ChatMessage[] {
     app.bus.emit({ type: 'typing', active: false })
+    // i18n-ok: text for the model
     if (unarchived.length && !t.proactive) ctx.append([...unarchived, { turnId: t.id, hidden: true, text: '', msg: { role: 'assistant', content: closed ? '（程序关掉了，没说完）' : '（被主人叫停了，没说完）' } }])
     ctx.repair()
     return []
@@ -366,57 +372,65 @@ export function createAgent(app: App): CoreAgent {
     }
     app.bus.emit({ type: 'typing', active: false })
     const all = sent.length === shaped.bubbles.length
+    // i18n-ok: text for the model
     return { all, raw: all ? raw : sent.map((m) => m.text).join('\n//\n') || '（话没说出口）', sent }
   }
 
   // ---- tools ----
-  async function runTools(t: Turn, calls: NonNullable<LlmMessage['tool_calls']>): Promise<AppendItem[]> {
+  async function runTools(tn: Turn, calls: NonNullable<LlmMessage['tool_calls']>): Promise<AppendItem[]> {
     const conf = app.config.get().tools
     return Promise.all(
       calls.map(async (c): Promise<AppendItem> => {
         const reply = (text: string, images: string[] = []): AppendItem => {
+          // i18n-ok: text for the model
           if (text.length > TOOL_TEXT_LIMIT) text = text.slice(0, TOOL_TEXT_LIMIT) + `\n……（太长了，后面 ${text.length - TOOL_TEXT_LIMIT} 个字省略）`
           const content: string | LlmPart[] = images.length ? [{ type: 'text', text }, ...images.map((id): LlmPart => ({ type: 'image_url', image_url: { url: `/files/${id}` } }))] : text
-          return { turnId: t.id, text, msg: { role: 'tool', tool_call_id: c.id, content } }
+          return { turnId: tn.id, text, msg: { role: 'tool', tool_call_id: c.id, content } }
         }
         const tool = app.tools.get(c.function.name)
+        // i18n-ok: text for the model
         if (!tool || conf.disabled.includes(c.function.name)) return reply(`没有叫 ${c.function.name} 的工具（或者被主人关掉了）`)
         let args: any
         try {
           args = c.function.arguments.trim() ? JSON.parse(c.function.arguments) : {}
         } catch {
+          // i18n-ok: text for the model
           return reply('参数不是合法的 JSON，没有执行')
         }
         let label = tool.name
         try {
           label = tool.label(args) || tool.name
         } catch {}
-        const run: ToolRun = { id: c.id, turnId: t.id, name: tool.name, label, args, state: 'running', startedAt: Date.now() }
+        const run: ToolRun = { id: c.id, turnId: tn.id, name: tool.name, label, args, state: 'running', startedAt: Date.now() }
         app.bus.emit({ type: 'tool', run })
         const end = (state: ToolRun['state'], summary?: string) => app.bus.emit({ type: 'tool', run: { ...run, state, summary, endedAt: Date.now() } })
         try {
           // 'auto' skips the questions, except for what other people can see
           const asked = tool.approval?.(args, app) ?? null
           const ask = asked && (conf.approval === 'ask' || asked.risk === 'public') ? asked : null
-          const d = ask ? await askApproval({ tool: tool.name, ...ask }, t.id, t.stop.signal) : 'allow'
+          const d = ask ? await askApproval({ tool: tool.name, ...ask }, tn.id, tn.stop.signal) : 'allow'
           if (d === 'closed') {
-            end('denied', '程序关掉了')
+            end('denied', t('程序关掉了'))
+            // i18n-ok: text for the model
             return reply('主人还没回答，程序就关掉了，这个操作没有执行（主人没有拒绝，只是没来得及回答）。')
           }
           if (d === 'deny') {
-            end('denied', '主人没同意')
+            end('denied', t('主人没同意'))
+            // i18n-ok: text for the model
             return reply('主人没有同意（或者太久没回应），这个操作没有执行。')
           }
-          if (t.stop.signal.aborted) {
-            end('denied', '已停止')
+          if (tn.stop.signal.aborted) {
+            end('denied', t('已停止'))
+            // i18n-ok: text for the model
             return reply('主人叫停了，没有执行')
           }
-          const r = await tool.run(args, { app, turnId: t.id, signal: t.stop.signal })
+          const r = await tool.run(args, { app, turnId: tn.id, signal: tn.stop.signal })
           end(r.isError ? 'error' : 'ok', r.summary)
           return reply(r.text, r.images ?? [])
         } catch (e) {
           app.log('tool', `${tool.name} 出错`, e)
           end('error', String((e as Error)?.message ?? e).slice(0, 80))
+          // i18n-ok: text for the model
           return reply(`出错了：${String((e as Error)?.message ?? e).slice(0, 500)}`)
         }
       }),
@@ -450,10 +464,12 @@ export function createAgent(app: App): CoreAgent {
   async function recordRemarks() {
     const rows = app.db.prepare("SELECT * FROM bubbles WHERE role = 'pet' AND consumed = 0 ORDER BY ts, rowid").all() as any[]
     if (!rows.length) return
+    // i18n-ok: text for the model
     const said = rows.map((r) => String(r.text) + (JSON.parse(r.images || '[]').length ? '（配了一张截图）' : '')).join('\n//\n')
     const ids = [...new Set(rows.map((r) => r.activity_id).filter(Boolean))]
     const titles = ids.map((id) => app.activity?.recent?.(20).find((a) => a.id === id)?.title ?? (app.activity?.current()?.id === id ? app.activity!.current()!.title : '')).filter(Boolean)
     const turnId = String(rows[0].turn_id || randomUUID())
+    // i18n-ok: text for the model
     const note = `${NOTE_OPEN}\n（系统记录，不是${userName(app)}发的）你${titles.length ? `在「${titles.join('、')}」的时候` : '刚才'}自己发给${userName(app)}的话：\n${NOTE_CLOSE}`
     ctx.append([
       { turnId, hidden: true, text: '', msg: { role: 'user', content: note } },
@@ -527,7 +543,7 @@ export function createAgent(app: App): CoreAgent {
   // ---- public ----
   const agent: CoreAgent = {
     ctx,
-    send({ text, images, clientId }) {
+    send({ text, images, clientId, sticker }) {
       const refs: ImageRef[] = []
       for (const id of images ?? []) {
         const f = fileInfo(app, id)
@@ -535,6 +551,7 @@ export function createAgent(app: App): CoreAgent {
       }
       const m: ChatMessage = { id: randomUUID(), role: 'user', text: String(text ?? '').slice(0, 20_000), images: refs, ts: Date.now(), turnId: '' }
       if (clientId) m.clientId = clientId
+      if (sticker) m.sticker = sticker
       saveBubble(m, false)
       app.bus.emit({ type: 'message', message: m })
       try {
@@ -611,7 +628,9 @@ export function createAgent(app: App): CoreAgent {
       // what is waiting stays unanswered for the next start; an open question is not a "no"
       for (const a of [...approvals.values()]) a.finish('closed')
       if (turn) turn.stop.abort()
-      await Promise.race([chain, sleep(5000)])
+      // at most 5 s, and the wait itself must not keep the process alive once the turn is done
+      const giveUp = new AbortController()
+      await Promise.race([chain.catch(() => {}).finally(() => giveUp.abort()), sleep(5000, giveUp.signal)])
     },
     history(before, limit = 50) {
       const rows = app.db.prepare('SELECT * FROM bubbles WHERE ts < ? ORDER BY ts DESC, rowid DESC LIMIT ?').all(before ?? Number.MAX_SAFE_INTEGER, Math.min(200, Math.max(1, limit))) as any[]
@@ -622,6 +641,7 @@ export function createAgent(app: App): CoreAgent {
         const t: Turn = { id: randomUUID(), phase: 'speaking', stop: new AbortController(), call: null, newInput: false, proactive: true, thinking: [], firstBubble: null }
         const out = await speak(t, text, true)
         ctx.append([
+          // i18n-ok: text for the model
           { turnId: t.id, hidden: true, text: '', msg: { role: 'user', content: `${NOTE_OPEN}\n（这条不是${userName(app)}发的）你刚刚来到${userName(app)}身边，这是你们第一次见面，先打个招呼吧。\n${NOTE_CLOSE}` } },
           { turnId: t.id, text: out.raw, msg: { role: 'assistant', content: out.raw } },
         ])

@@ -10,6 +10,7 @@ import { createLlm, type CoreLlm } from './llm.ts'
 export const defaultHome = () => process.env.OPENFISH_HOME || join(homedir(), '.openfish')
 
 const SECRET = /\b(sk-[A-Za-z0-9_-]{6,}|Bearer\s+\S+)/g
+// i18n-ok: text for the model
 export const scrub = (s: string) => s.replace(SECRET, '[已隐藏]')
 
 /**

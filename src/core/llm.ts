@@ -1,27 +1,28 @@
 import type { App, Config, Llm, LlmMessage, LlmPart, LlmRequest, LlmResult, LlmToolDef, LlmUsage, ModelInfo, ThinkingLevel } from '../types.ts'
 import { dataUrl, fileInfo } from './files.ts'
 import { kvGet, kvSet } from './db.ts'
+import { t, tk } from '../i18n/index.ts'
 import { anthropicThinking, findModel, flavorOf, presetOf, type Flavor } from './providers.ts'
 
 export type LlmErrorCode = 'no_key' | 'auth' | 'balance' | 'rate' | 'network' | 'timeout' | 'server' | 'context' | 'bad_request' | 'aborted'
 const MESSAGES: Record<LlmErrorCode, string> = {
-  no_key: '还没有填 API key，去「设置」里填一下就能聊天啦',
-  auth: 'API key 不对，去「设置」里检查一下（是不是复制漏了字？换了服务商的话 key 也要换）',
-  balance: 'API 账户余额不足了，去服务商的平台充值一下吧',
-  rate: '请求太频繁，被限速了，过一会儿再试',
-  network: '连不上模型服务器，检查一下网络或者「接口地址」',
-  timeout: '模型太久没回应，超时了',
-  server: '模型服务器那边出问题了，过一会儿再试',
-  context: '对话太长，超过了模型能看的上限',
-  bad_request: '请求被模型服务器拒绝了',
-  aborted: '已经停下了',
+  no_key: tk('还没有填 API key，去「设置」里填一下就能聊天啦'),
+  auth: tk('API key 不对，去「设置」里检查一下（是不是复制漏了字？换了服务商的话 key 也要换）'),
+  balance: tk('API 账户余额不足了，去服务商的平台充值一下吧'),
+  rate: tk('请求太频繁，被限速了，过一会儿再试'),
+  network: tk('连不上模型服务器，检查一下网络或者「接口地址」'),
+  timeout: tk('模型太久没回应，超时了'),
+  server: tk('模型服务器那边出问题了，过一会儿再试'),
+  context: tk('对话太长，超过了模型能看的上限'),
+  bad_request: tk('请求被模型服务器拒绝了'),
+  aborted: tk('已经停下了'),
 }
 export class LlmError extends Error {
   code: LlmErrorCode
   status?: number
   detail?: string
   constructor(code: LlmErrorCode, detail?: string, status?: number) {
-    super(MESSAGES[code] + (code === 'bad_request' && detail ? `：${detail.slice(0, 200)}` : ''))
+    super(t(MESSAGES[code]) + (code === 'bad_request' && detail ? t('：{detail}', { detail: detail.slice(0, 200) }) : ''))
     this.code = code
     this.detail = detail
     this.status = status
@@ -123,8 +124,10 @@ export function createLlm(app: LlmApp): CoreLlm {
 
   const imagePart = (url: string, vision: boolean): LlmPart => {
     if (!url.startsWith('/files/')) return { type: 'image_url', image_url: { url } }
+    // i18n-ok: text for the model
     if (!vision) return { type: 'text', text: '[一张图片，当前模型看不了图]' }
     const d = dataUrl(app, url.slice(7))
+    // i18n-ok: text for the model
     return d ? { type: 'image_url', image_url: { url: d } } : { type: 'text', text: '[一张图片，文件已经丢失]' }
   }
   const parts = (c: LlmMessage['content'], vision: boolean): LlmPart[] | string | null =>
@@ -157,6 +160,7 @@ export function createLlm(app: LlmApp): CoreLlm {
   function openaiResult(j: any, p: Resolved): { message: LlmMessage; thinking?: string; finish: string; usage: LlmUsage } {
     const choice = j?.choices?.[0]
     const m = choice?.message
+    // i18n-ok: text for the model
     if (!m) throw new LlmError('server', '返回里没有回复')
     let content: string | null = typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.map((x: any) => x?.text ?? '').join('') : null
     let reasoning = typeof m.reasoning_content === 'string' ? m.reasoning_content : typeof m.reasoning === 'string' ? m.reasoning : undefined
@@ -220,6 +224,7 @@ export function createLlm(app: LlmApp): CoreLlm {
       const m = r.messages[i]
       if (m.role === 'tool') {
         const blocks = anthropicBlocks(m.content, p.vision)
+        // i18n-ok: text for the model
         const res = { type: 'tool_result', tool_use_id: m.tool_call_id, content: blocks.length ? blocks : [{ type: 'text', text: '（空）' }] }
         const last = msgs[msgs.length - 1]
         // all results of one step go into one user message
@@ -271,6 +276,7 @@ export function createLlm(app: LlmApp): CoreLlm {
     return b
   }
   function anthropicResult(j: any, p: Resolved, json: boolean): { message: LlmMessage; thinking?: string; finish: string; usage: LlmUsage } {
+    // i18n-ok: text for the model
     if (!j || j.type !== 'message') throw new LlmError('server', '返回里没有回复')
     const blocks: any[] = Array.isArray(j.content) ? j.content : []
     let text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('')
@@ -309,6 +315,7 @@ export function createLlm(app: LlmApp): CoreLlm {
       try {
         return JSON.parse(text)
       } catch {
+        // i18n-ok: text for the model
         throw new LlmError('server', '返回的不是 JSON', res.status)
       }
     } catch (e) {
@@ -390,25 +397,26 @@ export function createLlm(app: LlmApp): CoreLlm {
       }
     },
     countTokens: (m) => Math.ceil(rawCount(m) * calib),
-    async testKey(t) {
-      const preset = presetOf(t.providerId)
-      if (!t.baseUrl) return { ok: false, message: '还没有填接口地址' }
-      if (!t.apiKey && (preset?.needsKey ?? false)) return { ok: false, message: MESSAGES.no_key }
-      if (!t.model) return { ok: false, message: '还没有选模型' }
-      const fl = flavorOf(t.providerId)
-      const p: Resolved = { providerId: t.providerId, flavor: fl, baseUrl: t.baseUrl, key: t.apiKey, model: t.model, vision: false, by: '' }
+    async testKey(tg) {
+      const preset = presetOf(tg.providerId)
+      if (!tg.baseUrl) return { ok: false, message: t('还没有填接口地址') }
+      if (!tg.apiKey && (preset?.needsKey ?? false)) return { ok: false, message: t(MESSAGES.no_key) }
+      if (!tg.model) return { ok: false, message: t('还没有选模型') }
+      const fl = flavorOf(tg.providerId)
+      const p: Resolved = { providerId: tg.providerId, flavor: fl, baseUrl: tg.baseUrl, key: tg.apiKey, model: tg.model, vision: false, by: '' }
       // A real, tiny request with the chosen thinking level, so a wrong model or level shows up now and not in the first chat.
-      const body = buildBody({ purpose: 'test', messages: [{ role: 'user', content: '你好，回一个字就行' }], maxTokens: fl.api === 'anthropic' ? 64 : 32, thinking: t.thinking ?? 'off' }, p)
+      // i18n-ok: text for the model
+      const body = buildBody({ purpose: 'test', messages: [{ role: 'user', content: '你好，回一个字就行' }], maxTokens: fl.api === 'anthropic' ? 64 : 32, thinking: tg.thinking ?? 'off' }, p)
       try {
-        await once(chatUrl(fl, t.baseUrl), headersFor(fl, t.apiKey), body, undefined, 45_000)
-        return { ok: true, message: '连上了，key 可以用 ✓' }
+        await once(chatUrl(fl, tg.baseUrl), headersFor(fl, tg.apiKey), body, undefined, 45_000)
+        return { ok: true, message: t('连上了，key 可以用 ✓') }
       } catch (e) {
         const err = e as LlmError
         const d = err.detail ?? ''
-        if (err.code === 'auth') return { ok: false, message: `${preset?.name ?? '服务商'}说 key 不对或者没有权限：${d.slice(0, 100)}` }
-        if (err.code === 'network') return { ok: false, message: preset && !preset.needsKey ? `连不上 ${t.baseUrl}，本机的模型软件打开了吗？` : `连不上 ${t.baseUrl}，检查一下网络或者接口地址` }
-        if (err.code === 'bad_request' && /think|reason|effort|budget|思考/i.test(d)) return { ok: false, message: `这个模型不支持这个思考强度，换一档试试：${d.slice(0, 120)}` }
-        if (err.status === 404 || (err.code === 'bad_request' && /model|模型/i.test(d))) return { ok: false, message: `模型名可能不对（${t.model}）：${d.slice(0, 120)}` }
+        if (err.code === 'auth') return { ok: false, message: t('{name}说 key 不对或者没有权限：{why}', { name: preset ? t(preset.name) : t('服务商'), why: d.slice(0, 100) }) }
+        if (err.code === 'network') return { ok: false, message: preset && !preset.needsKey ? t('连不上 {url}，本机的模型软件打开了吗？', { url: tg.baseUrl }) : t('连不上 {url}，检查一下网络或者接口地址', { url: tg.baseUrl }) }
+        if (err.code === 'bad_request' && /think|reason|effort|budget|思考/i.test(d)) return { ok: false, message: t('这个模型不支持这个思考强度，换一档试试：{why}', { why: d.slice(0, 120) }) }
+        if (err.status === 404 || (err.code === 'bad_request' && /model|模型/i.test(d))) return { ok: false, message: t('模型名可能不对（{model}）：{why}', { model: tg.model, why: d.slice(0, 120) }) }
         return { ok: false, message: err.message }
       }
     },

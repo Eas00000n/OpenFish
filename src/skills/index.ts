@@ -181,7 +181,7 @@ export function createSkills(app: App): SkillsApi {
   }
 
   const api: SkillsApi = {
-    list: () => all().map((s) => s.info),
+    list: (lang?: Lang) => all(lang).map((s) => s.info),
     read(name, file) {
       const lang = petLang(app)
       const s = find(name)

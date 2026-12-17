@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { App, ContextStats, LlmMessage, LlmToolDef, Tool } from '../types.ts'
 import type { CoreLlm, CoreLlmRequest } from './llm.ts'
 import { tx } from './db.ts'
+import { t } from '../i18n/index.ts'
 import { redactArchive, pendingRedactions } from '../memory/index.ts'
 
 // Request layout, in this exact order (DeepSeek caches by prefix):
@@ -13,9 +14,12 @@ export interface Segment { id: number; startedAt: number; startSeq: number; pers
 export interface Row { seq: number; id: string; turnId: string; ts: number; role: string; text: string; json: string; hidden: number }
 export interface AppendItem { msg: LlmMessage; text: string; turnId: string; hidden?: boolean; ts?: number }
 
+// i18n-ok: text for the model
 export const NOTE_OPEN = '<备注>'
+// i18n-ok: text for the model
 export const NOTE_CLOSE = '</备注>'
 
+// i18n-ok: text for the model
 export const houseRules = (u: string) => `# 聊天规则（系统说明，别对${u}提起）
 - 你在聊天软件上和${u}聊天，像真人发消息：一次发几条短的，每条之间用单独一行的 // 隔开，一般 1~4 条。不写长文，不用列表、标题、加粗。
 - 不说“作为一个AI”“有什么可以帮你的”这种客服腔，不复述${u}的话。你可以有情绪、可以不知道、可以不想做、可以困。
@@ -28,8 +32,10 @@ export const houseRules = (u: string) => `# 聊天规则（系统说明，别对
 /** What she calls the owner (from onboarding); a neutral word before hatching. */
 export function userName(app: App): string {
   try {
+    // i18n-ok: text for the model
     return app.life.profile()?.userName?.trim() || '对方'
   } catch {
+    // i18n-ok: text for the model
     return '对方'
   }
 }
@@ -42,6 +48,7 @@ export function noteBlock(parts: string[]): string {
 export function renderSections(sections: SummarySection[]): string {
   if (!sections.length) return ''
   const d = (ts: number) => new Date(ts).toLocaleString('zh-CN', { hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  // i18n-ok: text for the model
   return `# 之前聊过的事（较早的对话整理成的笔记，越往下越新；原话都还能用 recall_history 翻到）\n` +
     sections.map((s) => `## ${d(s.fromTs)} ~ ${d(s.toTs)}\n${s.text.trim()}`).join('\n\n')
 }
@@ -79,6 +86,7 @@ export function createContext(app: App) {
     } catch (e) {
       app.log('context', '读取技能目录失败', e)
     }
+    // i18n-ok: text for the model
     return [houseRules(userName(app)), skills, snap && `# 你记得的事（长期记忆）\n${snap}`, renderSections(sections)].filter(Boolean).join('\n\n')
   }
   /** Room the frozen part may take: the window minus reserve and a minimum for the conversation itself. */
@@ -127,7 +135,7 @@ export function createContext(app: App) {
       if (need > frozenRoom()) {
         const min = Math.ceil((need + app.config.get().context.reserveTokens + 4000) / 1000) * 1000
         app.log('context', `上下文太小：固定部分要 ${need} tokens`)
-        app.bus.emit({ type: 'error', message: `上下文长度设得太小了：光是她的人设、规则和工具说明就要 ${need} tokens 左右，至少要设到 ${min} 左右才能正常聊天` })
+        app.bus.emit({ type: 'error', message: t('上下文长度设得太小了：光是她的人设、规则和工具说明就要 {need} tokens 左右，至少要设到 {min} 左右才能正常聊天', { need, min }) })
       }
       const startedAt = Date.now()
       const r = db.prepare('INSERT INTO segments(started_at, start_seq, persona, tools_json, misc, summary_json, reason) VALUES(?,?,?,?,?,?,?)')
@@ -223,12 +231,14 @@ export function createContext(app: App) {
         const m = JSON.parse(last.json) as LlmMessage
         const answered = new Set(rows.slice(i + 1).map((r) => (JSON.parse(r.json) as LlmMessage).tool_call_id))
         for (const c of m.tool_calls ?? [])
+          // i18n-ok: text for the model
           if (!answered.has(c.id)) fixes.push({ turnId: last.turnId, hidden: true, text: '', msg: { role: 'tool', tool_call_id: c.id, content: '（程序中途停了，这个工具没跑完，没有结果）' } })
       }
       const tail = fixes.length ? 'tool' : rows[rows.length - 1].role
       if (tail === 'user' || tail === 'tool') {
         const turnId = rows[rows.length - 1].turnId
         const said = (db.prepare("SELECT text FROM bubbles WHERE turn_id = ? AND role = 'pet' ORDER BY ts").all(turnId) as { text: string }[]).map((b) => b.text)
+        // i18n-ok: text for the model
         const text = said.length ? said.join('\n//\n') : '（刚才断线了，没来得及回）'
         fixes.push({ turnId, hidden: !said.length, text: said.length ? text : '', msg: { role: 'assistant', content: text } })
       }
@@ -278,25 +288,31 @@ export function recallHistoryTool(): Tool {
         limit: { type: 'integer', description: '最多返回几条，默认 8' },
       },
     },
-    label: (a) => (a?.around_seq ? '翻聊天记录' : `翻聊天记录：${String(a?.query ?? '').slice(0, 20)}`),
+    label: (a) => (a?.around_seq ? t('翻聊天记录') : t('翻聊天记录：{q}', { q: String(a?.query ?? '').slice(0, 20) })),
     async run(a, c) {
       const fmt = (ts: number) => new Date(ts).toLocaleString('zh-CN', { hour12: false })
+      // i18n-ok: text for the model
       const who = (r: string) => (r === 'user' ? '主人' : r === 'assistant' ? '我' : r === 'tool' ? '工具' : r)
       if (a?.around_seq) {
         const seq = Number(a.around_seq)
         const forgotten = new Set(pendingRedactions(c.app))
         const rows = (c.app.db.prepare("SELECT seq, id, ts, role, text FROM archive WHERE seq BETWEEN ? AND ? AND hidden = 0 AND role != 'system' ORDER BY seq").all(seq - 8, seq + 8) as any[])
           .filter((r) => !forgotten.has(r.id))
-        if (!rows.length) return { text: '那附近没有记录', summary: '没找到' }
-        return { text: rows.map((r) => `[${r.seq}] ${fmt(r.ts)} ${who(r.role)}：${String(r.text).slice(0, 600)}`).join('\n'), summary: `读了 ${rows.length} 条` }
+        // i18n-ok: text for the model
+        if (!rows.length) return { text: '那附近没有记录', summary: t('没找到') }
+        // i18n-ok: text for the model
+        return { text: rows.map((r) => `[${r.seq}] ${fmt(r.ts)} ${who(r.role)}：${String(r.text).slice(0, 600)}`).join('\n'), summary: t('读了 {n} 条', { n: rows.length }) }
       }
       const q = String(a?.query ?? '').trim()
+      // i18n-ok: text for the model
       if (!q) return { text: '要给一个关键词（query）', isError: true }
       const hits = c.app.memory.searchArchive(q, { limit: Math.min(20, Number(a?.limit) || 8) })
-      if (!hits.length) return { text: `聊天记录里没找到「${q}」`, summary: '没找到' }
+      // i18n-ok: text for the model
+      if (!hits.length) return { text: `聊天记录里没找到「${q}」`, summary: t('没找到') }
       return {
+        // i18n-ok: text for the model
         text: hits.map((h) => `[seq ${h.seq}] ${fmt(h.ts)} ${who(h.role)}：${h.text.slice(0, 400)}${h.context ? `\n  （上下文：${h.context.slice(0, 300)}）` : ''}`).join('\n'),
-        summary: `找到 ${hits.length} 条`,
+        summary: t('找到 {n} 条', { n: hits.length }),
       }
     },
   }

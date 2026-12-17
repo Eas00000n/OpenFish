@@ -5,6 +5,7 @@ import { kvGet } from './db.ts'
 import { presetOf } from './providers.ts'
 import { MIN_CONTEXT } from './settings.ts'
 import { SERVER_VERSION } from './version.ts'
+import { tFor } from '../i18n/index.ts'
 
 const APP_VERSION = (() => {
   try {
@@ -45,7 +46,7 @@ export function liveInfo(app: App): LiveInfo {
   return {
     petId: app.petId ?? 'main', name, lang: c.lang ?? 'zh-CN', uiLanguage: c.ui.language ?? 'system',
     model: {
-      providerId: c.provider.id, providerName: presetOf(c.provider.id)?.name ?? c.provider.baseUrl, model: c.provider.model, utilityModel: c.provider.utilityModel,
+      providerId: c.provider.id, providerName: presetOf(c.provider.id) ? tFor(c.lang ?? 'zh-CN', presetOf(c.provider.id)!.name) : c.provider.baseUrl, model: c.provider.model, utilityModel: c.provider.utilityModel,
       thinking: c.human.thinking ?? 'low', vision: c.provider.vision, own: !!c.petProvider, hasKey: llm.hasKey?.() ?? !!c.provider.apiKey,
     },
     context: {
