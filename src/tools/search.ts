@@ -135,10 +135,16 @@ export function keyedSource(provider: string | undefined, key: string): Source |
   return /^tvly-/i.test(key) ? tavily : /^BSA/.test(key) ? brave : bocha
 }
 
-export async function search(app: App, q: string, n: number, recent: Recent, signal: AbortSignal, sources?: Source[]): Promise<{ source: string; hits: Hit[]; tried: string[] }> {
+/** Where a search goes, in order: the keyed service first when there is a key, then the free ones. */
+export function sourceList(app: App): Source[] {
   const { searchProvider, searchKey } = app.config.get().tools
   const keyed = keyedSource(searchProvider, searchKey)
-  const list = sources ?? [...(keyed && searchKey ? [keyed] : []), ...FREE_SOURCES]
+  return [...(keyed && searchKey ? [keyed] : []), ...FREE_SOURCES]
+}
+
+export async function search(app: App, q: string, n: number, recent: Recent, signal: AbortSignal, sources?: Source[]): Promise<{ source: string; hits: Hit[]; tried: string[] }> {
+  const { searchKey } = app.config.get().tools
+  const list = sources ?? sourceList(app)
   const tried: string[] = []
   for (const s of list) {
     if (signal.aborted) break

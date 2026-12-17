@@ -277,7 +277,8 @@ export async function startServer(app: App, opts: { port?: number; host?: string
         }
         const next = app.config.patch(patch)
         if (next.provider.id !== before.provider.id || next.provider.model !== before.provider.model || next.context.maxTokens !== before.context.maxTokens) agent.settingsChanged?.()
-        agent.kick() // a key, model or sleep change may let waiting messages through
+        // a new key, model or address, or sleep switched off, may let waiting messages through (other changes: no retry, no repeated error)
+        if (JSON.stringify(next.provider) !== JSON.stringify(before.provider) || next.human.respectSleep !== before.human.respectSleep) agent.kick()
         await afterSettings(before, next)
         return send(res, 200, maskedConfig(next))
       }
