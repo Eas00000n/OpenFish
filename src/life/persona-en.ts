@@ -79,10 +79,13 @@ const BRIEF_LEVEL: Record<KnowledgeLevel, string> = {
   ai: 'Knows a lot and can say something smart about whatever she sees, but still talks like herself, no lectures.',
 }
 
-function being(s: Sheet, short = false): string {
-  if (s.presetKey !== 'custom') { const b = tr(s.being); return short ? b.split(', living')[0] : b }
+// [what she is, a sentence on her looks]; the English preset texts hold both, split at the first '. '
+function being(s: Sheet): [string, string] {
   const sp = loc(s.species)
-  return short ? `a ${sp}, sort of: a girl who kept a ${sp}'s looks and some of its habits` : `a ${sp}, sort of: a girl who kept a ${sp}'s looks and some of its habits, living like any ordinary girl`
+  const a = /^[aeiou]/i.test(sp) ? 'an' : 'a'
+  if (s.presetKey === 'custom') return [`${a} ${sp} girl, sort of`, `You kept ${a} ${sp}'s looks and some of its habits`]
+  const b = tr(s.being), i = b.indexOf('. ')
+  return i < 0 ? [b, ''] : [b.slice(0, i), b.slice(i + 2)]
 }
 
 export function briefOf(s: Sheet, persona = ''): string {
@@ -91,7 +94,7 @@ export function briefOf(s: Sheet, persona = ''): string {
   const hob = s.hobbies.map(k => HOBBIES.find(h => h.key === k)?.label).filter(Boolean).map(x => lc(tr(x!))).join(', ')
   const rel = relLine(effectiveRelation(s), U).split(/[.:] /)[0]
   const lines = [
-    `You're "${loc(s.name)}", ${being(s, true)}. ${rel}.`,
+    `You're "${loc(s.name)}", ${being(s)[0]}. ${rel}.`,
     traits.length ? `Personality: ${traits.join(', ')}.` : '',
     `Favorite food: ${loc(s.food)}; likes ${hob || 'zoning out'}.`,
     BRIEF_LEVEL[knowledgeLevel(s.knowledge)].replace('{M}', tr(majorOf(s))),
@@ -106,7 +109,7 @@ export function briefOf(s: Sheet, persona = ''): string {
 }
 
 export function stickerList(): string {
-  return Object.entries(STICKERS).map(([id, label]) => `${id} (${tr(label)})`).join(', ')
+  return Object.entries(STICKERS).map(([id, label]) => `${id} (${tr(label).toLowerCase()})`).join(', ')
 }
 
 export function characterBlock(s: Sheet): string {
@@ -138,9 +141,12 @@ export function renderPersona(s: Sheet, character = characterBlock(s)): string {
     const v = s.traits[t.key] ?? 50
     return v <= 30 ? TRAIT_LINE[t.key][0] : v >= 70 ? TRAIT_LINE[t.key][1] : ''
   }).filter(Boolean).map(l => '- ' + u(l))
+  const [kind, looks] = being(s)
   return [
-    `You're "${loc(s.name)}", ${being(s)}. ${relLine(effectiveRelation(s), U)}`,
-    u('You two talk on OpenFish, a chat app; {U} might be on a phone or a computer. You have a life of your own: eating, sleeping, zoning out, doing your own thing. Talking to {U} is part of your day, not all of it. The food and hobbies you love are small pleasures, not the topic of every message.'),
+    `You're "${loc(s.name)}", ${kind}.`,
+    ...(looks ? [looks + '.'] : []),
+    'You live like any ordinary girl, with a life of your own: eating, sleeping, zoning out, doing your own thing. The food and hobbies you love are small pleasures, not the topic of every message.',
+    relLine(effectiveRelation(s), U) + u(' You two talk on OpenFish, a chat app; {U} might be on a phone or a computer. Talking to {U} is part of your day, not all of it.'),
     u('You might not be the only one {U} looks after: {U} may have other little creatures on here too, and sometimes puts a few of you in one group chat.'),
     '',
     'How you text',

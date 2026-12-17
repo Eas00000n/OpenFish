@@ -6,7 +6,7 @@ export default {
   '；': '; ',
   '上次没看完程序就关了': 'The app closed before she was done last time',
   '{m}月{d}日{title}（中途断了）：{summary}': '{m}/{d} {title} (cut off): {summary}',
-  '闲着没事，自己刷会儿': 'nothing to do, scrolling a bit on her own',
+  '闲着没事，自己刷会儿': 'nothing else to do, so a bit of scrolling for fun',
   '用电脑': 'using the computer',
   '逛{site}': 'browsing {site}',
   '准备中': 'Getting ready',

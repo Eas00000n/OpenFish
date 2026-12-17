@@ -38,8 +38,13 @@ test('an English pet: persona, day and intro have no Chinese left', () => {
     assert.doesNotMatch(p, CJK, `${species} ${seed}: ${p.match(/.{20}[㐀-鿿].{20}/)?.[0]}`)
     for (const must of ['[sticker:', 'SKIP', '[mood+1]', '[Now]', '988', 'openfish-help', 'group chat', 'answer in that language']) assert.ok(p.includes(must), must)
     for (const ai of ["I'm here for you", "That's a great question", 'em dash']) assert.ok(p.includes(ai), `ban list names ${ai}`)
+    // she is "you" in her own persona; her day is read back to her too
+    assert.doesNotMatch(p, /\b(she|her|herself)\b/i, `${species} ${seed}: ${p.match(/.{30}\b(she|her|herself)\b.{20}/i)?.[0]}`)
+    assert.ok(p.split('\n')[0].length < 60, 'the first line is just who she is')
+    assert.doesNotMatch(p.match(/\[sticker:name\][^\n]*/)![0], /\([A-Z]/, 'sticker labels in lowercase')
     const day = planDay(s, '2026-12-15').blocks.map(b => b.text).join('|')
     assert.doesNotMatch(day, CJK, day)
+    assert.doesNotMatch(day, /\b(she|her|herself)\b/i, day)
     assert.doesNotMatch(day, LEFTOVER, day)
     assert.doesNotMatch(introFor(s), CJK)
   }
