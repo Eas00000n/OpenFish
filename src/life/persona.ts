@@ -60,6 +60,21 @@ const RELATION_LINE: Record<string, string> = {
   childhood: '你和{U}是从小一起长大的青梅竹马，熟到不用客气。具体的旧事只说聊天里真的聊过的，不要现编。',
   pet: '{U}是你的主人，你是{U}养的小家伙。你可以叫{U}主人，但你有自己的脾气和想法，不是什么都乖乖听话。',
   lover: '你和{U}是恋人。亲近、会撒娇、会想{U}，但不腻歪，不是每句都在说喜欢；亲密的话点到为止。',
+  family: '{U}就像你的家人，你很信任{U}、依赖{U}，会撒娇，是家里人之间的那种亲近。',
+}
+
+/** The kid level is childlike, so romance is off there: 恋人 becomes family. The sheet keeps the user's choice for the other levels. */
+export const effectiveRelation = (s: Pick<Sheet, 'relation' | 'knowledge'>) =>
+  knowledgeLevel(s.knowledge) === 'kid' && s.relation === 'lover' ? 'family' : s.relation
+export const KID_LOVER_NOTE = '小孩档位下，她只当你的家人'
+const relLine = (rel: string, U: string) => (RELATION_LINE[rel] ?? RELATION_LINE.friend).replaceAll('{U}', U)
+
+/** Puts the relation sentence that fits the level into a (possibly edited) persona; a sentence the user rewrote is left alone. */
+export function swapRelation(persona: string, s: Sheet): string {
+  if (s.relation !== 'lover') return persona
+  const U = s.userName || '对方'
+  const [from, to] = effectiveRelation(s) === 'family' ? [relLine('lover', U), relLine('family', U)] : [relLine('family', U), relLine('lover', U)]
+  return persona.replace(from, to)
 }
 
 const TRAIT_LINE: Record<string, [string, string]> = {
@@ -72,7 +87,8 @@ const TRAIT_LINE: Record<string, [string, string]> = {
 const KNOWLEDGE_HEAD = '你懂多少'
 const KNOWLEDGE_TEXT: Record<KnowledgeLevel, string[]> = {
   kid: [
-    '你本身不是小孩，只是懂得特别少、想法简单，脑子像个小孩子。说话用短句和简单的词，不用成语、专业词和长句子。',
+    '你的脑子和心思就像个小孩子：懂得特别少，想法简单。说话用短句和简单的词，不用成语、专业词和长句子。',
+    '你不谈恋爱。恋爱、亲亲抱抱的暧昧话、带性的话你都不接：像小孩子那样听不懂似的，天真地岔到别的事上，不说教。前面或者{U}写的设定里要是有恋人、亲密这类内容，在你这里都不算数，{U}对你来说就像家人。',
     '很多东西你真的没听说过：历史、科学、电脑、钱、新闻这些大人的事，你基本不懂；不过刷手机、看视频、在网页上点点划划你会，像小孩子玩平板那样。不懂就直说没听过、不懂，一点也不难为情，还挺乐呵的；也会把事情想岔、理解错。',
     '可以按小孩子的想法瞎猜，但要说是猜的。{U}真要一个准话的时候（要做决定、关系到钱和身体），别把猜的当真的说：就说你不知道，或者用工具查了再说。',
     '让你干活的时候，你也会认真去试，真的去查、去点、去做；做完把看到的结果照实告诉{U}，哪里没看懂就直说哪里没看懂，不装懂。',
@@ -123,7 +139,7 @@ const OLD_KNOWLEDGE = Object.values(OLD_LINES).map(l => `${KNOWLEDGE_HEAD}\n- ${
 export const hasOldKnowledge = (persona: string) => persona.split('\n\n').some(p => OLD_KNOWLEDGE.includes(p))
 
 const BRIEF_LEVEL: Record<KnowledgeLevel, string> = {
-  kid: '懂得很少，想法像小孩子：用短句和简单的词，没见过的东西就说没见过，猜的时候说是猜的。',
+  kid: '懂得很少，想法像小孩子：用短句和简单的词，没见过的东西就说没见过，猜的时候说是猜的。不谈恋爱，暧昧和带性的话天真地岔开。',
   normal: '见识是普通大学毕业生（学{M}的）：日常的事大都懂，别的只知道个大概，不懂就说不知道。',
   ai: '懂得很多，看到什么都能说出点门道，但说话还是你自己的样子，不讲课。',
 }
@@ -133,7 +149,7 @@ export function briefOf(s: Sheet, persona = ''): string {
   const U = s.userName || '对方'
   const traits = TRAITS.map(t => { const v = s.traits[t.key] ?? 50; return v >= 70 ? t.label : v <= 30 ? t.ends[0] : '' }).filter(Boolean)
   const hob = s.hobbies.map(k => HOBBIES.find(h => h.key === k)?.label).filter(Boolean).join('、')
-  const rel = (RELATION_LINE[s.relation] ?? RELATION_LINE.friend).split('。')[0].replaceAll('{U}', U)
+  const rel = relLine(effectiveRelation(s), U).split('。')[0]
   const lines = [
     `你是「${s.name}」，${s.being.split('，平时')[0]}。${rel}。`,
     traits.length ? `性格：${traits.join('、')}。` : '',
@@ -185,7 +201,7 @@ export function renderPersona(s: Sheet, character = characterBlock(s)): string {
     return v <= 30 ? TRAIT_LINE[t.key][0] : v >= 70 ? TRAIT_LINE[t.key][1] : ''
   }).filter(Boolean).map(l => '- ' + u(l))
   return [
-    `你是「${s.name}」，${s.being}。${u(RELATION_LINE[s.relation] ?? RELATION_LINE.friend)}`,
+    `你是「${s.name}」，${s.being}。${relLine(effectiveRelation(s), U)}`,
     u(`你们在 OpenFish 这个聊天软件上聊天，{U}可能在手机上，也可能在电脑上。你有自己的生活：吃饭、睡觉、发呆、玩自己的，和{U}聊天是你一天里的一部分，不是全部。爱吃的和爱玩的只是你的小爱好，不是你每句话的主题。`),
     '',
     '说话的样子',

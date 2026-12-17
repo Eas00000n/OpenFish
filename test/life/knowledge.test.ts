@@ -192,3 +192,44 @@ test('an activity shows as the matching scene, in nowNote, in the diary; no proa
   f.clock.t += HOUR
   assert.equal(f.life.status().asleep, true)
 })
+
+test('kid and 恋人 never combine: family in the persona, romance turned aside, the choice comes back on other levels', async () => {
+  const LOVER = /是恋人|亲密的话点到为止/
+  const kid = renderPersona(buildSheet({ relation: 'lover', knowledge: 'kid', userName: '小明', extra: '她是我女朋友' }, 3))
+  assert.doesNotMatch(kid, LOVER)
+  assert.match(kid, /小明就像你的家人/)
+  assert.match(kid, /你不谈恋爱/); assert.match(kid, /天真地岔/); assert.match(kid, /写的设定里要是有恋人/)
+  assert.doesNotMatch(kid, /你本身不是小孩|不是小孩/)
+  for (const k of ['normal', 'ai'] as const) assert.match(renderPersona(buildSheet({ relation: 'lover', knowledge: k }, 3)), /是恋人/)
+  assert.match(renderPersona(buildSheet({ relation: 'friend', knowledge: 'kid' }, 3)), /好朋友/, 'other relations stay')
+
+  const f = fakeApp()
+  await f.life.hatch({ relation: 'lover', knowledge: 'normal', userName: '小明' })
+  assert.match(f.life.persona(), /是恋人/)
+  f.life.editPersona(f.life.persona() + '\n\n我加的：她喜欢下雨天。')
+  assert.equal(f.life.setKnowledge('kid'), '小孩档位下，她只当你的家人')
+  assert.doesNotMatch(f.life.persona(), LOVER)
+  assert.match(f.life.persona(), /就像你的家人/)
+  assert.match(f.life.persona(), /我加的：她喜欢下雨天。/)
+  assert.match(personaBrief(f.app), /不谈恋爱/); assert.doesNotMatch(personaBrief(f.app), /恋人/)
+  assert.equal(f.life.setKnowledge('ai'), '')
+  assert.match(f.life.persona(), /你和小明是恋人/)
+  assert.match(f.life.persona(), /我加的：她喜欢下雨天。/)
+
+  // a round-1 pet that was kid + lover
+  const db = new DatabaseSync(':memory:')
+  db.exec('create table life_kv(k text primary key, v text not null)')
+  const s = { ...buildSheet({ relation: 'lover', userName: '小红' }, 9), knowledge: 'kid' } as any
+  const old = renderPersona({ ...s, knowledge: 'normal' }).replace(/你懂多少[^]*?(?=\n\n)/, '我自己写的见识')
+  for (const [k, v] of [['sheet', s], ['persona', old], ['personaEdited', true]] as const) db.prepare('insert into life_kv(k, v) values(?, ?)').run(k, JSON.stringify(v))
+  const p = createLife({ ...f.app, db } as App, { now: () => f.clock.t }).persona()
+  assert.doesNotMatch(p, LOVER); assert.match(p, /就像你的家人/)
+})
+
+test('onboarding marks kid and 恋人 as excluding each other', () => {
+  const qs = fakeApp().life.questions()
+  const opt = (q: string, v: string) => qs.find(x => x.id === q)!.options!.find(o => o.value === v)!
+  assert.deepEqual(opt('knowledge', 'kid').excludes, { relation: ['lover'] })
+  assert.deepEqual(opt('relation', 'lover').excludes, { knowledge: ['kid'] })
+  assert.equal(opt('knowledge', 'normal').excludes, undefined)
+})

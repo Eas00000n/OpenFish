@@ -2,7 +2,7 @@
 import type { Activity, App, LifeApi, LifeEvent, MemoryItem, PetProfile, PetStatus } from '../types.ts'
 import { CRISIS_NOTE, LOW_NOTE, RECENT_NOTE, crisis, low, optIn, optOut } from './care.ts'
 import { type Block, type DayPlan, planDay } from './day.ts'
-import { type Sheet, briefOf, buildSheet, characterBlock, factTokens, hasOldKnowledge, introFor, knowledgeBlock, renderPersona, swapKnowledge } from './persona.ts'
+import { KID_LOVER_NOTE, type Sheet, briefOf, buildSheet, characterBlock, effectiveRelation, factTokens, hasOldKnowledge, introFor, knowledgeBlock, renderPersona, swapKnowledge, swapRelation } from './persona.ts'
 import { HOBBIES } from './presets/index.ts'
 import { type Level, type ProRecord, chooseReason, gate } from './proactive.ts'
 import { type KnowledgeLevel, knowledgeLevel, questions } from './questions.ts'
@@ -31,7 +31,7 @@ export interface Life extends LifeApi {
   proactiveLog(limit?: number): ProRecord[]
   setAvatar(urlOrEmoji: string): PetProfile
   knowledge(): KnowledgeLevel
-  setKnowledge(level: KnowledgeLevel): void
+  setKnowledge(level: KnowledgeLevel): string
 }
 
 interface State {
@@ -86,7 +86,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
         const character = parts.slice(ci, ki).join('\n\n')
         setKv('character', character)
         setKv('persona', renderPersona(sheet, character))
-      } else if (hasOldKnowledge(old)) setKv('persona', swapKnowledge(old, knowledgeBlock(sheet)))
+      } else setKv('persona', swapRelation(hasOldKnowledge(old) ? swapKnowledge(old, knowledgeBlock(sheet)) : old, sheet))
     }
     setKv('sheet', sheet)
     setKv('personaVersion', 2)
@@ -363,7 +363,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     sheet = s
     plans.clear()
     const t = now()
-    S = { ...FRESH, affection: AFFECTION_START[s.relation] ?? 55, bornAt: t, nextProAt: t + 3 * HOUR }
+    S = { ...FRESH, affection: AFFECTION_START[effectiveRelation(s)] ?? 60, bornAt: t, nextProAt: t + 3 * HOUR }
     const hob = s.hobbies.slice(0, 2).map(k => HOBBIES.find(h => h.key === k)?.label).filter(Boolean)
     const profile: PetProfile = { name: s.name, species: s.species, avatar: s.presetKey === 'dafeifish' ? '/art/avatar.webp' : s.emoji, userName: s.userName, bornAt: t,
       tagline: `爱吃${s.food}的${s.species}${hob.length ? '，喜欢' + hob.join('和') : ''}` }
@@ -390,7 +390,10 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       sheet = { ...sheet, knowledge: knowledgeLevel(level) }
       setKv('sheet', sheet)
       const p = getKv<string | null>('persona', null)
-      if (p) setKv('persona', swapKnowledge(p, knowledgeBlock(sheet)))
+      if (p) setKv('persona', swapRelation(swapKnowledge(p, knowledgeBlock(sheet)), sheet))
+      const note = effectiveRelation(sheet) === 'family' ? KID_LOVER_NOTE : ''
+      if (note) app.log('life', note)
+      return note
     },
     setAvatar(urlOrEmoji: string) {
       const p = getKv<PetProfile | null>('profile', null)

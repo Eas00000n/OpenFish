@@ -9,8 +9,8 @@ export const TRAITS = [
 ] as const
 
 export type { KnowledgeLevel }
-export const KNOWLEDGE: { value: KnowledgeLevel; label: string; emoji: string; desc: string }[] = [
-  { value: 'kid', label: '傻子（小孩）', emoji: '🍼', desc: '懂得很少，像个小孩子，说话简单' },
+export const KNOWLEDGE: { value: KnowledgeLevel; label: string; emoji: string; desc: string; excludes?: Record<string, string[]> }[] = [
+  { value: 'kid', label: '傻子（小孩）', emoji: '🍼', desc: '懂得很少，像个小孩子，说话简单；不能和「恋人」一起选', excludes: { relation: ['lover'] } },
   { value: 'normal', label: '正常人（大学学历）', emoji: '🎓', desc: '日常的事和自己那一行懂，别的只知道个大概' },
   { value: 'ai', label: 'AI 助手（不设上限）', emoji: '🧠', desc: '模型懂多少她就懂多少，说话还是她自己' },
 ]
@@ -30,12 +30,12 @@ export const SLEEP = [
   { value: 'sleepy', label: '睡不醒', emoji: '😪', desc: '0 点半睡，10 点半才起，还要睡午觉', sleep: 24 * 60 + 30, wake: 10 * 60 + 30 },
 ]
 
-export const RELATIONS = [
+export const RELATIONS: { value: string; label: string; emoji: string; desc: string; excludes?: Record<string, string[]> }[] = [
   { value: 'friend', label: '好朋友', emoji: '🤝', desc: '' },
   { value: 'roommate', label: '住在一起的室友', emoji: '🏠', desc: '' },
   { value: 'childhood', label: '青梅竹马', emoji: '🌱', desc: '' },
   { value: 'pet', label: '主人和小宠物', emoji: '🐾', desc: '她管你叫主人也行' },
-  { value: 'lover', label: '恋人', emoji: '💗', desc: '' },
+  { value: 'lover', label: '恋人', emoji: '💗', desc: '不能和「傻子（小孩）」一起选', excludes: { knowledge: ['kid'] } },
 ]
 
 export function questions(): OnboardingQuestion[] {
