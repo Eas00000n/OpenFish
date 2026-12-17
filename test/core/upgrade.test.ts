@@ -1,0 +1,194 @@
+// A real round-2 data folder (made by commit 7aff436 against the mock) is opened by this build, used,
+// and opened again by the old build. Nothing may get lost on the way.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdtempSync, symlinkSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { request } from 'node:http'
+import { startMock } from '../mock-llm.ts'
+import { startOpenFish } from '../../src/main.ts'
+
+const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)))
+const ROUND2 = '7aff436'
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+function oldBuild(): string | null {
+  try {
+    execFileSync('git', ['cat-file', '-e', `${ROUND2}^{commit}`], { cwd: ROOT, stdio: 'ignore' })
+  } catch {
+    return null
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'of-round2-src-'))
+  const tar = execFileSync('git', ['archive', ROUND2, 'src', 'package.json'], { cwd: ROOT, maxBuffer: 64 << 20 })
+  execFileSync('tar', ['-x', '-C', dir], { input: tar })
+  symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'))
+  return dir
+}
+
+async function runOld(src: string, home: string, port: number): Promise<ChildProcess> {
+  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', join(src, 'src/main.ts')], {
+    env: { ...process.env, OPENFISH_HOME: home, OPENFISH_PORT: String(port), OPENFISH_DEBUG: '' }, stdio: 'ignore',
+  })
+  for (let i = 0; i < 100; i++) {
+    await sleep(100)
+    try {
+      if ((await fetch(`http://localhost:${port}/api/boot`)).ok) return p
+    } catch {}
+  }
+  p.kill('SIGKILL')
+  throw new Error('old build did not start')
+}
+const stopOld = (p: ChildProcess) => new Promise<void>((ok) => {
+  p.once('exit', () => ok())
+  p.kill('SIGTERM')
+})
+
+function client(base: string) {
+  return async (m: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const r = await fetch(base + path, { method: m, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined })
+    const text = await r.text()
+    let json: any
+    try {
+      json = JSON.parse(text)
+    } catch {}
+    return { status: r.status, json, headers: r.headers }
+  }
+}
+async function waitFor<T>(fn: () => Promise<T | null | undefined | false>, ms = 15_000): Promise<T> {
+  const end = Date.now() + ms
+  for (;;) {
+    const v = await fn()
+    if (v) return v
+    if (Date.now() > end) throw new Error('timed out')
+    await sleep(100)
+  }
+}
+/** A request as a phone on the LAN would send it (fetch cannot set Host). */
+const fromLan = (port: number, cookie?: string) => new Promise<number>((ok, fail) => {
+  const req = request({ host: '127.0.0.1', port, path: '/api/boot', headers: { host: `192.168.1.20:${port}`, ...(cookie ? { cookie } : {}) } }, (res) => {
+    res.resume()
+    ok(res.statusCode!)
+  })
+  req.on('error', fail)
+  req.end()
+})
+/** Waits until the chat stops changing (a turn with tool steps updates its first bubble at the end). */
+async function settled(api: ReturnType<typeof client>) {
+  let last = ''
+  for (let same = 0; same < 6; ) {
+    await sleep(150)
+    const now = JSON.stringify((await api('GET', '/api/messages?limit=200')).json)
+    same = now === last ? same + 1 : 0
+    last = now
+  }
+  return JSON.parse(last)
+}
+const freePort = () => 20_000 + Math.floor(Math.random() * 20_000)
+
+test('a round-2 data folder: everything survives the upgrade, the prefix stays, the old build still opens it', { timeout: 120_000 }, async (t) => {
+  const src = oldBuild()
+  if (!src) return t.skip('round-2 commit not available')
+  const mock = await startMock({ quiet: true })
+  const home = mkdtempSync(join(tmpdir(), 'of-round2-home-'))
+  const KEY = 'sk-roundtwo-0123456789abcdef'
+  try {
+    // ---- round 2 ----
+    const port = freePort()
+    let old = await runOld(src, home, port)
+    let api = client(`http://localhost:${port}`)
+    assert.equal((await api('PATCH', '/api/settings', {
+      provider: { baseUrl: mock.url, apiKey: KEY }, ui: { fontScale: 1.2, theme: 'dark' }, context: { maxTokens: 128_000 },
+      human: { proactive: 'off', respectSleep: false, debounceMs: 50, typingSpeed: 100 },
+    })).status, 200)
+    const hatched = await api('POST', '/api/onboarding', { answers: { name: '老鱼', userName: '阿明' } })
+    assert.equal(hatched.status, 200)
+    const name = hatched.json.profile.name
+    for (const text of ['你好呀', '我喜欢吃草莓', '[mock:tool:recall_history] 我们聊过什么']) {
+      const before = (await api('GET', '/api/messages?limit=200')).json.length
+      await api('POST', '/api/messages', { text })
+      await waitFor(async () => (await api('GET', '/api/messages?limit=200')).json.filter((m: any) => m.role === 'pet').length > 0 && (await api('GET', '/api/messages?limit=200')).json.length >= before + 2)
+      await sleep(400)
+    }
+    await api('POST', '/api/memory', { text: '阿明喜欢吃草莓', kind: 'preference' })
+    const pin = (await api('GET', '/api/pair')).json.pin
+    const paired = await api('POST', '/api/pair', { pin })
+    const cookie = String(paired.headers.get('set-cookie')).split(';')[0]
+    assert.match(cookie, /^of_pair=/)
+    const oldHistory = await settled(api)
+    const oldMemory = (await api('GET', '/api/memory')).json
+    const oldPersona = (await api('GET', '/api/persona')).json.text
+    await sleep(300)
+    await stopOld(old)
+    const lastOld = mock.requests.filter((r) => r.body.messages?.[0]?.role === 'system').at(-1)!.body
+
+    // ---- this build ----
+    const s = await startOpenFish({ home, port: 0, quiet: true })
+    try {
+      api = client(s.url)
+      const boot = (await api('GET', '/api/boot')).json
+      assert.equal(boot.version, 3)
+      assert.equal(boot.profile.name, name)
+      assert.equal(boot.onboarded, true)
+      assert.equal(boot.hasKey, true)
+      assert.equal(boot.config.ui.fontScale, 1.2)
+      assert.equal(boot.config.ui.theme, 'dark')
+      assert.equal(boot.config.context.maxTokens, 128_000)
+      assert.deepEqual(boot.pets.map((p: any) => p.id), ['main'])
+      assert.equal(boot.pets[0].profile.name, name)
+      assert.deepEqual((await api('GET', '/api/messages?limit=200')).json, oldHistory)
+      assert.deepEqual((await api('GET', '/api/memory')).json.map((m: any) => m.text).sort(), oldMemory.map((m: any) => m.text).sort())
+      assert.equal((await api('GET', '/api/persona')).json.text, oldPersona)
+      // the key is still there (masked) and still bound to the mock's address
+      assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).provider.apiKey, KEY)
+      // the paired phone still works from the LAN side
+      assert.equal(await fromLan(s.port, cookie), 200)
+      assert.equal(await fromLan(s.port), 401)
+
+      // the first request: the conversation goes on from the same bytes
+      const n = mock.requests.length
+      await api('POST', '/api/messages', { text: '升级之后还记得我吗' })
+      await waitFor(async () => mock.requests.length > n && (await api('GET', '/api/messages?limit=200')).json.length > oldHistory.length + 1)
+      const first = mock.requests.slice(n).find((r) => r.body.messages?.[0]?.role === 'system')!.body
+      const chat = (b: any) => b.messages.filter((m: any) => m.role !== 'system')
+      const oldChat = chat(lastOld)
+      const newChat = chat(first)
+      // the archived part of the old request (everything but its volatile last user message) comes back byte for byte
+      const keep = oldChat.slice(0, oldChat.length - 1)
+      assert.equal(JSON.stringify(newChat.slice(0, keep.length)), JSON.stringify(keep))
+      // the persona (first system message) is unchanged
+      assert.equal(first.messages[0].content, lastOld.messages[0].content)
+      // when the tools did not change, the frozen prefix (persona, misc, tools) is the same too
+      if (JSON.stringify(first.tools) === JSON.stringify(lastOld.tools)) assert.equal(first.messages[1].content, lastOld.messages[1].content)
+
+      // a second pet does not touch the first one's data
+      const egg = (await api('POST', '/api/pets')).json
+      assert.ok(existsSync(join(home, 'pets', egg.id)))
+      await sleep(300)
+    } finally {
+      await s.stop()
+    }
+    const newHistory = await (async () => {
+      // ---- the old build again ----
+      old = await runOld(src, home, port)
+      api = client(`http://localhost:${port}`)
+      const boot = (await api('GET', '/api/boot')).json
+      assert.equal(boot.profile.name, name)
+      assert.equal(boot.onboarded, true)
+      assert.equal(boot.hasKey, true)
+      assert.equal(boot.config.ui.fontScale, 1.2)
+      assert.equal(await fromLan(port, cookie), 200)
+      const h = await settled(api)
+      await api('POST', '/api/messages', { text: '又回到旧版本了' })
+      await waitFor(async () => (await api('GET', '/api/messages?limit=200')).json.length > h.length + 1)
+      await stopOld(old)
+      return h
+    })()
+    assert.ok(newHistory.some((m: any) => m.text === '升级之后还记得我吗'))
+    assert.ok(newHistory.length > oldHistory.length)
+  } finally {
+    await mock.close()
+  }
+})
