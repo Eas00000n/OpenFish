@@ -12,6 +12,7 @@
   ],
   "scripts": {
     "start": "npm run build -w web && node --disable-warning=ExperimentalWarning src/main.ts",
+    "app": "npm --prefix desktop install && npm --prefix desktop run app",
     "dev": "node --disable-warning=ExperimentalWarning --watch src/main.ts",
     "dev:web": "npm run dev -w web",
     "mock": "node --disable-warning=ExperimentalWarning test/mock-llm.ts",
