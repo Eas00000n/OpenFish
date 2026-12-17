@@ -113,6 +113,7 @@ export interface LlmMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'; content: string | LlmPart[] | null
   tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[]
   tool_call_id?: string; reasoning_content?: string
+  provider_state?: { by: string; data: unknown } // opaque state only its own provider/model may get back (signed thinking blocks etc.); dropped for others
 }
 export interface LlmUsage { prompt: number; completion: number; cacheHit: number; cacheMiss: number }
 export interface LlmRequest {
