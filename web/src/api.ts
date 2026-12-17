@@ -1,7 +1,8 @@
 import type {
   Approval, ArchiveHit, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, LifeEvent, MemoryItem,
-  OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ModelInfo, Activity, ThinkingLevel, Lang, PetSummary, Room, RoomMessage,
+  OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ModelInfo, Activity, ThinkingLevel, Lang, PetProvider, PetSummary, Room, RoomMessage,
 } from '../../src/types.ts'
+import { t } from './i18n.ts'
 
 export type * from '../../src/types.ts'
 
@@ -33,14 +34,14 @@ async function req<T>(method: string, url: string, body?: unknown, headers?: Rec
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
     })
   } catch {
-    throw new ApiError(0, '连不上 OpenFish，可能是电脑上的程序关了，或者网络断了')
+    throw new ApiError(0, t('连不上 OpenFish，可能是电脑上的程序关了，或者网络断了'))
   }
   const text = await res.text()
   let data: any = null
   try { data = text ? JSON.parse(text) : null } catch { /* not json */ }
   // 502-504 without our own error body come from a proxy in front of a server that is not running
-  if (!res.ok && !data?.error && res.status >= 502 && res.status <= 504) throw new ApiError(0, '连不上 OpenFish，可能是电脑上的程序关了，或者网络断了')
-  if (!res.ok) throw new ApiError(res.status, data?.error || `出错了（${res.status}）`)
+  if (!res.ok && !data?.error && res.status >= 502 && res.status <= 504) throw new ApiError(0, t('连不上 OpenFish，可能是电脑上的程序关了，或者网络断了'))
+  if (!res.ok) throw new ApiError(res.status, data?.error || t('出错了（{status}）', { status: res.status }))
   return data as T
 }
 
@@ -117,4 +118,4 @@ export const api = {
   roomRead: (id: string) => r<unknown>('POST', `/api/rooms/${enc(id)}/read`, {}),
 }
 /** What may change about a pet from the list. name and lang are asked of the hub on top of the contract's muted/order. */
-export interface PetPatch { muted?: boolean; order?: number; name?: string; lang?: Lang }
+export interface PetPatch { muted?: boolean; order?: number; name?: string; lang?: Lang; provider?: PetProvider | null }
