@@ -36,10 +36,10 @@ export interface Life extends LifeApi {
 
 interface State {
   affection: number; mood: number; moodAt: number // mood: extra points from conversation, decaying
-  wokeAt: number; drowsyUntil: number; awakeTalkTs: number; lastUserTs: number; lastPetTs: number; gapFrom: number; lastUserText: string
+  wokeAt: number; drowsyUntil: number; lastUserTs: number; lastPetTs: number; gapFrom: number; lastUserText: string
   crisisAt: number; lowAt: number; optedOut: boolean; affDay: string; affToday: number; nextProAt: number; bornAt: number
 }
-const FRESH: State = { affection: 55, mood: 0, moodAt: 0, wokeAt: 0, drowsyUntil: 0, awakeTalkTs: 0, lastUserTs: 0, lastPetTs: 0, gapFrom: 0, lastUserText: '',
+const FRESH: State = { affection: 55, mood: 0, moodAt: 0, wokeAt: 0, drowsyUntil: 0, lastUserTs: 0, lastPetTs: 0, gapFrom: 0, lastUserText: '',
   crisisAt: 0, lowAt: 0, optedOut: false, affDay: '', affToday: 0, nextProAt: 0, bornAt: 0 }
 const AFFECTION_START: Record<string, number> = { friend: 58, roommate: 55, childhood: 65, pet: 62, lover: 72 }
 const DEFAULT_SEED = 20261217
@@ -93,12 +93,18 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   }
 
   // ---------- the day ----------
+  // 「到点就睡觉」 off: she keeps no sleeping hours; her sleep blocks become ordinary awake time
+  const respectSleep = () => app.config.get().human?.respectSleep !== false
+  const stayUp = (b: Block): Block => b.asleep ? { start: b.start, end: b.end, scene: 'phone', text: b.end - b.start >= 3 * HOUR ? '熬夜刷手机' : '躺着刷手机' } : b
   const plans = new Map<string, DayPlan>()
   const planFor = (key: string) => {
-    let p = plans.get(key)
+    const up = !respectSleep()
+    let p = plans.get(key + (up ? ':up' : ''))
     if (!p) {
       if (plans.size > 20) plans.clear()
-      p = planDay(sheet, key); plans.set(key, p)
+      p = planDay(sheet, key)
+      if (up) p = { ...p, blocks: p.blocks.map(stayUp) }
+      plans.set(key + (up ? ':up' : ''), p)
     }
     return p
   }
@@ -134,8 +140,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   /** Woken up and still up: someone talked to her during a sleep block not long ago. */
   function awakeOverride(t: number, block: Block): boolean {
     if (!block.asleep || S.wokeAt < block.start) return false
-    // a message that waits for the morning does not keep her up
-    return t - Math.max(S.wokeAt, S.awakeTalkTs, S.lastPetTs) < STAY_AWAKE
+    return t - Math.max(S.wokeAt, S.lastUserTs, S.lastPetTs) < STAY_AWAKE
   }
   const isAsleep = (t: number) => { const { block } = where(t); return !!block.asleep && !awakeOverride(t, block) }
 
@@ -234,7 +239,6 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     return lines.join('\n')
   }
 
-  const respectSleep = () => app.config.get().human?.respectSleep !== false
 
   function onUserMessage(text: string) {
     const t = now()
@@ -246,23 +250,17 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     if (optOut(text)) S.optedOut = true
     else if (optIn(text)) S.optedOut = false
     const { block } = where(t)
-    let held = false
     if (block.asleep && !awakeOverride(t, block)) {
+      // a message wakes her: drowsy and slow, unless it is urgent
       const urgent = crisis(text) || low(text) || URGENT_RE.test(text)
-      held = respectSleep() && !urgent
-      // 「到点就睡觉」 on: an ordinary message waits until she wakes up by herself (the agent holds it), an urgent one wakes her.
-      // Off: any message wakes her, a bit drowsy unless it is urgent.
-      if (!respectSleep() || urgent) {
-        S.wokeAt = t
-        S.drowsyUntil = urgent ? 0 : t + 10 * MIN
-        if (block.end - block.start >= 3 * HOUR) diary(`睡着的时候被${U()}的消息叫醒了`, 'grumpy', t)
-      }
+      S.wokeAt = t
+      S.drowsyUntil = urgent ? 0 : t + 10 * MIN
+      if (block.end - block.start >= 3 * HOUR) diary(`睡着的时候被${U()}的消息叫醒了`, 'grumpy', t)
     } else if (URGENT_RE.test(text) || crisis(text)) S.drowsyUntil = 0
     const day = dayKey(t)
     if (S.affDay !== day) { S.affDay = day; S.affToday = 0 }
     if (S.affToday < 4) { S.affection = clamp(S.affection + 0.4); S.affToday += 0.4 }
     S.lastUserTs = t
-    if (!held) S.awakeTalkTs = t
     S.lastUserText = text.slice(0, 500)
     save()
     emitStatus()

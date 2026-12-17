@@ -18,6 +18,7 @@ export interface SessionOpts {
   user: string
   limits: Limits
   timeScale: number // 1 in real life; tests shrink every wait
+  quiet?: () => boolean // true: she watches without sending anything to the chat (the summary still goes to memory)
   save(a: Activity, extra?: { seen?: string[]; tokens?: number; calls?: number }): void // persist + emit
 }
 
@@ -191,6 +192,7 @@ export function createSession(o: SessionOpts) {
 
   // ---- mouth ----
   function remark(lines: string[], share: boolean) {
+    if (!lines.length || o.quiet?.()) return
     const now = Date.now()
     while (sayTimes.length && now - sayTimes[0] > 45_000 * scale) sayTimes.shift()
     if (sayTimes.length >= 3) {

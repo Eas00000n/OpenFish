@@ -116,17 +116,6 @@ export function createAgent(app: App): CoreAgent {
     for (let w = settledIn(); w > 0 && !signal?.aborted; w = settledIn()) await sleep(Math.min(w, 1000), signal)
   }
 
-  /** 「到点就睡觉」: while she sleeps, messages wait until she wakes up (an urgent one wakes her, see life). */
-  function sleepsUntil(): number {
-    if (app.config.get().human.respectSleep === false) return 0
-    try {
-      const s = app.life.status()
-      return s.asleep ? Math.max(s.until ?? 0, Date.now() + 1000) : 0
-    } catch {
-      return 0
-    }
-  }
-  let sleepTimer: NodeJS.Timeout | null = null
   function schedule() {
     if (closed) return
     if (timer) clearTimeout(timer)
@@ -134,27 +123,18 @@ export function createAgent(app: App): CoreAgent {
       timer = null
       if (settledIn() > 0) return schedule()
       if (busy || !pending.length) return
-      const wake = sleepsUntil()
-      if (wake) {
-        if (sleepTimer) clearTimeout(sleepTimer)
-        sleepTimer = setTimeout(() => ((sleepTimer = null), schedule()), Math.min(wake - Date.now(), 5 * 60_000))
-        sleepTimer.unref?.()
-        return
-      }
       if (!llm.hasKey()) {
         app.bus.emit({ type: 'error', message: '还没有填 API key，她现在没法回你。去「设置」里填一下就好～' })
         return
       }
-      exclusive(drainLoop)
-        .catch((e) => app.log('agent', '回合出错', e))
-        .finally(() => pending.length && !stalled && schedule()) // e.g. she fell asleep meanwhile
+      exclusive(drainLoop).catch((e) => app.log('agent', '回合出错', e))
     }, Math.max(50, settledIn()))
   }
 
   async function drainLoop() {
     while (pending.length && !closed) {
       await waitSettled()
-      if (!pending.length || sleepsUntil()) break
+      if (!pending.length) break
       const r = await runTurn(null)
       if (r === 'error') {
         stalled = true
@@ -595,7 +575,6 @@ export function createAgent(app: App): CoreAgent {
       if (timer) clearTimeout(timer)
       if (idleTimer) clearTimeout(idleTimer)
       if (remarkTimer) clearTimeout(remarkTimer)
-      if (sleepTimer) clearTimeout(sleepTimer)
       agent.stop()
       await Promise.race([chain, sleep(5000)])
     },
@@ -631,7 +610,7 @@ export function createAgent(app: App): CoreAgent {
       app.bus.emit({ type: 'context', context: ctx.stats() })
     },
     async idle() {
-      while (busy || timer || turn || (pending.length && !stalled && llm.hasKey() && !sleepsUntil())) await sleep(20)
+      while (busy || timer || turn || (pending.length && !stalled && llm.hasKey())) await sleep(20)
     },
   }
   return agent

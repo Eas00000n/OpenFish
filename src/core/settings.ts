@@ -95,6 +95,10 @@ export function cleanSettings(body: unknown): DeepPartial<Config> {
     for (const [k, x] of Object.entries(v)) {
       if (!Object.hasOwn(fields, k) || x === undefined) continue
       const [label, check] = fields[k]
+      if ((k === 'apiKey' || k === 'searchKey') && x === null) {
+        sub[k] = '' // null deletes the saved key (an empty string means "unchanged")
+        continue
+      }
       const val = check(x, label)
       if ((k === 'apiKey' || k === 'searchKey') && (val === '' || isMasked(val))) continue // empty or masked = unchanged
       sub[k] = val

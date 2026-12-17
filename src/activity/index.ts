@@ -68,9 +68,10 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
 
   // Free time: only when the owner allowed it, she is awake, not chatting, daytime, at most every 3 hours.
   const SELF_EVERY = 3 * 3600_000
+  const SELF_GOAL = '闲着没事，自己刷会儿'
   const now = opts.now ?? Date.now
   const rnd = opts.random ?? Math.random
-  let lastSelf = Number((app.db.prepare("SELECT max(started_at) AS t FROM activities WHERE goal = '闲着没事，自己刷会儿'").get() as any)?.t ?? 0)
+  let lastSelf = Number((app.db.prepare('SELECT max(started_at) AS t FROM activities WHERE goal = ?').get(SELF_GOAL) as any)?.t ?? 0)
   async function idleTick(): Promise<boolean> {
     const c = app.config.get()
     if (!c.computer?.enabled || !c.computer.selfStart || !c.provider.vision || !app.screens?.browser) return false
@@ -89,7 +90,7 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
     if (rnd() > 0.2) return false
     lastSelf = now()
     try {
-      await api.start({ kind: 'douyin', goal: '闲着没事，自己刷会儿' })
+      await api.start({ kind: 'douyin', goal: SELF_GOAL })
       return true
     } catch (e) {
       app.log('activity', '自己去刷没开始成', String((e as Error)?.message ?? e))
@@ -147,6 +148,8 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
       const maxMs = () => opts.maxMs ?? Math.max(1, app.config.get().computer?.maxMinutes || 30) * 60_000
       session = createSession({
         app, driver, activity: a, site, persona, user, timeScale,
+        // she went by herself and 主动找你 is 从不: she scrolls without writing to the owner
+        quiet: () => a.goal === SELF_GOAL && app.config.get().human?.proactive === 'off',
         limits: { get maxMs() { return maxMs() }, get maxCalls() { return opts.maxCalls ?? Math.ceil(maxMs() / 60_000) * 10 } },
         save(x, extra) {
           upsert.run(x.id, x.kind, x.title, x.goal, url ?? site.url ?? null, x.state, x.note, x.remarks, x.startedAt, x.endedAt ?? null, x.summary ?? null,

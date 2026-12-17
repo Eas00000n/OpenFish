@@ -245,6 +245,16 @@ test('provider, model and thinking: back and forth, wrong key, no key, unreachab
     await b.patch({ provider: { id: 'deepseek', baseUrl: mock.url } })
     await until(() => unanswered(b) === 0, 8000, '换回能用的服务商以后回复')
     await b.agent.idle()
+    // a saved key can be deleted (null), an empty or masked one changes nothing
+    assert.equal((await b.patch({ provider: { apiKey: '' } })).j.provider.apiKey !== '', true)
+    r = await b.patch({ provider: { apiKey: null } })
+    assert.equal(r.j.provider.apiKey, '')
+    assert.equal((await b.api('GET', '/api/boot')).j.hasKey, false)
+    assert.ok(!Object.keys(b.app.config.get().provider.keys).some((k) => k.startsWith('deepseek')))
+    assert.equal((await b.patch({ tools: { searchKey: 'tvly-delete-me' } })).j.tools.searchKey !== '', true)
+    assert.equal((await b.patch({ tools: { searchKey: null } })).j.tools.searchKey, '')
+    assert.equal(b.app.config.get().tools.searchKey, '')
+    await b.patch({ provider: { apiKey: 'test' } })
     assert.ok(b.errors().every((e) => CJK.test(e)))
     // everything the owner said is in the chat, in order, and each got an answer
     const said = b.agent.history(undefined, 200).filter((x) => x.role === 'user').map((x) => x.text)
@@ -297,7 +307,7 @@ test('context length: 128k/256k/512k/max/small, remembered across a smaller mode
   }
 })
 
-test('typing speed, proactive level and 「到点就睡觉」 change what she does', async () => {
+test('typing speed, proactive level and 「到点就睡觉」 change what she does (no message ever waits for the morning)', async () => {
   const mock = await startMock({ quiet: true })
   const clock = { t: day(3) }
   const b = await boot(tmp('of-set-human-'), mock, { clock })
@@ -310,34 +320,26 @@ test('typing speed, proactive level and 「到点就睡觉」 change what she do
     assert.ok(slow > fast * 3, `${slow} vs ${fast}`)
     await b.patch({ human: { typingSpeed: 100 } })
 
-    // asleep at 3:00: an ordinary message waits, an urgent one wakes her and both are answered together
+    // 到点就睡觉 on: a message at 3:00 wakes her, she answers drowsily; an urgent one gets a clear head. Nothing waits.
+    const note = () => JSON.stringify(lastChat(mock).body.messages.filter((m: any) => m.role === 'user').at(-1))
     assert.equal(b.life.status().asleep, true)
-    const before = chats(mock).length
     await b.say('睡了吗')
-    await sleep(300)
-    assert.equal(chats(mock).length, before, 'no reply while she sleeps')
-    assert.equal(unanswered(b), 1)
+    assert.equal(unanswered(b), 0)
+    assert.match(note(), /吵醒/)
+    assert.match(note(), /迷迷糊糊/)
+    clock.t += 2 * 3600_000
+    assert.equal(b.life.status().asleep, true, 'back asleep')
     await b.say('快醒醒，有急事')
     assert.equal(unanswered(b), 0)
-    assert.match(JSON.stringify(lastChat(mock).body.messages.filter((m: any) => m.role === 'user').at(-1)), /睡了吗[\s\S]*急事/)
-    // back asleep later; switching the setting off lets the waiting message through at once
-    clock.t += 2 * 3600_000
-    assert.equal(b.life.status().asleep, true)
-    await b.say('晚安')
-    assert.equal(unanswered(b), 1)
+    assert.doesNotMatch(note(), /迷迷糊糊/)
+    // off: no sleeping hours at all
     await b.patch({ human: { respectSleep: false } })
-    await until(() => unanswered(b) === 0, 8000, '关掉「到点就睡觉」以后回复')
-    await b.agent.idle()
-    // on again: held until she wakes up by herself
-    await b.patch({ human: { respectSleep: true } })
     clock.t += 2 * 3600_000
-    await b.say('早上记得吃饭')
-    assert.equal(unanswered(b), 1)
-    clock.t = b.life.status().until! + 60_000
     assert.equal(b.life.status().asleep, false)
-    b.agent.kick() // what her wake-up timer does
-    await until(() => unanswered(b) === 0, 8000, '醒了以后回复')
-    await b.agent.idle()
+    await b.say('还没睡吗')
+    assert.equal(unanswered(b), 0)
+    assert.doesNotMatch(note(), /睡觉|吵醒|迷迷糊糊/)
+    await b.patch({ human: { respectSleep: true } })
 
     // proactive: 'off' never speaks first, 'high' does
     // an afternoon with a few awake hours ahead (her own day plan decides naps)
@@ -481,7 +483,7 @@ test('computer use: the switches, the desktop, the time limit and 「闲着的�
   const mock = await startMock({ quiet: true })
   const clock = { t: day(15) }
   const desk = { ...fakeDriver(), kind: 'desktop' as const }
-  const b = await boot(tmp('of-set-pc-'), mock, { clock, desktop: desk })
+  const b = await boot(tmp('of-set-pc-'), mock, { clock, desktop: desk, activityReply: () => J({ seen: '一只橘猫', say: ['这猫好胖'], actions: [{ type: 'watch', seconds: 5 }] }) })
   const cur = () => b.activity.current()
   try {
     await b.patch({ computer: { enabled: false } })
@@ -529,9 +531,18 @@ test('computer use: the switches, the desktop, the time limit and 「闲着的�
     b.app.db.prepare("INSERT INTO bubbles(id, role, text, images, ts, turn_id, consumed) VALUES('chat-now', 'user', '在吗', '[]', ?, '', 1)").run(clock.t - 5 * 60_000)
     assert.equal(await b.activity.idleTick(), false, 'chatting right now')
     clock.t += 60 * 60_000
+    await b.patch({ human: { proactive: 'off' } }) // 从不: she still goes, but keeps quiet
     assert.equal(await b.activity.idleTick(), true)
     await until(() => cur()?.state === 'running' && /闲着/.test(cur()!.goal), 8000, '自己去刷')
-    await b.api('POST', `/api/activity/${cur()!.id}/stop`)
+    const self = cur()!.id
+    const steps = b.activityCalls.length
+    await until(() => b.activityCalls.length > steps + 4, 8000, '刷了几步')
+    await b.api('POST', `/api/activity/${self}/stop`)
+    await until(() => b.app.memory.list().some((m) => /看了几个猫的视频/.test(m.text)), 8000, '总结进了记忆')
+    await sleep(100)
+    assert.ok(!b.agent.history(undefined, 200).some((m) => m.activityId === self), 'no unprompted remark in the chat')
+    assert.ok(b.agent.history(undefined, 200).some((m) => m.activityId && m.activityId !== self), 'sessions she was asked for do talk')
+    await b.patch({ human: { proactive: 'normal' } })
     await b.patch({ computer: { selfStart: false } })
     clock.t += 4 * 3600_000
     assert.equal(await b.activity.idleTick(), false)
@@ -617,7 +628,7 @@ test('chaos: many random setting changes while she replies and while she scrolls
     await chaos
     assert.ok(statuses.every((s) => s === 200 || s === 400), `statuses: ${[...new Set(statuses)].join(',')}`)
     // settle on something sane and let her catch up
-    await b.patch({ provider: { id: 'deepseek', baseUrl: mock.url }, context: { maxTokens: 256_000 }, human: { respectSleep: false } })
+    await b.patch({ provider: { id: 'deepseek', baseUrl: mock.url }, context: { maxTokens: 256_000 } })
     await b.api('POST', '/api/messages', { text: '最后一条', images: [] })
     await until(() => unanswered(b) === 0, 20000, '都回完')
     await b.agent.idle()

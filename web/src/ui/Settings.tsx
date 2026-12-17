@@ -72,6 +72,10 @@ export function Settings() {
         <PetSection name={name} />
         <Section id="s-model" title="模型" desc={`${name}用哪家的 AI 模型思考。换服务商的时候，别家的 key 会留着，换回去不用重填。`}>
           <ModelSetup />
+          {config.provider.apiKey && (
+            <DeleteKey label={`现在这家服务商存着的 key：${config.provider.apiKey}`} what="这个 API key"
+              note={`删掉以后${name}就没法回你了，要重新填一个 key 才行。`} onDelete={() => save({ provider: { apiKey: null } } as unknown as Parameters<typeof save>[0])} />
+          )}
         </Section>
         <HumanSection config={config} name={name} />
         <PersonaSection name={name} />
@@ -179,7 +183,7 @@ function HumanSection({ config, name }: { config: Config; name: string }) {
           ))}
         </div>
       </fieldset>
-      <Toggle label="到点就睡觉" desc="睡着的时候她不会回消息，第二天醒了再回" checked={h.respectSleep} onChange={v => void save({ human: { respectSleep: v } }, true)} />
+      <Toggle label="到点就睡觉" desc="睡觉时间找她会把她吵醒，她会迷迷糊糊、回得慢一点，有急事就马上回；关掉的话她不睡觉，半夜也像白天一样回你" checked={h.respectSleep} onChange={v => void save({ human: { respectSleep: v } }, true)} />
     </Section>
   )
 }
@@ -256,7 +260,28 @@ function ToolsSection({ config }: { config: Config }) {
           <button type="button" className="btn" disabled={!sk} onClick={() => void save({ tools: { searchKey: sk } }).then(ok => ok && setSk(''))}>保存</button>
         </div>
       </label>
+      {t.searchKey && <DeleteKey what="搜索服务的 key" note="删掉以后还能搜，只是结果少一点。"
+        onDelete={() => save({ tools: { searchKey: null } } as unknown as Parameters<typeof save>[0])} />}
     </Section>
+  )
+}
+
+/** 「删掉这个 key」 under a saved key, with a confirm. */
+function DeleteKey({ label, what, note, onDelete }: { label?: string; what: string; note: string; onDelete: () => Promise<boolean> }) {
+  const [ask, setAsk] = useState(false)
+  return (
+    <div className="row-actions" style={{ marginTop: 6 }}>
+      {label && <span className="hint">{label}</span>}
+      <button type="button" className="link-btn" onClick={() => setAsk(true)}>删掉这个 key</button>
+      {ask && (
+        <Dialog title={`删掉${what}？`} onClose={() => setAsk(false)} actions={<>
+          <button type="button" className="btn danger" onClick={() => { setAsk(false); void onDelete().then(ok => ok && toast('删掉了')) }}>删掉</button>
+          <button type="button" className="btn" data-autofocus onClick={() => setAsk(false)}>先不了</button>
+        </>}>
+          <p>{note}</p>
+        </Dialog>
+      )}
+    </div>
   )
 }
 
@@ -450,7 +475,7 @@ function PhoneSection() {
           <button type="button" className="btn primary" onClick={() => { setLanAsk(false); void save({ server: { lan: true } }) }}>允许</button>
           <button type="button" className="btn" data-autofocus onClick={() => setLanAsk(false)}>先不了</button>
         </>}>
-          <p>同一个 Wi-Fi 里的设备都能看到这个页面，但没有配对码进不来。可能要重启 OpenFish 才生效。</p>
+          <p>同一个 Wi-Fi 里的设备都能看到这个页面，但没有配对码进不来。</p>
         </Dialog>
       )}
     </Section>

@@ -73,21 +73,8 @@ test('energy and hunger move with her day', async () => {
   assert.ok(evening < morning - 30, `energy ${morning} -> ${evening}`)
 })
 
-test('「到点就睡觉」 on: an ordinary message does not wake her, a real need does (and not drowsy)', async () => {
+test('woken at night: grumpy and drowsy, a real need is answered at once, then back to sleep', async () => {
   const f = fakeApp()
-  await f.life.hatch({ sleep: 'normal' })
-  f.clock.t = new Date(2026, 11, 16, 3, 0).getTime()
-  f.life.onUserMessage('睡了吗')
-  assert.equal(f.life.status().asleep, true, 'still asleep: the message waits for the morning')
-  f.clock.t += 5 * MIN
-  f.life.onUserMessage('帮我查一下明早的火车，急')
-  assert.equal(f.life.status().asleep, false)
-  assert.doesNotMatch(f.life.nowNote(), /迷迷糊糊/)
-})
-
-test('「到点就睡觉」 off — woken at night: grumpy and drowsy, a real need is answered at once, then back to sleep', async () => {
-  const f = fakeApp()
-  f.config.human.respectSleep = false
   await f.life.hatch({ sleep: 'normal' })
   f.clock.t = new Date(2026, 11, 16, 3, 0).getTime()
   assert.equal(f.life.status().asleep, true)
@@ -105,6 +92,24 @@ test('「到点就睡觉」 off — woken at night: grumpy and drowsy, a real ne
   f.life.onUserMessage('帮我查一下明早的火车，急')
   assert.doesNotMatch(f.life.nowNote(), /迷迷糊糊/)
   assert.ok(f.life.shapeReply('马上').bubbles[0].delayMs < 3000)
+})
+
+test('「到点就睡觉」 off: no sleeping hours — awake at night in status, plan and notes, answers like in the daytime', async () => {
+  const f = fakeApp()
+  await f.life.hatch({ sleep: 'normal' })
+  f.config.human.respectSleep = false
+  f.clock.t = new Date(2026, 11, 16, 3, 0).getTime()
+  const s = f.life.status()
+  assert.equal(s.asleep, false)
+  assert.notEqual(s.activity, 'sleep')
+  assert.ok(!f.life.plan(f.clock.t).blocks.some((b) => b.asleep))
+  assert.ok(!f.life.today().some((e) => /睡/.test(e.text)), JSON.stringify(f.life.today()))
+  f.life.onUserMessage('在干嘛')
+  assert.doesNotMatch(f.life.nowNote(), /睡觉|吵醒|迷迷糊糊/)
+  assert.ok(f.life.shapeReply('在呢').bubbles[0].delayMs < 3000)
+  f.config.human.respectSleep = true
+  f.clock.t += 2 * HOUR
+  assert.equal(f.life.status().asleep, true, 'on again: her sleeping hours are back')
 })
 
 test('restart: the same moment gives the same status, state survives', async () => {
