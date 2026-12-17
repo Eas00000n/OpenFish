@@ -60,7 +60,8 @@ export function createAgent(app: App): CoreAgent {
   const llm = app.llm as CoreLlm
   const ctx = createContext(app)
   const pending: ChatMessage[] = []
-  const approvals = new Map<string, { approval: Approval; finish: (d: 'allow' | 'deny') => void }>()
+  type Decision = 'allow' | 'deny' | 'closed' // closed: the program shut down before the owner answered
+  const approvals = new Map<string, { approval: Approval; finish: (d: Decision) => void }>()
   let lastInputAt = 0
   let typingUntil = 0
   let timer: NodeJS.Timeout | null = null
@@ -185,6 +186,31 @@ export function createAgent(app: App): CoreAgent {
     if (items.length) app.db.prepare(`UPDATE bubbles SET consumed = 0 WHERE id IN (${items.map(() => '?').join(',')})`).run(...items.map((m) => m.id))
   }
 
+  /**
+   * Stop pressed while messages still wait (debounce, or queued behind a running turn): she does not answer them.
+   * They stay in the chat, and the model sees them next time together with a note that she was stopped.
+   */
+  function dropPending() {
+    if (!pending.length) return
+    const items = takePending()
+    if (timer) {
+      clearTimeout(timer)
+      timer = null
+    }
+    const turnId = randomUUID()
+    app.db.prepare(`UPDATE bubbles SET turn_id = ?, consumed = 1 WHERE id IN (${items.map(() => '?').join(',')})`).run(turnId, ...items.map((m) => m.id))
+    const text = items.map((m) => m.text).filter(Boolean).join('\n')
+    const images = items.flatMap((m) => m.images)
+    const body = text || (images.length ? '（发了图片）' : '')
+    const content: string | LlmPart[] = images.length ? [{ type: 'text', text: body }, ...images.map((i): LlmPart => ({ type: 'image_url', image_url: { url: i.url } }))] : body
+    exclusive(async () => {
+      ctx.append([
+        { turnId, text, msg: { role: 'user', content } },
+        { turnId, hidden: true, text: '', msg: { role: 'assistant', content: '（主人刚发完就叫停了，这次没有回）' } },
+      ])
+    }).catch((e) => app.log('agent', '记录叫停的消息失败', e))
+  }
+
   // ---- one turn: model call -> tools -> ... -> bubbles ----
   async function runTurn(proactive: string | null): Promise<ChatMessage[] | 'error' | 'requeue'> {
     if (ctx.needsRebase()) await tryCompact('rebase')
@@ -303,7 +329,7 @@ export function createAgent(app: App): CoreAgent {
 
   function finishStopped(t: Turn, unarchived: AppendItem[]): ChatMessage[] {
     app.bus.emit({ type: 'typing', active: false })
-    if (unarchived.length && !t.proactive) ctx.append([...unarchived, { turnId: t.id, hidden: true, text: '', msg: { role: 'assistant', content: '（被主人叫停了，没说完）' } }])
+    if (unarchived.length && !t.proactive) ctx.append([...unarchived, { turnId: t.id, hidden: true, text: '', msg: { role: 'assistant', content: closed ? '（程序关掉了，没说完）' : '（被主人叫停了，没说完）' } }])
     ctx.repair()
     return []
   }
@@ -372,7 +398,12 @@ export function createAgent(app: App): CoreAgent {
           // 'auto' skips the questions, except for what other people can see
           const asked = tool.approval?.(args, app) ?? null
           const ask = asked && (conf.approval === 'ask' || asked.risk === 'public') ? asked : null
-          if (ask && (await askApproval({ tool: tool.name, ...ask }, t.id, t.stop.signal)) === 'deny') {
+          const d = ask ? await askApproval({ tool: tool.name, ...ask }, t.id, t.stop.signal) : 'allow'
+          if (d === 'closed') {
+            end('denied', '程序关掉了')
+            return reply('主人还没回答，程序就关掉了，这个操作没有执行（主人没有拒绝，只是没来得及回答）。')
+          }
+          if (d === 'deny') {
             end('denied', '主人没同意')
             return reply('主人没有同意（或者太久没回应），这个操作没有执行。')
           }
@@ -392,16 +423,17 @@ export function createAgent(app: App): CoreAgent {
     )
   }
 
-  function askApproval(a: Omit<Approval, 'id' | 'turnId'>, turnId: string, signal?: AbortSignal): Promise<'allow' | 'deny'> {
+  function askApproval(a: Omit<Approval, 'id' | 'turnId'>, turnId: string, signal?: AbortSignal): Promise<Decision> {
     return new Promise((resolve) => {
+      if (closed) return resolve('closed')
       if (signal?.aborted) return resolve('deny')
       const approval: Approval = { id: randomUUID(), turnId, ...a }
-      const finish = (d: 'allow' | 'deny') => {
+      const finish = (d: Decision) => {
         if (!approvals.has(approval.id)) return
         approvals.delete(approval.id)
         clearTimeout(timeout)
         signal?.removeEventListener('abort', onStop)
-        app.bus.emit({ type: 'approval_done', id: approval.id, decision: d })
+        app.bus.emit({ type: 'approval_done', id: approval.id, decision: d === 'allow' ? 'allow' : 'deny' })
         resolve(d)
       }
       const timeout = setTimeout(() => finish('deny'), APPROVAL_TIMEOUT)
@@ -543,6 +575,7 @@ export function createAgent(app: App): CoreAgent {
     stop() {
       if (turn) turn.stop.abort()
       for (const a of [...approvals.values()]) a.finish('deny')
+      dropPending()
     },
     decide(id, decision) {
       approvals.get(id)?.finish(decision === 'allow' ? 'allow' : 'deny')
@@ -557,7 +590,7 @@ export function createAgent(app: App): CoreAgent {
     },
     context: () => ctx.stats(),
     say,
-    requestApproval: (a, signal) => askApproval(a, '', signal),
+    requestApproval: async (a, signal) => ((await askApproval(a, '', signal)) === 'allow' ? 'allow' : 'deny'),
     start() {
       ctx.segment()
       ctx.repair()
@@ -575,7 +608,9 @@ export function createAgent(app: App): CoreAgent {
       if (timer) clearTimeout(timer)
       if (idleTimer) clearTimeout(idleTimer)
       if (remarkTimer) clearTimeout(remarkTimer)
-      agent.stop()
+      // what is waiting stays unanswered for the next start; an open question is not a "no"
+      for (const a of [...approvals.values()]) a.finish('closed')
+      if (turn) turn.stop.abort()
       await Promise.race([chain, sleep(5000)])
     },
     history(before, limit = 50) {
