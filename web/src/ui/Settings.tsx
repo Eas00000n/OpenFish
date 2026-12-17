@@ -1,103 +1,138 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { api } from '../api.ts'
-import type { Config, ContextStats, DeepPartial } from '../api.ts'
-import { applyFontScale, errText, set, toast, useStore } from '../store.ts'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { api, type ComputerStatus, type Knowledge } from '../api.ts'
+import type { Config, ContextStats, DeepPartial, OnboardingQuestion } from '../api.ts'
+import { errText, saveSettings as save, set, toast, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { petName } from '../util.ts'
+import { shell } from '../shell.ts'
 import { Dialog } from './Viewer.tsx'
-
-async function save(p: DeepPartial<Config>, quiet = false) {
-  try {
-    const config = await api.patchSettings(p)
-    set({ config })
-    if (!quiet) toast('保存好了')
-    return true
-  } catch (e) { toast(errText(e), 'error'); return false }
-}
+import { Avatar } from './Avatar.tsx'
+import { SizePicker, ThemePicker } from './Look.tsx'
+import { fmtCtx, ModelSetup } from './ModelSetup.tsx'
 
 function Section({ id, title, desc, children }: { id: string; title: string; desc?: string; children: ReactNode }) {
   return (
-    <section className="set-section" aria-labelledby={id}>
-      <h2 id={id}>{title}</h2>
+    <section className="set-section" id={id} aria-labelledby={id + '-h'}>
+      <h2 id={id + '-h'}>{title}</h2>
       {desc && <p className="set-desc">{desc}</p>}
       {children}
     </section>
   )
 }
 
-function Toggle({ label, desc, checked, onChange }: { label: string; desc?: string; checked: boolean; onChange: (v: boolean) => void }) {
+function Toggle({ label, desc, checked, onChange, disabled }: { label: string; desc?: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
     <label className="toggle-row">
       <span className="toggle-text"><span>{label}</span>{desc && <small>{desc}</small>}</span>
-      <input type="checkbox" role="switch" checked={checked} onChange={e => onChange(e.target.checked)} />
+      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
       <span className="switch" aria-hidden="true" />
     </label>
   )
 }
 
+const TOC: [string, string][] = [
+  ['s-look', '外观'], ['s-pet', '她'], ['s-model', '模型'], ['s-human', '像个真人'], ['s-persona', '人设'], ['s-tools', '让她干活'],
+  ['s-computer', '电脑操作'], ['s-ctx', '脑容量'], ['s-phone', '手机配对'],
+]
+
 export function Settings() {
   const config = useStore(s => s.config)
   const profile = useStore(s => s.profile)
+  const desktopApp = !!shell()?.setOpenAtLogin
   if (!config) return <section className="page"><div className="state" role="status"><span className="spinner" />正在读设置…</div></section>
+  const name = petName(profile)
   return (
-    <section className="page settings" aria-labelledby="set-title">
-      <header className="page-head"><h1 id="set-title">设置</h1></header>
-      <ModelSection config={config} />
-      <HumanSection config={config} name={petName(profile)} />
-      <PersonaSection name={petName(profile)} />
-      <ToolsSection config={config} />
-      <DisplaySection config={config} />
-      <ContextSection />
-      <PhoneSection />
-    </section>
-  )
-}
-
-export function KeyFields({ initial, onSaved, compact }: { initial: Config['provider']; onSaved?: () => void; compact?: boolean }) {
-  const [apiKey, setKey] = useState('')
-  const [baseUrl, setBase] = useState(initial.baseUrl || 'https://api.deepseek.com')
-  const [model, setModel] = useState(initial.model || 'deepseek-chat')
-  const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null)
-  const [busy, setBusy] = useState<'' | 'test' | 'save'>('')
-  const hasKey = !!initial.apiKey
-  const doTest = async () => {
-    setBusy('test'); setTest(null)
-    try { setTest(await api.testKey(compact ? { apiKey, baseUrl: initial.baseUrl, model: initial.model } : { apiKey, baseUrl, model })) } catch (e) { setTest({ ok: false, message: errText(e) }) }
-    setBusy('')
-  }
-  const doSave = async () => {
-    setBusy('save')
-    if (await save({ provider: compact ? { apiKey } : { apiKey, baseUrl, model } }, !!onSaved)) { setKey(''); onSaved?.() }
-    setBusy('')
-  }
-  return (
-    <div className="fields">
-      <label className="field">
-        <span className="field-label">DeepSeek API key</span>
-        <input type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={e => { setKey(e.target.value); setTest(null) }}
-          placeholder={hasKey ? `已经填过了（${initial.apiKey}），不改就留空` : 'sk- 开头的一串字母和数字'} />
-      </label>
-      {!compact && (
-        <div className="field-pair">
-          <label className="field"><span className="field-label">接口地址</span><input value={baseUrl} onChange={e => setBase(e.target.value)} spellCheck={false} /></label>
-          <label className="field"><span className="field-label">模型</span><input value={model} onChange={e => setModel(e.target.value)} spellCheck={false} /></label>
-        </div>
-      )}
-      {test && <p className={'test-result ' + (test.ok ? 'ok' : 'bad')} role="status"><Icon name={test.ok ? 'check' : 'alert'} size={24} />{test.message}</p>}
-      <div className="row-actions">
-        <button type="button" className="btn" disabled={!!busy || (!apiKey && !hasKey)} onClick={() => void doTest()}>{busy === 'test' ? '正在试…' : '试一下能不能用'}</button>
-        <button type="button" className="btn primary" disabled={!!busy || (!apiKey && !hasKey) || (!!onSaved && !apiKey && !hasKey)} onClick={() => void doSave()}>
-          {busy === 'save' ? '保存中…' : onSaved ? '保存，下一步' : '保存'}
-        </button>
-      </div>
+    <div className="page settings-layout">
+      <nav className="set-toc" aria-label="设置目录">
+        {[...TOC, ...(desktopApp ? [['s-app', '桌面应用'] as [string, string]] : [])].map(([id, label]) => (
+          <a key={id} href={'#' + id} onClick={e => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }}>{label}</a>
+        ))}
+      </nav>
+      <section className="settings" aria-labelledby="set-title">
+        <header className="page-head"><h1 id="set-title">设置</h1></header>
+        <Section id="s-look" title="外观" desc="颜色和字的大小只记在这台设备上，手机和电脑可以不一样。">
+          <ThemePicker />
+          <div className="field" style={{ marginTop: 18 }}><span className="field-label">字的大小</span><SizePicker /></div>
+          <Toggle label="显示「她在想什么」" desc="她回话前的思考过程，默认折叠着，点开才看得到" checked={config.ui.showThinking !== false}
+            onChange={v => void save({ ui: { showThinking: v } }, true)} />
+          <Notify config={config} />
+        </Section>
+        <PetSection name={name} />
+        <Section id="s-model" title="模型" desc={`${name}用哪家的 AI 模型思考。换服务商的时候，别家的 key 会留着，换回去不用重填。`}>
+          <ModelSetup />
+        </Section>
+        <HumanSection config={config} name={name} />
+        <PersonaSection name={name} />
+        <ToolsSection config={config} />
+        <ComputerSection config={config} name={name} />
+        <ContextSection config={config} />
+        <PhoneSection />
+        {desktopApp && <AppSection />}
+      </section>
     </div>
   )
 }
 
-function ModelSection({ config }: { config: Config }) {
+function Notify({ config }: { config: Config }) {
+  const canNotify = 'Notification' in window && window.isSecureContext
   return (
-    <Section id="s-model" title="模型" desc="她用哪个 AI 模型思考。一般只要填 key，别的不用动。">
-      <KeyFields initial={config.provider} />
+    <>
+      <Toggle label="新消息提示音" checked={config.ui.sound} onChange={v => void save({ ui: { sound: v } }, true)} />
+      <Toggle label="系统通知" checked={config.ui.notifications && canNotify}
+        desc={canNotify ? '页面没在前面的时候，她找你会弹系统通知' : '手机上通过局域网打开时浏览器不允许系统通知，新消息会在页面顶上提醒你'}
+        onChange={async v => {
+          if (!canNotify) { toast('这个浏览器在这里不能弹系统通知', 'error'); return }
+          if (v && Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') {
+            toast('浏览器没给通知权限，可以在地址栏左边的设置里打开', 'error'); return
+          }
+          void save({ ui: { notifications: v } }, true)
+        }} />
+    </>
+  )
+}
+
+const KNOW_FALLBACK = [
+  { value: 'kid', label: '傻子（小孩）', desc: '懂的东西像个小孩，很多事真的不知道' },
+  { value: 'normal', label: '正常人（大学学历）', desc: '像个普通大学生，懂得挺多但不是专家' },
+  { value: 'ai', label: 'AI 助手（不设上限）', desc: '知道的都会认真告诉你' },
+]
+
+function PetSection({ name }: { name: string }) {
+  const profile = useStore(s => s.profile)
+  const [opts, setOpts] = useState<NonNullable<OnboardingQuestion['options']>>(KNOW_FALLBACK)
+  const level = useStore(s => s.knowledge)
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    api.questions().then(qs => { const k = qs.find(q => q.id === 'knowledge'); if (k?.options?.length) setOpts(k.options) }).catch(() => {})
+  }, [])
+  const pick = async (v: string) => {
+    const old = level
+    set({ knowledge: v }); setNote('')
+    try {
+      const r = await api.setKnowledge(v as Knowledge)
+      if (r?.knowledge) set({ knowledge: r.knowledge })
+      if (r?.note) setNote(r.note); else toast('改好了，下一句话开始生效')
+    } catch (e) { set({ knowledge: old }); toast(errText(e), 'error') }
+  }
+  return (
+    <Section id="s-pet" title={name} desc="她的头像和懂多少东西。">
+      <div className="avatar-row field">
+        <Avatar profile={profile} size={64} />
+        <button type="button" className="btn" onClick={() => set({ avatarPicker: true })}>换头像</button>
+      </div>
+      <fieldset className="field">
+        <legend className="field-label">她懂多少东西</legend>
+        <div className="choice-grid three">
+          {opts.map(o => (
+            <label key={o.value} className={'choice' + (level === o.value ? ' on' : '')}>
+              <input type="radio" name="knowledge" checked={level === o.value} onChange={() => void pick(o.value)} />
+              <span className="choice-title">{o.label}</span>{o.desc && <span className="choice-desc">{o.desc}</span>}
+            </label>
+          ))}
+        </div>
+        {note && <p className="test-result ok" role="status"><Icon name="check" size={18} /><span>{note}</span></p>}
+        <small className="hint">超出这个水平的东西她是真的不懂。改了以后只换掉人设里讲「懂多少」的那一段，你自己改过的地方不动。</small>
+      </fieldset>
     </Section>
   )
 }
@@ -112,7 +147,7 @@ function HumanSection({ config, name }: { config: Config; name: string }) {
   return (
     <Section id="s-human" title="像个真人" desc={`这些决定${name}打字有多快、会不会主动找你。`}>
       <div className="field">
-        <span className="field-label" id="lbl-speed">打字速度</span>
+        <span className="field-label" id="lbl-speed">打字速度<small>大约每秒 {speed} 个字</small></span>
         <div className="slider-row">
           <span>慢慢打</span>
           <input type="range" aria-labelledby="lbl-speed" min={2} max={30} step={1} value={speed}
@@ -120,7 +155,6 @@ function HumanSection({ config, name }: { config: Config; name: string }) {
             onKeyUp={() => void save({ human: { typingSpeed: speed } }, true)} />
           <span>秒回</span>
         </div>
-        <small className="hint">大约每秒 {speed} 个字</small>
       </div>
       <fieldset className="field">
         <legend className="field-label">主动找你</legend>
@@ -133,8 +167,6 @@ function HumanSection({ config, name }: { config: Config; name: string }) {
           ))}
         </div>
       </fieldset>
-      <Toggle label="回复前先想一想" desc="更不容易说错话，但会慢一点" checked={(h as { thinking?: string }).thinking === 'low'}
-        onChange={v => void save({ human: { thinking: v ? 'low' : 'off' } } as DeepPartial<Config>, true)} />
       <Toggle label="到点就睡觉" desc="睡着的时候她不会回消息，第二天醒了再回" checked={h.respectSleep} onChange={v => void save({ human: { respectSleep: v } }, true)} />
     </Section>
   )
@@ -190,6 +222,7 @@ function ToolsSection({ config }: { config: Config }) {
           <input value={ws} onChange={e => setWs(e.target.value)} spellCheck={false} />
           <button type="button" className="btn" disabled={ws === t.workspace || !ws.trim()} onClick={() => void save({ tools: { workspace: ws.trim() } })}>保存</button>
         </div>
+        {shell()?.revealWorkspace && ws === t.workspace && <button type="button" className="link-btn" style={{ alignSelf: 'flex-start' }} onClick={() => void shell()!.revealWorkspace!()}>{shell()!.platform === 'darwin' ? '在访达里打开' : '打开这个文件夹'}</button>}
       </label>
       <fieldset className="field">
         <legend className="field-label">动你电脑上的东西之前</legend>
@@ -200,12 +233,12 @@ function ToolsSection({ config }: { config: Config }) {
           </label>
           <label className={'choice' + (t.approval === 'auto' ? ' on' : '')}>
             <input type="radio" name="approval" checked={t.approval === 'auto'} onChange={() => void save({ tools: { approval: 'auto' } }, true)} />
-            <span className="choice-title">不用问</span><span className="choice-desc">她自己决定。省事，但她可能会改错东西</span>
+            <span className="choice-title">不用问</span><span className="choice-desc">她自己决定。省事，但她可能会改错东西。点赞、评论这类别人能看到的事，还是每次都会问你</span>
           </label>
         </div>
       </fieldset>
       <label className="field">
-        <span className="field-label">搜索服务的 key（可以不填）</span>
+        <span className="field-label">搜索服务的 key<small>可以不填</small></span>
         <div className="inline-input">
           <input type="password" autoComplete="off" value={sk} onChange={e => setSk(e.target.value)} placeholder={t.searchKey ? `已填（${t.searchKey}）` : '不填也能搜，只是结果少一点'} />
           <button type="button" className="btn" disabled={!sk} onClick={() => void save({ tools: { searchKey: sk } }).then(ok => ok && setSk(''))}>保存</button>
@@ -215,32 +248,65 @@ function ToolsSection({ config }: { config: Config }) {
   )
 }
 
-function DisplaySection({ config }: { config: Config }) {
-  const pct = config.ui.fontScale > 3
-  const [scale, setScale] = useState(Math.round((pct ? config.ui.fontScale / 100 : config.ui.fontScale || 1) * 100))
-  const canNotify = 'Notification' in window && window.isSecureContext
-  const commit = () => void save({ ui: { fontScale: pct ? scale : scale / 100 } }, true)
+const MINUTES = [10, 20, 30, 60, 120]
+
+function ComputerSection({ config, name }: { config: Config; name: string }) {
+  const c = config.computer ?? { enabled: true, desktop: false, maxMinutes: 30 }
+  const selfStart = !!(c as { selfStart?: boolean }).selfStart
+  const [st, setSt] = useState<ComputerStatus | null>(null)
+  const [ask, setAsk] = useState(false)
+  const load = () => { api.computer().then(setSt).catch(() => setSt(null)) }
+  useEffect(load, [c.enabled, c.desktop])
+  useEffect(() => { const f = () => { if (!document.hidden) load() }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f) }, [])
+  const sh = shell()
+  const Perm = ({ s }: { s?: { ok: boolean; why?: string } }) => !s ? null : (
+    <p className="perm"><Icon name={s.ok ? 'check' : 'alert'} size={16} /><span className={s.ok ? 'ok' : 'bad'}>{s.ok ? '准备好了' : '还不能用'}</span>{s.why && <span>{s.why}</span>}</p>
+  )
   return (
-    <Section id="s-display" title="看着舒服" desc="字太小就往右拉。">
-      <div className="field">
-        <span className="field-label" id="lbl-fs">字号 {scale}%</span>
-        <div className="slider-row">
-          <span style={{ fontSize: '1rem' }}>字</span>
-          <input type="range" aria-labelledby="lbl-fs" min={100} max={160} step={10} value={scale}
-            onChange={e => { const v = Number(e.target.value); setScale(v); applyFontScale(v) }} onPointerUp={commit} onKeyUp={commit} />
-          <span style={{ fontSize: '1.6rem' }}>字</span>
+    <Section id="s-computer" title="电脑操作" desc={`${name}可以自己刷抖音、逛 B 站，边看边在聊天里跟你说感受。点赞、评论、关注这些别人看得到的事，每次都会先问你；她不会输密码，也不会付钱。`}>
+      <Toggle label="她自己的浏览器窗口" checked={c.enabled} onChange={v => void save({ computer: { enabled: v } }, true)}
+        desc="一个单独的窗口，和你自己的浏览器分开，登录也是分开的。要登录的网站，她会叫你来扫码。" />
+      {c.enabled && <Perm s={st?.browser} />}
+      <Toggle label="让她用你真正的屏幕" checked={c.desktop}
+        onChange={v => v ? setAsk(true) : void save({ computer: { desktop: false } }, true)}
+        desc="默认关着。打开以后，她能看到你屏幕上的所有东西，也能动你的鼠标和键盘。" />
+      {c.desktop && (
+        <>
+          <Perm s={st?.desktop} />
+          {st && !st.desktop.ok && sh?.openPrivacySettings && (
+            <div className="row-actions" style={{ marginBottom: 8 }}>
+              <button type="button" className="btn small" onClick={() => void sh.openPrivacySettings!('screen')}>打开「屏幕录制」权限</button>
+              <button type="button" className="btn small" onClick={() => void sh.openPrivacySettings!('accessibility')}>打开「辅助功能」权限</button>
+            </div>
+          )}
+        </>
+      )}
+      <fieldset className="field" style={{ marginTop: 10 }}>
+        <legend className="field-label">每次最多用多久</legend>
+        <div className="presets" role="radiogroup">
+          {[...new Set([...MINUTES, c.maxMinutes])].sort((a, b) => a - b).map(m => (
+            <button key={m} type="button" role="radio" aria-checked={c.maxMinutes === m} className={'preset' + (c.maxMinutes === m ? ' on' : '')}
+              onClick={() => void save({ computer: { maxMinutes: m } }, true)}>{m >= 60 ? `${m / 60} 小时` : `${m} 分钟`}</button>
+          ))}
         </div>
-      </div>
-      <Toggle label="新消息提示音" checked={config.ui.sound} onChange={v => void save({ ui: { sound: v } }, true)} />
-      <Toggle label="系统通知" checked={config.ui.notifications && canNotify}
-        desc={canNotify ? '页面没打开的时候，她找你会弹系统通知' : '手机上通过局域网打开时浏览器不允许系统通知，新消息会在页面顶上提醒你'}
-        onChange={async v => {
-          if (!canNotify) { toast('这个浏览器在这里不能弹系统通知', 'error'); return }
-          if (v && Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') {
-            toast('浏览器没给通知权限，可以在地址栏左边的设置里打开', 'error'); return
-          }
-          void save({ ui: { notifications: v } }, true)
-        }} />
+        <small className="hint">到时间她会自己停下，跟你说说都看了什么。</small>
+      </fieldset>
+      <Toggle label="闲着的时候可以自己去刷" checked={selfStart} disabled={!c.enabled}
+        onChange={v => void save({ computer: { selfStart: v } } as DeepPartial<Config>, true)}
+        desc="默认关着。打开以后，她没事干的时候偶尔会自己去刷一会儿抖音，看到有意思的会来找你说。" />
+      {ask && (
+        <Dialog title="让她用你真正的屏幕？" onClose={() => setAsk(false)} actions={<>
+          <button type="button" className="btn danger" onClick={() => { setAsk(false); void save({ computer: { desktop: true } }, true) }}>我知道了，打开</button>
+          <button type="button" className="btn" data-autofocus onClick={() => setAsk(false)}>先不了</button>
+        </>}>
+          <div className="warn-box">
+            <p><b>她能看到你屏幕上的所有东西</b>，包括聊天、文件和网页。截图会发给你选的模型服务商。</p>
+            <p>她能动你的鼠标和键盘，可能会点错。</p>
+          </div>
+          <p>每次开始前她都会先问你。用的时候你按 Esc、动一下鼠标，或者点「停下」，她马上就停。</p>
+          <p>只是想让她刷抖音、逛网页的话，用她自己的浏览器窗口就够了，不用打开这个。</p>
+        </Dialog>
+      )}
     </Section>
   )
 }
@@ -249,21 +315,66 @@ const fmtTok = (n: number) => n >= 10000 ? (n / 10000).toFixed(n >= 100000 ? 0 :
 const PARTS: [keyof ContextStats['parts'], string, string][] = [
   ['persona', '人设', 'p1'], ['tools', '工具说明', 'p2'], ['misc', '长期记忆和前情提要', 'p3'], ['messages', '最近的聊天', 'p4'], ['reserve', '留给回复的空间', 'p5'],
 ]
+const MIN_CTX = 16_000
 
-function ContextSection() {
+function ContextSection({ config }: { config: Config }) {
   const ctx = useStore(s => s.context)
   const compaction = useStore(s => s.compaction)
   const [busy, setBusy] = useState(false)
+  const [limit, setLimit] = useState<number | null>(null)
+  const [val, setVal] = useState(config.context.maxTokens)
+  const [typed, setTyped] = useState<string | null>(null)
+  const saving = useRef(false)
   useEffect(() => { api.context().then(c => set({ context: c })).catch(() => {}) }, [])
+  useEffect(() => { if (!saving.current) setVal(config.context.maxTokens) }, [config.context.maxTokens])
+  useEffect(() => {
+    const p = config.provider
+    api.models({ providerId: p.id }).then(r => setLimit(r.models.find(m => m.id === p.model)?.contextTokens ?? null)).catch(() => setLimit(null))
+  }, [config.provider.id, config.provider.model])
+  const max = Math.max(MIN_CTX * 2, limit ?? 1_000_000)
+  const toPos = (v: number) => Math.round(1000 * Math.log(v / MIN_CTX) / Math.log(max / MIN_CTX))
+  const fromPos = (p: number) => Math.round(MIN_CTX * Math.pow(max / MIN_CTX, p / 1000) / 1000) * 1000
+  const commit = async (v: number) => {
+    const n = Math.min(max, Math.max(MIN_CTX, Math.round(v)))
+    setVal(n); setTyped(null)
+    if (n === config.context.maxTokens) return
+    saving.current = true
+    await save({ context: { maxTokens: n } }, true)
+    saving.current = false
+  }
+  const presets = [[32_000, '省钱'], [64_000, ''], [128_000, ''], [256_000, '默认'], [max, '最大']].filter(([v], i, a) => (v as number) <= max && a.findIndex(x => x[0] === v) === i) as [number, string][]
   const compact = async () => {
     setBusy(true)
     try { await api.compact() } catch (e) { toast(errText(e), 'error') }
     setBusy(false)
   }
   return (
-    <Section id="s-ctx" title="她的脑容量" desc="她每次回话都要把下面这些一起读一遍。快满的时候会自动把旧的聊天整理成记忆，不会丢重要的事。">
+    <Section id="s-ctx" title="脑容量" desc="她每次回话，都要把人设、记忆和最近的聊天一起读一遍。这里决定一次最多读多少。">
+      <div className="field">
+        <span className="field-label" id="lbl-ctx">最多记住多少<small>{limit ? `这个模型最多 ${fmtCtx(limit)}` : '这个模型的上限不清楚，太大的话服务商可能会报错'}</small></span>
+        <div className="ctx-size">
+          <input type="range" min={0} max={1000} step={1} value={toPos(val)} aria-labelledby="lbl-ctx" aria-valuetext={fmtCtx(val)}
+            onChange={e => setVal(fromPos(Number(e.target.value)))} onPointerUp={() => void commit(val)} onKeyUp={() => void commit(val)} />
+          <label className="sr-only" htmlFor="ctx-num">多少千 token</label>
+          <input id="ctx-num" type="number" min={16} max={Math.round(max / 1000)} step={1} value={typed ?? Math.round(val / 1000)}
+            onChange={e => setTyped(e.target.value)} onBlur={() => typed !== null && void commit(Number(typed) * 1000)}
+            onKeyDown={e => { if (e.key === 'Enter' && typed !== null) void commit(Number(typed) * 1000) }} />
+          <span className="hint">k</span>
+        </div>
+        <div className="presets">
+          {presets.map(([v, label]) => (
+            <button key={v} type="button" className={'preset' + (val === v ? ' on' : '')} onClick={() => void commit(v)}>{fmtCtx(v)}{label && ` ${label}`}</button>
+          ))}
+        </div>
+        <div className="explain">
+          <p><b>大概能装下 {fmtTok(Math.round(val * 1.3)).replace(' ', '')}个字的聊天。</b>k 就是千；token 是模型数文字的单位，一个汉字差不多一个 token。</p>
+          <p><b>越大</b>，她越不容易忘了前面聊过什么；但每次回话都要重新读一遍，所以会更慢、更贵。重复读的部分有缓存，便宜很多。</p>
+          <p><b>满了也不怕</b>：她会把旧的聊天整理成长期记忆，重要的事不会丢。</p>
+        </div>
+      </div>
       {!ctx ? <div className="state" role="status"><span className="spinner" />读取中…</div> : (
         <>
+          <span className="field-label">现在用了多少</span>
           <div className="ctx-bar" role="img" aria-label={`用了 ${fmtTok(ctx.used)} / ${fmtTok(ctx.max)} tokens`}>
             {PARTS.map(([k, , cls]) => <span key={k} className={cls} style={{ width: (ctx.parts[k] / ctx.max) * 100 + '%' }} />)}
           </div>
@@ -312,7 +423,7 @@ function PhoneSection() {
       {err && <p className="state" role="status">{err}</p>}
       {info && config?.server.lan !== false && (
         <div className="pair-box">
-          <img className="qr" src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(info.svg)} alt={'扫码打开 ' + info.url} width={220} height={220} />
+          <img className="qr" src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(info.svg)} alt={'扫码打开 ' + info.url} width={190} height={190} />
           <div>
             <p className="field-label">或者在手机浏览器里输入</p>
             <p className="pair-url">{info.url}</p>
@@ -329,6 +440,18 @@ function PhoneSection() {
           <p>同一个 Wi-Fi 里的设备都能看到这个页面，但没有配对码进不来。可能要重启 OpenFish 才生效。</p>
         </Dialog>
       )}
+    </Section>
+  )
+}
+
+function AppSection() {
+  const sh = shell()!
+  const [on, setOn] = useState<boolean | null>(null)
+  useEffect(() => { Promise.resolve(sh.getOpenAtLogin?.()).then(v => setOn(!!v)).catch(() => setOn(false)) }, [])
+  return (
+    <Section id="s-app" title="桌面应用">
+      <Toggle label="开机自动打开" desc="电脑一开机她就在，不用每次自己点开" checked={!!on} disabled={on === null}
+        onChange={async v => { setOn(v); try { await sh.setOpenAtLogin!(v) } catch (e) { setOn(!v); toast(errText(e), 'error') } }} />
     </Section>
   )
 }
