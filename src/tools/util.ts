@@ -32,7 +32,7 @@ export function expandHome(p: string): string {
 }
 
 export function workspaceDir(app: App): string {
-  const w = path.resolve(expandHome(app.config.get().tools.workspace || '~/OpenFish'))
+  const w = path.resolve(expandHome(app.config.get().tools.workspace || '~/OpenFish-files'))
   fs.mkdirSync(w, { recursive: true })
   return realpathLoose(w)
 }

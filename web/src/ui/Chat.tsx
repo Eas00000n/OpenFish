@@ -280,7 +280,7 @@ function ApprovalCard({ a }: { a: Approval }) {
   const profile = useStore(s => s.profile)
   return (
     <div className={'approval' + (decided ? ' decided' : '')} role="group" aria-label={`${petName(profile)}想做一件事，需要你同意`}>
-      <div className="approval-head"><Icon name="alert" size={26} /><span>{petName(profile)}想{a.title}</span></div>
+      <div className="approval-head"><Icon name="alert" size={26} /><span>{petName(profile)}{a.title.startsWith("想") ? "" : "想"}{a.title}</span></div>
       <p className="approval-risk">这件事{RISK[a.risk] ?? '需要你点头'}。</p>
       {a.detail && <pre className="approval-detail">{a.detail}</pre>}
       {decided ? (

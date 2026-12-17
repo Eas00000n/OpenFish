@@ -102,7 +102,7 @@ export function Live({ side }: { side: boolean }) {
         {status && (
           <div className="meters">
             <Meter label="精力" value={status.energy} tone="kelp" />
-            <Meter label="饿了" value={status.hunger} tone="lamp" />
+            <Meter label="饿了" value={status.hunger} tone="food" />
             <Meter label="亲近" value={status.affection} tone="coral" />
           </div>
         )}
@@ -112,7 +112,7 @@ export function Live({ side }: { side: boolean }) {
             <ul className="work">
               {recent.map(t => (
                 <li key={t.id} className={t.state}>
-                  {t.state === 'running' ? <span className="spinner" aria-hidden="true" /> : <Icon name="check" size={20} />}
+                  {t.state === 'running' ? <span className="spinner" aria-hidden="true" /> : <Icon name={t.state === "denied" || t.state === "error" ? "alert" : "check"} size={20} />}
                   <span>{t.label}</span>
                   <span className="when">{t.state === 'running' ? '进行中' : ago(t.endedAt!, now)}</span>
                 </li>

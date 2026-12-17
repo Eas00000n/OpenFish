@@ -86,7 +86,7 @@ function useAlerts(desktop: boolean) {
   }, [desktop])
 }
 
-const TABS: [Tab, string, IconName][] = [['chat', '聊天', 'chat'], ['live', '她在干嘛', 'whale'], ['memory', '记忆', 'shell'], ['settings', '设置', 'gear']]
+const TABS: [Tab, string, IconName][] = [['chat', '聊天', 'chat'], ['live', '直播', 'whale'], ['memory', '记忆', 'shell'], ['settings', '设置', 'gear']]
 
 function Toasts() {
   const toasts = useStore(s => s.toasts)

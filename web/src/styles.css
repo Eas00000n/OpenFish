@@ -328,7 +328,7 @@ h1, h2, h3 { line-height: 1.3; margin: 0; font-weight: 700; letter-spacing: .01e
 .meter-track { height: 12px; border-radius: 99px; background: rgba(147, 188, 255, .12); overflow: hidden; margin-top: 4px; }
 .meter-fill { height: 100%; border-radius: inherit; transition: width 1s var(--ease); }
 .meter-fill.kelp { background: var(--kelp); }
-.meter-fill.lamp { background: var(--lamp); }
+.meter-fill.food { background: var(--lamp); }
 .meter-fill.coral { background: var(--coral); }
 .live-block h3 { font-size: 1.1rem; margin-bottom: 8px; color: var(--text-2); font-weight: 600; }
 .work { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -559,7 +559,8 @@ input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--lamp); heigh
   .group { gap: 10px; }
   .bubbles { max-width: 84%; }
   .bubble { padding: 10px 16px; }
-  .tools { padding-left: 40px; }
+  .tools { padding-left: 0; }
+  .tool-label { white-space: normal; text-align: left; }
   .approval { margin-left: 0; }
   .sticker { width: 140px; height: 140px; }
   .pics.n2 { grid-template-columns: repeat(2, 1fr); }
