@@ -15,6 +15,7 @@
     "dist:x64": "node scripts/build.mjs --web && electron-builder --mac --x64",
     "dist:win": "node scripts/build.mjs --web && electron-builder --win --x64",
     "e2e": "node test/e2e.mjs",
+    "multi": "node test/multi-pets.mjs",
     "smoke": "node test/smoke-packaged.mjs",
     "upgrade": "node test/upgrade-packaged.mjs"
   },

@@ -76,6 +76,9 @@ function validate(body: any): string | null {
 }
 
 function argsFor(tool: Tool, words: string): Record<string, unknown> {
+  // [mock:args:{"setting":"context_length","value":"512k"}] gives the arguments exactly
+  const forced = words.match(/\[mock:args:(\{.*?\})\]/)
+  if (forced) try { return JSON.parse(forced[1]) } catch {}
   if (tool.function.name === 'use_skill') return { name: 'openfish-help', file: words.slice(0, 40) } // questions about herself
   const props = tool.function.parameters?.properties ?? {}
   const need = new Set<string>([...(tool.function.parameters?.required ?? []), ...Object.keys(props).filter((k) => /query|path|content|url|text/.test(k))])
