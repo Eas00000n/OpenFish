@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { after, before, test } from 'node:test'
+import { makeApp } from './helpers.ts'
+
+const unix = process.platform !== 'win32'
+let t: ReturnType<typeof makeApp>
+before(() => (t = makeApp()))
+after(() => t.cleanup())
+
+test('runs in the workspace, always asks, returns exit code', async () => {
+  const a = t.ask('run_command', { command: 'ls' })
+  assert.equal(a?.risk, 'command')
+  assert.match(a!.detail, /ls/)
+  let r = await t.run('run_command', { command: unix ? 'pwd; echo 你好' : 'cd & echo 你好' })
+  assert.ok(!r.isError, r.text)
+  assert.ok(r.text.includes(fs.realpathSync(t.ws)) && r.text.includes('你好'), r.text)
+  r = await t.run('run_command', { command: 'exit 3' })
+  assert.ok(r.isError && /退出码 3/.test(r.text))
+})
+
+test('no secrets in the environment', async () => {
+  process.env.OPENFISH_API_KEY = 'sk-test-should-not-leak'
+  process.env.SOME_TOKEN = 'tok-should-not-leak'
+  try {
+    const r = await t.run('run_command', { command: unix ? 'env' : 'set' })
+    assert.doesNotMatch(r.text, /should-not-leak/)
+    assert.match(r.text, /PATH=/i)
+  } finally {
+    delete process.env.OPENFISH_API_KEY
+    delete process.env.SOME_TOKEN
+  }
+})
+
+test('timeout kills the whole process group; output is capped', { skip: !unix }, async () => {
+  const marker = path.join(t.ws, 'marker')
+  const started = Date.now()
+  const r = await t.run('run_command', { command: `(sleep 2; touch ${marker}) & sleep 30`, timeout: 1 })
+  assert.ok(Date.now() - started < 5000)
+  assert.match(r.text, /超过 1 秒/)
+  await new Promise((res) => setTimeout(res, 2500))
+  assert.ok(!fs.existsSync(marker), 'background child was killed too')
+  const big = await t.run('run_command', { command: 'yes 海苔 | head -n 100000' })
+  assert.ok(big.text.length < 25_000)
+  assert.match(big.text, /中间省略/)
+})
+
+test('stop signal ends the command', { skip: !unix }, async () => {
+  const ac = new AbortController()
+  setTimeout(() => ac.abort(), 300)
+  const r = await t.run('run_command', { command: 'sleep 30' }, ac.signal)
+  assert.match(r.text, /叫停/)
+})
