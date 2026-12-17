@@ -33,6 +33,7 @@ export interface Life extends LifeApi {
   plan(ts?: number): DayPlan
   proactiveLog(limit?: number): ProRecord[]
   setAvatar(urlOrEmoji: string): PetProfile
+  setName(name: string): PetProfile
   knowledge(): KnowledgeLevel
   setKnowledge(level: KnowledgeLevel): string
   lang(): Lang
@@ -468,6 +469,35 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       try { app.config.patch({ lang: l }) } catch { /* core may own this */ }
       if (!getKv('profile', null)) return ''
       return getKv('personaEdited', false) ? t('她以后用这种语言说话；你改过的人设留着，只加了一段说明说话语言') : t('她以后用这种语言说话，下一段聊天开始时生效')
+    },
+    setName(name: string) {
+      const p = getKv<PetProfile | null>('profile', null)
+      if (!p) throw new Error(t('她还没孵出来，先完成孵化再改名字'))
+      const v = String(name ?? '').trim().replace(/\s+/g, ' ')
+      if (!v || [...v].length > 20 || /[<>「」"“”\n]/.test(v)) throw new Error(t('名字要 1 到 20 个字，不能有引号和尖括号'))
+      const old = p.name
+      if (v === old) return p
+      // the name where it stands as a name; plain text too when the old name is not a single common character
+      const swap = (s: string) => {
+        // i18n-ok: the quote marks around her name in the persona
+        let r = s.split(`「${old}」`).join(`「${v}」`).split(`"${old}"`).join(`"${v}"`).split(`“${old}”`).join(`“${v}”`)
+        if ([...old].length >= 2) r = r.split(old).join(v)
+        return r
+      }
+      sheet = { ...sheet, name: v }
+      setKv('sheet', sheet)
+      // the persona keeps every word the user wrote, only the name changes; it is read again when the next segment starts
+      const persona = getKv<string | null>('persona', null)
+      if (persona) setKv('persona', swap(persona))
+      const character = getKv<string | null>('character', null)
+      if (character) setKv('character', swap(character))
+      const next = { ...p, name: v }
+      setKv('profile', next)
+      try {
+        app.memory?.add({ kind: 'self', text: tl('我以前叫「{old}」，后来{U}给我改名叫「{name}」了', { old, name: v, U: U() }), importance: 6 } as Parameters<App['memory']['add']>[0])
+      } catch (e) { app.log('life', '记不住旧名字', String(e)) }
+      emitStatus(true)
+      return next
     },
     setAvatar(urlOrEmoji: string) {
       const p = getKv<PetProfile | null>('profile', null)
