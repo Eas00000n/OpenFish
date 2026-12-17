@@ -101,12 +101,12 @@ export function shape(raw: string, o: ShapeOpts): Shaped {
   }
 }
 
-/** How long she "types" before this bubble shows. typingSpeed 1 is normal, 2 twice as fast. */
+/** How long she "types" before this bubble shows. typingSpeed: characters per second (settings: 2-30, default 9). */
 export function typingDelay(text: string, index: number, o: ShapeOpts): number {
-  const speed = o.typingSpeed > 0 ? o.typingSpeed : 1
+  const speed = o.typingSpeed > 0 ? o.typingSpeed : 9
   const code = (text.match(/```[\s\S]*?```/g) ?? []).join('').length
   const chars = text.length - code + code * 0.15
-  let ms = (350 + chars * 160) / speed
+  let ms = 350 + chars * 1000 / speed
   if (index === 0) ms *= 0.6 // the model already took a while to think
   ms *= 0.8 + o.rand() * 0.45
   if (o.drowsy) ms = ms * 1.4 + (index === 0 ? 3000 + o.rand() * 6000 : 0)

@@ -161,3 +161,13 @@ test('nowNote is short, changes every message, carries the serious notes', async
   assert.doesNotMatch(f.life.nowNote(), /认真对待/)
   assert.equal(dayKey(f.clock.t), '2026-12-17')
 })
+
+test('nowNote for a message she sends first counts the gap from the last exchange', async () => {
+  const f = fakeApp()
+  await f.life.hatch({})
+  f.clock.t = new Date(2026, 11, 16, 11, 0).getTime()
+  f.life.onUserMessage('出门了')
+  f.clock.t += 5 * HOUR
+  assert.match(f.life.nowNote(), /距上次聊天5 小时/)
+  assert.match(f.life.nowNote(), /这阵子/)
+})

@@ -159,7 +159,8 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const t = now()
     const d = new Date(t)
     const v = vitals(t)
-    const from = S.gapFrom
+    // answering a message: the gap before it; speaking first: the gap since anyone last said something
+    const from = t - S.lastUserTs < 5 * MIN ? S.gapFrom : Math.max(S.lastUserTs, S.lastPetTs)
     const gap = from ? `，距上次聊天${gapText(t - from)}` : '，你们第一次聊天'
     const woken = v.block.asleep && S.wokeAt >= v.block.start
     const doing = woken ? (v.block.end - v.block.start < 3 * HOUR ? '你在睡午觉，被消息叫醒了' : '你本来在睡觉，被消息吵醒了') : `你在${v.block.text.replace(/^在/, '')}`
@@ -211,7 +212,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   function shapeReply(raw: string) {
     const t = now()
     const out = shape(raw, {
-      typingSpeed: app.config.get().human?.typingSpeed ?? 1, rand,
+      typingSpeed: app.config.get().human?.typingSpeed ?? 9, rand,
       serious: !!S.crisisAt && t - S.crisisAt < DAY, drowsy: t < S.drowsyUntil && respectSleep(),
     })
     if (out.moodDelta) {

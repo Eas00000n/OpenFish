@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { shape } from '../../src/life/shape.ts'
 import { rng } from '../../src/life/util.ts'
 
-const o = (x: Partial<Parameters<typeof shape>[1]> = {}) => ({ typingSpeed: 1, rand: rng(1), serious: false, drowsy: false, ...x })
+const o = (x: Partial<Parameters<typeof shape>[1]> = {}) => ({ typingSpeed: 9, rand: rng(1), serious: false, drowsy: false, ...x })
 const texts = (raw: string, x = {}) => shape(raw, o(x)).bubbles.map(b => b.text)
 
 test('bubbles split on // lines and tolerate sloppy separators', () => {
@@ -71,7 +71,7 @@ test('typing delays grow with length, follow typingSpeed, get sleepy', () => {
   const [short] = d('嗯'), [long] = d('今天下午我去楼下转了一圈，回来的时候发现钥匙忘在屋里了')
   assert.ok(short < long, `${short} < ${long}`)
   assert.ok(short >= 400 && long <= 6000)
-  const [slow] = d('今天下午我去楼下转了一圈', { typingSpeed: 0.5 }), [fast] = d('今天下午我去楼下转了一圈', { typingSpeed: 2 })
+  const [slow] = d('今天下午我去楼下转了一圈', { typingSpeed: 3 }), [fast] = d('今天下午我去楼下转了一圈', { typingSpeed: 20 })
   assert.ok(fast < slow)
   const [drowsy] = d('嗯', { drowsy: true })
   assert.ok(drowsy > 3000)
