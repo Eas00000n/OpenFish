@@ -29,11 +29,11 @@ function isoDay(s: unknown): string | undefined {
   return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : short(s, 20)
 }
 
+// Bing's RSS <pubDate> is when Bing last crawled the page, not when it was written: left out on purpose.
 export function parseBingRss(xml: string): Hit[] {
   return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => {
     const tag = (t: string) => decodeEntities(new RegExp(`<${t}>([\\s\\S]*?)</${t}>`).exec(m[1])?.[1] ?? '')
-    const pub = /(\d{1,2}) (\d{1,2})月 (\d{4})/.exec(tag('pubDate')) // localized: "周四, 17 12月 2026 07:19:00 GMT"
-    return { title: stripTags(tag('title')), url: tag('link').trim(), snippet: stripTags(tag('description')), date: pub ? `${pub[3]}-${pub[2].padStart(2, '0')}-${pub[1].padStart(2, '0')}` : isoDay(tag('pubDate')) }
+    return { title: stripTags(tag('title')), url: tag('link').trim(), snippet: stripTags(tag('description')) }
   })
 }
 
@@ -65,12 +65,13 @@ export function parse360(html: string): Hit[] {
   return hits
 }
 
-// Bing's RSS output: plain XML, works abroad and (redirected to cn.bing.com) in mainland China
+// Bing's RSS output, plain XML. cn.bing.com: reachable in mainland China and abroad; www.bing.com gave
+// unrelated results for Chinese queries when tested (2026-12) through a foreign exit.
 const bing: Source = {
   name: '必应',
   async search(q, n, recent, _k, signal) {
     const f = recent ? `&filters=${encodeURIComponent(`ex1:"ez${{ day: 1, week: 2, month: 3 }[recent]}"`)}` : ''
-    return parseBingRss(await getText(`https://www.bing.com/search?format=rss&count=${n}&q=${encodeURIComponent(q)}${f}`, signal))
+    return parseBingRss(await getText(`https://cn.bing.com/search?format=rss&count=${n}&q=${encodeURIComponent(q)}${f}`, signal))
   },
 }
 
@@ -115,6 +116,14 @@ const bocha: Source = {
   },
 }
 
+/** Some engines answer suspected bots with random results: at least one hit must share a word with the query. */
+export function relevant(q: string, hits: Hit[]): boolean {
+  const hay = hits.map((h) => `${h.title} ${h.snippet} ${h.url}`).join(' ').toLowerCase()
+  const words = q.toLowerCase().match(/[a-z0-9]{3,}|[\u3400-\u9fff]+/g) ?? []
+  if (!words.length) return true
+  return words.some((w) => (/^[a-z0-9]/.test(w) ? hay.includes(w) : [...w].some((_, i) => i + 2 <= w.length ? hay.includes(w.slice(i, i + 2)) : w.length === 1 && hay.includes(w))))
+}
+
 export const FREE_SOURCES: Source[] = [bing, duckduckgo, so360]
 const KEYED: Record<string, Source> = { tavily, brave, bocha }
 
@@ -129,8 +138,8 @@ export async function search(app: App, q: string, n: number, recent: Recent, sig
       const hits = (await s.search(q, n, recent, searchKey, AbortSignal.any([signal, AbortSignal.timeout(15_000)])))
         .filter((h) => h.url.startsWith('http') && h.title)
         .slice(0, n)
-      if (hits.length) return { source: s.name, hits, tried }
-      tried.push(`${s.name}没结果`)
+      if (hits.length && relevant(q, hits)) return { source: s.name, hits, tried }
+      tried.push(hits.length ? `${s.name}结果对不上` : `${s.name}没结果`)
     } catch (e) {
       tried.push(`${s.name}${e instanceof BotWall ? '要人机验证' : `出错（${short(errText(e), 40)}）`}`)
       app.log('tools.search', `${s.name} 失败`, errText(e))

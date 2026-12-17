@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import zlib from 'node:zlib'
 import { after, before, test } from 'node:test'
 import { isPrivateIp, netPolicy, setProxy } from '../../src/tools/net.ts'
-import { BotWall, parse360, parseBingRss, parseDdg, search, type Source } from '../../src/tools/search.ts'
+import { BotWall, parse360, parseBingRss, parseDdg, relevant, search, type Source } from '../../src/tools/search.ts'
 import { makeApp } from './helpers.ts'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
@@ -119,7 +119,7 @@ test('goes through an http proxy when one is set', async () => {
 
 test('search parsers', () => {
   const rss = '<rss><channel><item><title>Node.js &amp; SQLite</title><link>https://nodejs.org/</link><description>运行 &lt;b&gt;JS&lt;/b&gt;</description><pubDate>周四, 17 12月 2026 07:19:00 GMT</pubDate></item></channel></rss>'
-  assert.deepEqual(parseBingRss(rss), [{ title: 'Node.js & SQLite', url: 'https://nodejs.org/', snippet: '运行 JS', date: '2026-12-17' }])
+  assert.deepEqual(parseBingRss(rss), [{ title: 'Node.js & SQLite', url: 'https://nodejs.org/', snippet: '运行 JS' }])
   const ddg = '<div class="result results_links results_links_deep web-result "><h2><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1&amp;rut=x">Ex <b>A</b></a></h2><a class="result__snippet" href="x">snip <b>pet</b></a></div>'
   assert.deepEqual(parseDdg(ddg), [{ title: 'Ex A', url: 'https://example.com/a?b=1', snippet: 'snip pet' }])
   const so = '<h3 class="res-title " > <a  href="https://www.so.com/link?m=x" data-mdurl="https://app.mi.com/d"  target="_blank"><em>大蓝鲸</em>-小米</a></h3>    <p class="res-desc"><span class="gray">2026年11月20日&nbsp;-&nbsp;</span><span data-result-summary><em>大蓝鲸</em>App</span></p>'
@@ -137,4 +137,12 @@ test('search falls back past bot walls and empty sources; tool output', async ()
   assert.equal(none.hits.length, 0)
   assert.equal(t.tools.get('web_search')!.label({ query: '明天天气' }), '搜网页：明天天气')
   assert.ok((await t.run('web_search', { query: '  ' })).isError)
+})
+
+test('unrelated results count as no results', () => {
+  const h = (title: string) => [{ title, url: 'https://x.example/', snippet: '' }]
+  assert.ok(relevant('蓝鲸 每天吃多少', h('蓝鲸一天能吃4吨磷虾')))
+  assert.ok(!relevant('蓝鲸 每天吃多少', h('Xshell 安全高效的 SSH 客户端')))
+  assert.ok(relevant('node sqlite', h('Using SQLite in Node')))
+  assert.ok(!relevant('node sqlite', h('Casio calculator')))
 })
