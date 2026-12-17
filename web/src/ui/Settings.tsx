@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type ComputerStatus, type Knowledge } from '../api.ts'
-import type { Config, ContextStats, DeepPartial, OnboardingQuestion } from '../api.ts'
+import type { Config, ContextStats, OnboardingQuestion } from '../api.ts'
 import { errText, saveSettings as save, set, toast, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { petName } from '../util.ts'
@@ -252,7 +252,7 @@ const MINUTES = [10, 20, 30, 60, 120]
 
 function ComputerSection({ config, name }: { config: Config; name: string }) {
   const c = config.computer ?? { enabled: true, desktop: false, maxMinutes: 30 }
-  const selfStart = !!(c as { selfStart?: boolean }).selfStart
+  const selfStart = !!c.selfStart
   const [st, setSt] = useState<ComputerStatus | null>(null)
   const [ask, setAsk] = useState(false)
   const load = () => { api.computer().then(setSt).catch(() => setSt(null)) }
@@ -292,7 +292,7 @@ function ComputerSection({ config, name }: { config: Config; name: string }) {
         <small className="hint">到时间她会自己停下，跟你说说都看了什么。</small>
       </fieldset>
       <Toggle label="闲着的时候可以自己去刷" checked={selfStart} disabled={!c.enabled}
-        onChange={v => void save({ computer: { selfStart: v } } as DeepPartial<Config>, true)}
+        onChange={v => void save({ computer: { selfStart: v } }, true)}
         desc="默认关着。打开以后，她没事干的时候偶尔会自己去刷一会儿抖音，看到有意思的会来找你说。" />
       {ask && (
         <Dialog title="让她用你真正的屏幕？" onClose={() => setAsk(false)} actions={<>
