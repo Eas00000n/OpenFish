@@ -111,11 +111,12 @@ export function Settings() {
   )
 }
 
-/** Which pet the first group is about, and a way to switch to another one. */
+/** Which pet the first group is about, and 「换一条鱼」 when there are several (her help text names it). */
 function PetHead({ name }: { name: string }) {
   const profile = useStore(s => s.profile)
   const petId = useStore(s => s.petId)
-  const pets = useStore(s => s.pets).filter(p => p.onboarded)
+  const all = useStore(s => s.pets)
+  const pets = all.filter(p => p.onboarded)
   return (
     <header className="set-group-head">
       <Avatar profile={profile} size={44} />
@@ -125,8 +126,8 @@ function PetHead({ name }: { name: string }) {
       </div>
       {pets.length > 1 && (
         <label className="set-pet-switch">
-          <span className="sr-only">{t('换一条鱼')}</span>
-          <select value={petId} onChange={e => focusPet(e.target.value)} aria-label={t('换一条鱼')}>
+          <span>{t('换一条鱼')}</span>
+          <select value={petId} onChange={e => focusPet(e.target.value)}>
             {pets.map(p => <option key={p.id} value={p.id}>{petName(p.profile)}</option>)}
           </select>
         </label>
@@ -496,7 +497,7 @@ function SkillsSection() {
       ))}
       <details className="adv">
         <summary>{t('怎么加自己的技能')}</summary>
-        <p className="hint">{t('在 OpenFish 的数据文件夹里有一个 skills 文件夹（没有就自己建一个）。每个技能放一个文件夹，里面一个 SKILL.md：开头写上 name 和 description，下面写正文。')}</p>
+        <p className="hint">{t('OpenFish 的数据文件夹里有一个 skills 文件夹，没有就自己建一个（电脑版小鲸鱼菜单里的「打开数据文件夹」能打开数据文件夹）。每个技能放一个文件夹，里面一个 SKILL.md：开头写上 name 和 description，下面写正文。')}</p>
         <p className="hint">{t('只能放文字，每个文件不超过 64 KB。她只会读，不会运行里面的任何程序。放进去以后重新打开这一页就能看到。')}</p>
       </details>
     </Section>
