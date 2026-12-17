@@ -4,17 +4,18 @@ import type { Config, ModelInfo, ProviderPreset, ThinkingLevel } from '../api.ts
 import { errText, saveSettings, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { openExternal } from '../shell.ts'
+import { t } from '../i18n.ts'
 
-export const LEVELS: Record<ThinkingLevel, [string, string]> = {
-  off: ['不想', '直接回，最快也最省'],
-  low: ['想一下', '回之前稍微想想，不容易说错'],
-  medium: ['认真想', '慢一点，想得更周全'],
-  high: ['想很久', '最慢也最贵，适合难题'],
-}
+export const LEVELS = (): Record<ThinkingLevel, [string, string]> => ({
+  off: [t('不想'), t('直接回，最快也最省')],
+  low: [t('想一下'), t('回之前稍微想想，不容易说错')],
+  medium: [t('认真想'), t('慢一点，想得更周全')],
+  high: [t('想很久'), t('最慢也最贵，适合难题')],
+})
 const ALL: ThinkingLevel[] = ['off', 'low', 'medium', 'high']
 
 export const fmtCtx = (n?: number) => !n ? '' : n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : `${Math.round(n / 1000)}k`
-const bare = (name: string) => name.replace(/（默认）$/, '') // the list says which one is the default; sentences don't need it
+const bare = (name: string) => name.replace(/\s*(（默认）|（預設）|\(default\))$/i, '') // the list says which one is the default; sentences don't need it
 const host = (u: string) => { try { return new URL(u).host } catch { return '' } }
 const origin = (u: string) => { try { return new URL(u.trim()).origin.toLowerCase() } catch { return '' } }
 
@@ -108,65 +109,65 @@ export function ModelSetup({ onDone, onBack, setup }: { onDone?: () => void; onB
     return [...first, ...(cur && !first.includes(cur) ? [cur] : []), ...list.filter(p => p.id === 'custom' && p !== cur)]
   }, [list, q, all, pid])
 
-  if (!list) return listErr ? <p className="state error" role="alert">{listErr}</p> : <div className="state" role="status"><span className="spinner" />正在读服务商列表…</div>
+  if (!list) return listErr ? <p className="state error" role="alert">{listErr}</p> : <div className="state" role="status"><span className="spinner" />{t('正在读服务商列表…')}</div>
 
   return (
     <div className="fields">
       <fieldset className="field">
-        <legend className="field-label">用哪家的模型</legend>
+        <legend className="field-label">{t('用哪家的模型')}</legend>
         {list.length > 8 && all && (
           <div className="search" style={{ marginBottom: 8 }}>
             <Icon name="search" size={18} />
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="搜服务商，比如 通义、Kimi、OpenRouter" aria-label="搜服务商" />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder={t('搜服务商，比如 通义、Kimi、OpenRouter')} aria-label={t('搜服务商')} />
           </div>
         )}
         <div className="prov-grid" role="radiogroup">
           {shown.map(p => (
             <button key={p.id} type="button" role="radio" aria-checked={p.id === pid} className={'prov' + (p.id === pid ? ' on' : '')} onClick={() => pick(p)}>
               <b>{p.name}</b>
-              <small>{p.id === 'custom' ? '任何 OpenAI 兼容的接口' : !p.needsKey ? '在你电脑上运行，不用 key' : host(p.baseUrl)}</small>
+              <small>{p.id === 'custom' ? t('任何 OpenAI 兼容的接口') : !p.needsKey ? t('在你电脑上运行，不用 key') : host(p.baseUrl)}</small>
             </button>
           ))}
-          {shown.length === 0 && <p className="hint">没找到。可以选「自定义」，自己填接口地址。</p>}
+          {shown.length === 0 && <p className="hint">{t('没找到。可以选「自定义」，自己填接口地址。')}</p>}
         </div>
-        {list.length > 8 && !all && <button type="button" className="link-btn prov-more" onClick={() => setAll(true)}>还有 {list.length - shown.length} 家，展开看看</button>}
+        {list.length > 8 && !all && <button type="button" className="link-btn prov-more" onClick={() => setAll(true)}>{t('还有 {n} 家，展开看看', { n: list.length - shown.length })}</button>}
       </fieldset>
 
       {preset && (needsKey || preset.keyUrl) && pid !== 'custom' && (
         <div className="key-help">
-          <p>{preset.keyUrl ? <>到 {bare(preset.name)} 的网站注册、充一点钱，再创建一个 API key。{preset.keyHint && <>它一般是 {preset.keyHint}。</>}</> : preset.keyHint}</p>
-          {preset.keyUrl && <button type="button" className="btn small" onClick={() => openExternal(preset.keyUrl)}><Icon name="external" size={16} />打开 {bare(preset.name)} 拿 key</button>}
+          <p>{preset.keyUrl ? <>{t('到 {name} 的网站注册、充一点钱，再创建一个 API key。', { name: bare(preset.name) })}{preset.keyHint && <>{t('它一般是 {hint}。', { hint: preset.keyHint })}</>}</> : preset.keyHint}</p>
+          {preset.keyUrl && <button type="button" className="btn small" onClick={() => openExternal(preset.keyUrl)}><Icon name="external" size={16} />{t('打开 {name} 拿 key', { name: bare(preset.name) })}</button>}
         </div>
       )}
 
       {pid === 'custom' && (
         <label className="field">
-          <span className="field-label">接口地址</span>
-          <input value={baseUrl} onChange={e => { setBase(e.target.value); setTest(null) }} spellCheck={false} placeholder="比如 http://localhost:11434/v1" />
+          <span className="field-label">{t('接口地址')}</span>
+          <input value={baseUrl} onChange={e => { setBase(e.target.value); setTest(null) }} spellCheck={false} placeholder={t('比如 http://localhost:11434/v1')} />
         </label>
       )}
 
       <label className="field">
-        <span className="field-label">API key{!needsKey && <small>可以不填</small>}</span>
+        <span className="field-label">API key{!needsKey && <small>{t('可以不填')}</small>}</span>
         <input type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={e => { setKey(e.target.value); setTest(null) }}
-          placeholder={stored ? `已经填过了（${stored}），不换就留空` : preset?.keyHint || '把 key 贴到这里'} />
-        <small className="hint">key 只存在你自己的电脑上，只会发给 {host(baseUrl) || '这家服务商'}。</small>
+          placeholder={stored ? t('已经填过了（{key}），不换就留空', { key: stored }) : preset?.keyHint || t('把 key 贴到这里')} />
+        <small className="hint">{t('key 只存在你自己的电脑上，只会发给 {host}。', { host: host(baseUrl) || t('这家服务商') })}</small>
       </label>
 
       <ModelPicker value={model} onChange={m => { setModel(m); setTest(null) }} models={models.list} loading={models.loading} source={models.source} />
       <div className="model-meta" aria-live="polite">
-        {info?.contextTokens && <span className="tag">上下文 {fmtCtx(info.contextTokens)}</span>}
-        {info?.vision !== undefined && <span className={'tag' + (info.vision ? ' accent' : '')}>{info.vision ? '能看图' : '看不了图'}</span>}
-        {!info && model && <span>列表里没有这个名字，也可以直接用，先试一下能不能连上</span>}
+        {info?.contextTokens && <span className="tag">{t('上下文 {size}', { size: fmtCtx(info.contextTokens) })}</span>}
+        {info?.vision !== undefined && <span className={'tag' + (info.vision ? ' accent' : '')}>{info.vision ? t('能看图') : t('看不了图')}</span>}
+        {!info && model && <span>{t('列表里没有这个名字，也可以直接用，先试一下能不能连上')}</span>}
       </div>
 
       {levels.length > 1 && (
         <fieldset className="field">
-          <legend className="field-label">回复前想多久</legend>
+          <legend className="field-label">{t('回复前想多久')}</legend>
           <div className="levels" role="radiogroup">
             {levels.map(l => (
               <button key={l} type="button" role="radio" aria-checked={thinking === l} className={'level' + (thinking === l ? ' on' : '')} onClick={() => setThinking(l)}>
-                <b>{LEVELS[l][0]}</b><small>{LEVELS[l][1]}</small>
+                <b>{LEVELS()[l][0]}</b><small>{LEVELS()[l][1]}</small>
               </button>
             ))}
           </div>
@@ -175,11 +176,11 @@ export function ModelSetup({ onDone, onBack, setup }: { onDone?: () => void; onB
 
       {pid !== 'custom' && (
         <details className="adv">
-          <summary>换接口地址（一般不用动）</summary>
+          <summary>{t('换接口地址（一般不用动）')}</summary>
           <label className="field">
-            <span className="field-label">接口地址</span>
+            <span className="field-label">{t('接口地址')}</span>
             <input value={baseUrl} onChange={e => { setBase(e.target.value); setTest(null) }} spellCheck={false} />
-            {preset && baseUrl !== preset.baseUrl && <button type="button" className="link-btn" style={{ alignSelf: 'flex-start' }} onClick={() => setBase(preset.baseUrl)}>改回 {host(preset.baseUrl)}</button>}
+            {preset && baseUrl !== preset.baseUrl && <button type="button" className="link-btn" style={{ alignSelf: 'flex-start' }} onClick={() => setBase(preset.baseUrl)}>{t('改回 {host}', { host: host(preset.baseUrl) })}</button>}
           </label>
         </details>
       )}
@@ -187,22 +188,22 @@ export function ModelSetup({ onDone, onBack, setup }: { onDone?: () => void; onB
       {test && (
         <div className={'test-result ' + (test.ok ? 'ok' : 'bad')} role="status">
           <Icon name={test.ok ? 'check' : 'alert'} size={20} />
-          <span><b>{test.ok ? '能用' : '没连上'}</b>{test.message.replace(/\s*✓$/, '')}</span>
+          <span><b>{test.ok ? t('能用') : t('没连上')}</b>{test.message.replace(/\s*✓$/, '')}</span>
         </div>
       )}
       <div className="row-actions">
-        {onBack && <button type="button" className="btn ghost" onClick={onBack}>上一步</button>}
+        {onBack && <button type="button" className="btn ghost" onClick={onBack}>{t('上一步')}</button>}
         {onBack && <span className="grow" />}
         <button type="button" className="btn" disabled={!!busy || !ready} onClick={() => void doTest()}>
-          {busy === 'test' ? <><span className="spinner" />正在试…</> : '试一下能不能用'}
+          {busy === 'test' ? <><span className="spinner" />{t('正在试…')}</> : t('试一下能不能用')}
         </button>
         {setup ? (
           <button type="button" className="btn primary" disabled={!!busy || !ready} onClick={() => void (changed ? doSave() : onDone?.())}>
-            {busy === 'save' ? '保存中…' : '下一步'}
+            {busy === 'save' ? t('保存中…') : t('下一步')}
           </button>
         ) : (
           <button type="button" className="btn primary" disabled={!!busy || !ready || !changed} onClick={() => void doSave()}>
-            {busy === 'save' ? '保存中…' : '保存'}
+            {busy === 'save' ? t('保存中…') : t('保存')}
           </button>
         )}
       </div>
@@ -225,11 +226,11 @@ function ModelPicker({ value, onChange, models, loading, source }: { value: stri
   const choose = (m: string) => { onChange(m); setOpen(false); setQ(null) }
   return (
     <div className="field combo" ref={box}>
-      <label className="field-label" htmlFor="model-in">模型
-        <small>{loading ? '正在问服务商有哪些模型…' : source === 'live' ? `服务商那边有 ${models.length} 个` : models.length ? '常用的几个，也可以自己填' : '自己填模型名'}</small>
+      <label className="field-label" htmlFor="model-in">{t('模型')}
+        <small>{loading ? t('正在问服务商有哪些模型…') : source === 'live' ? t('服务商那边有 {n} 个', { n: models.length }) : models.length ? t('常用的几个，也可以自己填') : t('自己填模型名')}</small>
       </label>
       <input id="model-in" role="combobox" aria-expanded={open} aria-controls="model-list" aria-autocomplete="list" autoComplete="off" spellCheck={false}
-        value={q ?? value} placeholder="搜一下，或者直接填模型名"
+        value={q ?? value} placeholder={t('搜一下，或者直接填模型名')}
         onFocus={() => { setOpen(true); setHi(0) }}
         onChange={e => { setQ(e.target.value); onChange(e.target.value); setOpen(true); setHi(0) }}
         onKeyDown={e => {
@@ -240,11 +241,11 @@ function ModelPicker({ value, onChange, models, loading, source }: { value: stri
         }} />
       {open && (shown.length > 0 || loading) && (
         <ul className="combo-list" id="model-list" role="listbox">
-          {loading && !shown.length && <li className="combo-empty">读取中…</li>}
+          {loading && !shown.length && <li className="combo-empty">{t('读取中…')}</li>}
           {shown.map((m, i) => (
             <li key={m.id} role="option" aria-selected={i === hi} className="combo-opt" onPointerDown={e => { e.preventDefault(); choose(m.id) }} onMouseEnter={() => setHi(i)}>
               <span className="grow">{m.name && m.name !== m.id ? <>{m.name} <small>{m.id}</small></> : m.id}</span>
-              {m.vision && <span className="tag accent">能看图</span>}
+              {m.vision && <span className="tag accent">{t('能看图')}</span>}
               {m.contextTokens && <span className="tag">{fmtCtx(m.contextTokens)}</span>}
               {m.id === value && <Icon name="check" size={16} />}
             </li>

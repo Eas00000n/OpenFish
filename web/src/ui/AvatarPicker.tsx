@@ -4,6 +4,7 @@ import { errText, set, setProfile, toast, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { isUrl } from '../util.ts'
 import { Dialog } from './Viewer.tsx'
+import { t } from '../i18n.ts'
 
 export type AvatarChoice = { id: string; url: string } | { fileId: string; url: string } | { emoji: string; url: string }
 const EMOJI = ['🐱', '🐶', '🐰', '🦊', '🐼', '🐧', '🐻', '🐹', '🦖', '🐸', '🐙', '🦄', '🐳', '🍄', '🐤', '🦦']
@@ -24,26 +25,26 @@ export function AvatarChooser({ value, onPick, emoji }: { value: string; onPick:
   return (
     <div>
       <div className="dlg-section">
-        <h3>选一个</h3>
-        {!list && <div className="state" role="status"><span className="spinner" />正在拿头像…</div>}
+        <h3>{t('选一个')}</h3>
+        {!list && <div className="state" role="status"><span className="spinner" />{t('正在拿头像…')}</div>}
         {err && <p className="hint">{err}</p>}
-        <div className="av-grid" role="radiogroup" aria-label="头像">
-          {current && <AvOpt url={current} name="现在用的" on onClick={() => {}} />}
+        <div className="av-grid" role="radiogroup" aria-label={t('头像')}>
+          {current && <AvOpt url={current} name={t('现在用的')} on onClick={() => {}} />}
           {pics.map(p => <AvOpt key={p.id} url={p.url} name={p.name} on={same(p)} onClick={() => onPick({ id: p.id, url: p.url })} />)}
           <button type="button" className="av-upload" onClick={() => fileIn.current?.click()}>
-            <span style={{ display: 'grid', justifyItems: 'center', gap: 2 }}><Icon name="upload" size={22} />自己的图</span>
+            <span style={{ display: 'grid', justifyItems: 'center', gap: 2 }}><Icon name="upload" size={22} />{t('自己的图')}</span>
           </button>
         </div>
         <input ref={fileIn} type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) setFile(f); e.target.value = '' }} />
       </div>
       {emoji && (
         <div className="dlg-section">
-          <h3>或者用一个 emoji</h3>
+          <h3>{t('或者用一个 emoji')}</h3>
           <div className="emoji-row">
             {EMOJI.map(e => (
               <button key={e} type="button" className={'emoji-btn' + (value === e ? ' on' : '')} aria-pressed={value === e} onClick={() => onPick({ emoji: e, url: '' })}>{e}</button>
             ))}
-            <input className="emoji-btn" style={{ width: 96, fontSize: '1rem' }} value={own} maxLength={4} placeholder="别的" aria-label="自己输入一个 emoji"
+            <input className="emoji-btn" style={{ width: 96, fontSize: '1rem' }} value={own} maxLength={4} placeholder={t('别的')} aria-label={t('自己输入一个 emoji')}
               onChange={e => setOwn(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && own.trim()) onPick({ emoji: own.trim(), url: '' }) }} />
           </div>
         </div>
@@ -76,11 +77,11 @@ function Cropper({ file, onCancel, onDone }: { file: File; onCancel: () => void;
       const s = BOX / Math.min(i.width, i.height)
       setPos({ x: (BOX - i.width * s) / 2, y: (BOX - i.height * s) / 2 })
     }
-    i.onerror = () => { toast('这张图片打不开，换一张试试', 'error'); onCancel() }
+    i.onerror = () => { toast(t('这张图片打不开，换一张试试'), 'error'); onCancel() }
     i.src = url.current
     return () => URL.revokeObjectURL(url.current)
   }, [file])
-  if (!img) return <div className="state" role="status"><span className="spinner" />正在打开图片…</div>
+  if (!img) return <div className="state" role="status"><span className="spinner" />{t('正在打开图片…')}</div>
   const base = BOX / Math.min(img.width, img.height)
   const scale = base * zoom
   const clampWith = (x: number, y: number, s: number) => ({ x: Math.min(0, Math.max(BOX - img.width * s, x)), y: Math.min(0, Math.max(BOX - img.height * s, y)) })
@@ -98,7 +99,7 @@ function Cropper({ file, onCancel, onDone }: { file: File; onCancel: () => void;
       const k = OUT / BOX
       g.drawImage(img, pos.x * k, pos.y * k, img.width * scale * k, img.height * scale * k)
       const blob = await new Promise<Blob | null>(r => c.toBlob(r, 'image/webp', 0.9)) ?? await new Promise<Blob | null>(r => c.toBlob(r, 'image/png'))
-      if (!blob) throw new Error('图片处理失败')
+      if (!blob) throw new Error(t('图片处理失败'))
       const ref = await api.upload(blob)
       onDone({ fileId: ref.id, url: ref.url })
     } catch (e) { toast(errText(e), 'error') }
@@ -106,7 +107,7 @@ function Cropper({ file, onCancel, onDone }: { file: File; onCancel: () => void;
   }
   return (
     <div className="crop">
-      <div className="crop-box" aria-label="拖动图片，让脸在圆圈里"
+      <div className="crop-box" aria-label={t('拖动图片，让脸在圆圈里')}
         onPointerDown={e => { (e.target as HTMLElement).setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, px: pos.x, py: pos.y } }}
         onPointerMove={e => { const d = drag.current; if (d) setPos(clamp(d.px + e.clientX - d.x, d.py + e.clientY - d.y)) }}
         onPointerUp={() => { drag.current = null }}
@@ -114,14 +115,14 @@ function Cropper({ file, onCancel, onDone }: { file: File; onCancel: () => void;
         <img src={url.current} alt="" style={{ width: img.width * scale, height: img.height * scale, transform: `translate(${pos.x}px, ${pos.y}px)` }} />
       </div>
       <div className="slider-row">
-        <span>小</span>
-        <input type="range" min={1} max={4} step={0.01} value={zoom} aria-label="放大" onChange={e => setZ(Number(e.target.value))} />
-        <span>大</span>
+        <span>{t('小')}</span>
+        <input type="range" min={1} max={4} step={0.01} value={zoom} aria-label={t('放大')} onChange={e => setZ(Number(e.target.value))} />
+        <span>{t('大')}</span>
       </div>
-      <p className="hint" style={{ margin: 0 }}>拖动图片，让她的脸在圆圈里</p>
+      <p className="hint" style={{ margin: 0 }}>{t('拖动图片，让她的脸在圆圈里')}</p>
       <div className="row-actions">
-        <button type="button" className="btn" onClick={onCancel}>换一张</button>
-        <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{busy ? '上传中…' : '用这张'}</button>
+        <button type="button" className="btn" onClick={onCancel}>{t('换一张')}</button>
+        <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{busy ? t('上传中…') : t('用这张')}</button>
       </div>
     </div>
   )
@@ -139,9 +140,9 @@ export function AvatarDialog() {
   const close = () => set({ avatarPicker: false })
   const value = profile.avatar || '/art/avatar.webp'
   return (
-    <Dialog title={`给${profile.name}换个头像`} onClose={close} wide actions={<button type="button" className="btn" onClick={close}>关掉</button>}>
+    <Dialog title={t('给{name}换个头像', { name: profile.name })} onClose={close} wide actions={<button type="button" className="btn" onClick={close}>{t('关掉')}</button>}>
       <AvatarChooser value={value} emoji={!isUrl(value)} onPick={async c => {
-        try { await applyAvatar(c); toast('头像换好了'); close() } catch (e) { toast(errText(e), 'error') }
+        try { await applyAvatar(c); toast(t('头像换好了')); close() } catch (e) { toast(errText(e), 'error') }
       }} />
     </Dialog>
   )

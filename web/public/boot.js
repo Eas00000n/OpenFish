@@ -12,5 +12,9 @@
   var bg = { light: '#ffffff', dark: '#171717', navy: '#071330' }[theme]
   var m = document.querySelector('meta[name="theme-color"]')
   if (m) m.setAttribute('content', bg)
+  // language: the last choice on this device, else the browser's (the page fixes it once config.ui.language is known)
+  var lang = ls['openfish:lang'], nav = ((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase()
+  if (lang !== 'zh-CN' && lang !== 'zh-TW' && lang !== 'en') lang = nav.indexOf('zh') === 0 ? (/hant|-tw|-hk|-mo/.test(nav) ? 'zh-TW' : 'zh-CN') : 'en'
+  d.setAttribute('lang', lang)
   if (window.openfishShell || /[?&]shell=desktop/.test(location.search)) d.setAttribute('data-shell', 'desktop')
 })()

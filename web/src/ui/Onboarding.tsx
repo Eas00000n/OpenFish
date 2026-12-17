@@ -6,8 +6,9 @@ import { Icon } from '../icons.tsx'
 import { Avatar } from './Avatar.tsx'
 import { SwimFish } from './Live.tsx'
 import { ModelSetup } from './ModelSetup.tsx'
-import { SizePicker, ThemePicker } from './Look.tsx'
+import { LangHeading, LangPicker, SizePicker, ThemePicker } from './Look.tsx'
 import { applyAvatar, AvatarChooser, type AvatarChoice } from './AvatarPicker.tsx'
+import { t } from '../i18n.ts'
 
 const refresh = async () => { try { applyBoot(await api.boot()) } catch { /* boot() shows offline */ } }
 
@@ -19,7 +20,7 @@ export function KeyStep() {
       <div className="setup">
         <header className="setup-top">
           <img src="/art/avatar.webp" alt="" />
-          <div><h1>先给她接上脑子</h1><p>她要用一个 AI 模型来思考和说话。选一家服务商，填上 key 就行。</p></div>
+          <div><h1>{t('先给她接上脑子')}</h1><p>{t('她要用一个 AI 模型来思考和说话。选一家服务商，填上 key 就行。')}</p></div>
         </header>
         <section className="setup-card">{config ? <ModelSetup setup onDone={() => void boot()} /> : <div className="state"><span className="spinner" /></div>}</section>
       </div>
@@ -28,7 +29,8 @@ export function KeyStep() {
 }
 
 type Step = 'look' | 'model' | 'ask' | 'avatar'
-const STEPS: [Step, string][] = [['look', '外观'], ['model', '模型'], ['ask', '认识她'], ['avatar', '头像']]
+const STEPS: Step[] = ['look', 'model', 'ask', 'avatar']
+const stepName = (s: Step) => ({ look: t('外观'), model: t('模型'), ask: t('认识她'), avatar: t('头像') })[s]
 
 /** First run: look, model, the questions, her avatar, then she hatches. */
 export function Setup() {
@@ -41,7 +43,7 @@ export function Setup() {
   const [born, setBorn] = useState<{ profile: PetProfile; intro: string } | null>(null)
   const [hatching, setHatching] = useState(false)
   const [err, setErr] = useState('')
-  const at = STEPS.findIndex(s => s[0] === step)
+  const at = STEPS.indexOf(step)
 
   const loadQs = () => {
     setErr('')
@@ -61,7 +63,7 @@ export function Setup() {
       let r = await api.hatch(a)
       if (avatar) {
         try { await applyAvatar(avatar); r = { ...r, profile: { ...r.profile, avatar: avatar.url || ('emoji' in avatar ? avatar.emoji : r.profile.avatar) } } }
-        catch (e) { toast('头像没换成：' + errText(e), 'error') }
+        catch (e) { toast(t('头像没换成：{reason}', { reason: errText(e) }), 'error') }
       }
       await new Promise(res => setTimeout(res, Math.max(0, 2200 - (Date.now() - started))))
       setBorn(r)
@@ -78,35 +80,36 @@ export function Setup() {
         {step === 'look' && <div className="onb-banner" aria-hidden="true"><img src="/art/banner.webp" alt="" /></div>}
         <header className="setup-top">
           {step !== 'look' && <img src="/art/avatar.webp" alt="" />}
-          <div><h1>{step === 'ask' ? '她还在蛋里' : '先把她的小窝准备好'}</h1><p>{step === 'look' ? '她马上就要从蛋里出来了。四步就好，之后都能在设置里改。' : '四步就好，之后都能在设置里改。'}</p></div>
+          <div><h1>{step === 'ask' ? t('她还在蛋里') : t('先把她的小窝准备好')}</h1><p>{step === 'look' ? t('她马上就要从蛋里出来了。四步就好，之后都能在设置里改。') : t('四步就好，之后都能在设置里改。')}</p></div>
         </header>
-        <ol className="steps-bar" aria-label={`第 ${at + 1} 步，一共 ${STEPS.length} 步`}>
-          {STEPS.map(([id, label], k) => <li key={id} className={k < at ? 'done' : k === at ? 'cur' : ''} aria-current={k === at ? 'step' : undefined}><span>{label}</span></li>)}
+        <ol className="steps-bar" aria-label={t('第 {n} 步，一共 {total} 步', { n: at + 1, total: STEPS.length })}>
+          {STEPS.map((id, k) => <li key={id} className={k < at ? 'done' : k === at ? 'cur' : ''} aria-current={k === at ? 'step' : undefined}><span>{stepName(id)}</span></li>)}
         </ol>
 
         {step === 'look' && (
           <section className="setup-card" aria-labelledby="st-look">
-            <h2 id="st-look">挑一个看着舒服的样子</h2>
-            <p className="set-desc">颜色和字的大小只记在这台设备上，手机和电脑可以不一样。</p>
+            <div className="setup-sub" style={{ marginTop: 0, marginBottom: 22 }}><LangHeading id="onb-lang" /><LangPicker id="onb-lang" /></div>
+            <h2 id="st-look">{t('挑一个看着舒服的样子')}</h2>
+            <p className="set-desc">{t('颜色和字的大小只记在这台设备上，手机和电脑可以不一样。')}</p>
             <ThemePicker />
-            <div className="setup-sub"><h3>字的大小</h3><SizePicker /></div>
+            <div className="setup-sub"><h3>{t('字的大小')}</h3><SizePicker /></div>
           </section>
         )}
         {step === 'model' && (
           <section className="setup-card" aria-labelledby="st-model">
-            <h2 id="st-model">给她接上脑子</h2>
-            <p className="set-desc">她要用一个 AI 模型来思考和说话。选一家服务商，填上 key 就行；不知道选哪个，就用 DeepSeek。</p>
+            <h2 id="st-model">{t('给她接上脑子')}</h2>
+            <p className="set-desc">{t('她要用一个 AI 模型来思考和说话。选一家服务商，填上 key 就行；不知道选哪个，就用 DeepSeek。')}</p>
             {config ? <ModelSetup setup onBack={() => setStep('look')} onDone={() => { void refresh(); setStep('ask') }} /> : <div className="state"><span className="spinner" /></div>}
           </section>
         )}
         {step === 'ask' && (qs ? (
           <Questions qs={qs} i={qi} setI={setQi} answers={answers} setAnswers={setAnswers} onBack={() => setStep('model')} onDone={() => setStep('avatar')} />
-        ) : err ? <div className="state error" role="alert"><p>{err}</p><button className="btn" type="button" onClick={loadQs}>再试一次</button></div>
-          : <div className="state" role="status"><span className="spinner" />准备中…</div>)}
+        ) : err ? <div className="state error" role="alert"><p>{err}</p><button className="btn" type="button" onClick={loadQs}>{t('再试一次')}</button></div>
+          : <div className="state" role="status"><span className="spinner" />{t('准备中…')}</div>)}
         {step === 'avatar' && (
           <section className="setup-card" aria-labelledby="st-av">
-            <h2 id="st-av">她长什么样</h2>
-            <p className="set-desc">{whale ? '选一个头像，或者用你自己的图。以后点她的头像还能再换。' : '选一个 emoji 或者图片当她的头像。以后点她的头像还能再换。'}</p>
+            <h2 id="st-av">{t('她长什么样')}</h2>
+            <p className="set-desc">{whale ? t('选一个头像，或者用你自己的图。以后点她的头像还能再换。') : t('选一个 emoji 或者图片当她的头像。以后点她的头像还能再换。')}</p>
             <AvatarChooser value={avatar ? (avatar.url || ('emoji' in avatar ? avatar.emoji : '')) : ''} emoji={!whale} onPick={setAvatar} />
             {err && <p className="state error" role="alert">{err}</p>}
           </section>
@@ -114,12 +117,12 @@ export function Setup() {
 
         {step !== 'model' && step !== 'ask' && (
           <div className="setup-actions">
-            {at > 0 && <button type="button" className="btn" onClick={() => setStep(STEPS[at - 1][0])}>上一步</button>}
+            {at > 0 && <button type="button" className="btn" onClick={() => setStep(STEPS[at - 1])}>{t('上一步')}</button>}
             <span className="grow" />
-            {step === 'avatar' && !avatar && <button type="button" className="btn ghost" onClick={() => void hatch()}>先用默认的</button>}
+            {step === 'avatar' && !avatar && <button type="button" className="btn ghost" onClick={() => void hatch()}>{t('先用默认的')}</button>}
             {step === 'look'
-              ? <button type="button" className="btn primary" onClick={() => setStep('model')}>下一步</button>
-              : <button type="button" className="btn primary big" disabled={!avatar} onClick={() => void hatch()}>让她孵出来</button>}
+              ? <button type="button" className="btn primary" onClick={() => setStep('model')}>{t('下一步')}</button>
+              : <button type="button" className="btn primary big" disabled={!avatar} onClick={() => void hatch()}>{t('让她孵出来')}</button>}
           </div>
         )}
       </div>
@@ -135,13 +138,13 @@ function Hatching({ born }: { born: { profile: PetProfile; intro: string } | nul
         <Egg progress={1} hatching={!born} hatched={!!born} />
         {born && <Avatar profile={born.profile} size={168} className="hatch-avatar" />}
       </div>
-      {!born && <p className="hatch-wait" role="status">蛋在动了，她马上就出来……</p>}
+      {!born && <p className="hatch-wait" role="status">{t('蛋在动了，她马上就出来……')}</p>}
       {born && (
         <div className="born" role="status">
           <h1 className="born-name">{born.profile.name}</h1>
           {born.profile.tagline && <p className="born-tag">{born.profile.tagline}</p>}
           <p className="born-intro">{born.intro}</p>
-          <button type="button" className="btn primary big" onClick={() => void boot()}>去跟她说话</button>
+          <button type="button" className="btn primary big" onClick={() => void boot()}>{t('去跟她说话')}</button>
         </div>
       )}
     </main>
@@ -196,29 +199,29 @@ function Questions({ qs, i, setI, answers, setAnswers, onBack, onDone }: {
     <div className="ask">
       <aside className="egg-side">
         <Egg progress={i / qs.length} />
-        <p className="egg-note" aria-live="polite">{i === 0 ? '回答几个问题，她就会长成你想要的样子' : i < qs.length / 2 ? '蛋壳裂开一点了' : '快出来了'}</p>
+        <p className="egg-note" aria-live="polite">{i === 0 ? t('回答几个问题，她就会长成你想要的样子') : i < qs.length / 2 ? t('蛋壳裂开一点了') : t('快出来了')}</p>
         <div className="dots" aria-hidden="true">
           {qs.map((_, k) => <i key={k} className={k < i ? 'done' : k === i ? 'cur' : ''} />)}
         </div>
       </aside>
       <form className="question" onSubmit={e => { e.preventDefault(); if (!blocked) next() }}>
-        <p className="q-step">第 {i + 1} 题，共 {qs.length} 题</p>
+        <p className="q-step">{t('第 {n} 题，共 {total} 题', { n: i + 1, total: qs.length })}</p>
         <h1 id="q-title">{q.title}</h1>
         {q.hint && <p className="q-hint">{q.hint}</p>}
         <QuestionInput q={q} value={val} onChange={setVal} answers={answers} qs={qs} />
         {q.id === 'species' && val === 'custom' && (
           <label className="field custom-species">
-            <span className="field-label">她是什么生物？</span>
-            <input className="q-text" value={(answers.speciesCustom as string) ?? ''} autoFocus maxLength={40} placeholder="比如：企鹅、小恐龙、蘑菇精"
+            <span className="field-label">{t('她是什么生物？')}</span>
+            <input className="q-text" value={(answers.speciesCustom as string) ?? ''} autoFocus maxLength={40} placeholder={t('比如：企鹅、小恐龙、蘑菇精')}
               onChange={e => setAnswers(a => ({ ...a, speciesCustom: e.target.value }))} />
           </label>
         )}
         <div className="q-actions">
-          <button type="button" className="btn" onClick={() => i > 0 ? setI(i - 1) : onBack()}>{i > 0 ? '上一题' : '上一步'}</button>
+          <button type="button" className="btn" onClick={() => i > 0 ? setI(i - 1) : onBack()}>{i > 0 ? t('上一题') : t('上一步')}</button>
           <span className="grow" />
-          {q.optional && empty && !last && <button type="button" className="btn ghost" onClick={next}>跳过</button>}
-          {!last && <button type="button" className="btn ghost" onClick={onDone}>后面的都随她</button>}
-          <button type="submit" className="btn primary" disabled={blocked}>{last ? '下一步：选头像' : '下一题'}</button>
+          {q.optional && empty && !last && <button type="button" className="btn ghost" onClick={next}>{t('跳过')}</button>}
+          {!last && <button type="button" className="btn ghost" onClick={onDone}>{t('后面的都随她')}</button>}
+          <button type="submit" className="btn primary" disabled={blocked}>{last ? t('下一步：选头像') : t('下一题')}</button>
         </div>
       </form>
     </div>
@@ -234,7 +237,7 @@ function ruledOut(q: OnboardingQuestion, o: Opt, answers: Answers, qs: Onboardin
     const picked = other.options?.find(x => x.value === ans)
     if (!picked) continue
     if (o.excludes?.[other.id]?.includes(String(ans)) || picked.excludes?.[q.id]?.includes(o.value))
-      return `你已经选了「${picked.label}」，这两个不能一起选`
+      return t('你已经选了「{label}」，这两个不能一起选', { label: picked.label })
   }
   return ''
 }

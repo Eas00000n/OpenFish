@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.ts'
 import { boot, errText, useStore } from '../store.ts'
+import { t } from '../i18n.ts'
 
 export function Pair() {
   const [pin, setPin] = useState('')
@@ -28,13 +29,13 @@ export function Pair() {
     <main className="onb center">
       <form className="onb-card narrow" onSubmit={e => { e.preventDefault(); if (pin.trim().length >= 4) void submit() }}>
         <img className="pair-avatar" src="/art/stickers/peek.webp" alt="" width={150} height={150} />
-        <h1>先配个对</h1>
-        <p className="onb-lead">在电脑上打开 OpenFish，进「设置」里的「手机配对」，那里有一串配对码。把它输到下面。</p>
-        <label className="sr-only" htmlFor="pin">配对码</label>
+        <h1>{t('先配个对')}</h1>
+        <p className="onb-lead">{t('在电脑上打开 OpenFish，进「设置」里的「手机配对」，那里有一串配对码。把它输到下面。')}</p>
+        <label className="sr-only" htmlFor="pin">{t('配对码')}</label>
         <input id="pin" className="pin-input" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={pin}
-          onChange={e => setPin(e.target.value.replace(/\D/g, ''))} autoFocus placeholder="配对码" />
+          onChange={e => setPin(e.target.value.replace(/\D/g, ''))} autoFocus placeholder={t('配对码')} />
         {err && <p className="state error" role="alert">{err}</p>}
-        <button type="submit" className="btn primary big" disabled={busy || pin.trim().length < 4}>{busy ? '配对中…' : '配对'}</button>
+        <button type="submit" className="btn primary big" disabled={busy || pin.trim().length < 4}>{busy ? t('配对中…') : t('配对')}</button>
       </form>
     </main>
   )
@@ -47,11 +48,11 @@ export function Offline() {
     <main className="onb center">
       <div className="onb-card narrow">
         <img className="pair-avatar" src="/art/stickers/sleepy.webp" alt="" width={150} height={150} />
-        <h1>找不到她了</h1>
-        <p className="onb-lead">{err || '连不上 OpenFish。'}</p>
-        <p>看看电脑上的 OpenFish 是不是还开着。如果是用手机打开的，确认手机和电脑连的是同一个 Wi-Fi。</p>
+        <h1>{t('找不到她了')}</h1>
+        <p className="onb-lead">{err || t('连不上 OpenFish。')}</p>
+        <p>{t('看看电脑上的 OpenFish 是不是还开着。如果是用手机打开的，确认手机和电脑连的是同一个 Wi-Fi。')}</p>
         <button type="button" className="btn primary big" disabled={busy} onClick={async () => { setBusy(true); await boot(); setBusy(false) }}>
-          {busy ? '正在连…' : '再连一次'}
+          {busy ? t('正在连…') : t('再连一次')}
         </button>
       </div>
     </main>

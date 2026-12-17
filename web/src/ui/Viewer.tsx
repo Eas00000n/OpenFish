@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ImageRef } from '../api.ts'
 import { Icon } from '../icons.tsx'
 import { onBack } from '../back.ts'
+import { t } from '../i18n.ts'
 
 function useModal(onClose: () => void) {
   const box = useRef<HTMLDivElement>(null)
@@ -40,14 +41,14 @@ export function Viewer({ images, start, onClose }: { images: ImageRef[]; start: 
     return () => window.removeEventListener('keydown', key)
   }, [images.length])
   return (
-    <div className="viewer" role="dialog" aria-modal="true" aria-label="看图片" ref={box} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      {bad[i] ? <p>这张图片打不开了</p> : <img src={images[i].url} alt="" onClick={onClose} onError={() => setBad(b => ({ ...b, [i]: true }))} />}
-      <button type="button" className="viewer-close" onClick={onClose} aria-label="关掉"><Icon name="close" size={30} /></button>
+    <div className="viewer" role="dialog" aria-modal="true" aria-label={t('看图片')} ref={box} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+      {bad[i] ? <p>{t('这张图片打不开了')}</p> : <img src={images[i].url} alt="" onClick={onClose} onError={() => setBad(b => ({ ...b, [i]: true }))} />}
+      <button type="button" className="viewer-close" onClick={onClose} aria-label={t('关掉')}><Icon name="close" size={30} /></button>
       {images.length > 1 && (
         <div className="viewer-nav">
-          <button type="button" className="btn" disabled={i === 0} onClick={() => setI(i - 1)}>上一张</button>
+          <button type="button" className="btn" disabled={i === 0} onClick={() => setI(i - 1)}>{t('上一张')}</button>
           <span>{i + 1} / {images.length}</span>
-          <button type="button" className="btn" disabled={i === images.length - 1} onClick={() => setI(i + 1)}>下一张</button>
+          <button type="button" className="btn" disabled={i === images.length - 1} onClick={() => setI(i + 1)}>{t('下一张')}</button>
         </div>
       )}
     </div>

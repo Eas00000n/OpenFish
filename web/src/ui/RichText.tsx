@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts'
 import { useState, type ReactNode } from 'react'
 
 // Just enough markdown for chat: ``` code blocks ```, `inline code`, **bold**, links. Built as React nodes, never HTML.
@@ -42,8 +43,8 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   return (
     <div className="code">
       <div className="code-bar">
-        <span>{lang || '代码'}</span>
-        {window.isSecureContext && <button type="button" className="link-btn" onClick={copy}>{copied ? '复制好了' : '复制'}</button>}
+        <span>{lang || t('代码')}</span>
+        {window.isSecureContext && <button type="button" className="link-btn" onClick={copy}>{copied ? t('复制好了') : t('复制')}</button>}
       </div>
       <pre><code>{code}</code></pre>
     </div>

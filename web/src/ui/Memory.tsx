@@ -5,12 +5,13 @@ import { errText, toast, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { dayLabel, hm, petName } from '../util.ts'
 import { Dialog } from './Viewer.tsx'
+import { t } from '../i18n.ts'
 
-const KINDS: [MemoryKind, string][] = [
-  ['profile', '关于你'], ['preference', '你的喜好'], ['relationship', '你们之间'], ['promise', '说好的事'],
-  ['event', '发生过的事'], ['self', '她自己'], ['skill', '她学会的'],
+const KINDS = (): [MemoryKind, string][] => [
+  ['profile', t('关于你')], ['preference', t('你的喜好')], ['relationship', t('你们之间')], ['promise', t('说好的事')],
+  ['event', t('发生过的事')], ['self', t('她自己')], ['skill', t('她学会的')],
 ]
-const kindName = (k: MemoryKind) => KINDS.find(x => x[0] === k)?.[1] ?? k
+const kindName = (k: MemoryKind) => KINDS().find(x => x[0] === k)?.[1] ?? k
 
 function useDebounced<T>(v: T, ms: number) {
   const [d, setD] = useState(v)
@@ -24,10 +25,10 @@ export function Memory() {
   return (
     <section className="page" aria-labelledby="mem-title">
       <header className="page-head">
-        <h1 id="mem-title">{petName(profile)}的记忆</h1>
-        <div className="seg" role="tablist" aria-label="看什么">
-          <button type="button" role="tab" aria-selected={tab === 'mem'} onClick={() => setTab('mem')}>她记得的事</button>
-          <button type="button" role="tab" aria-selected={tab === 'archive'} onClick={() => setTab('archive')}>翻聊天记录</button>
+        <h1 id="mem-title">{t('{name}的记忆', { name: petName(profile) })}</h1>
+        <div className="seg" role="tablist" aria-label={t('看什么')}>
+          <button type="button" role="tab" aria-selected={tab === 'mem'} onClick={() => setTab('mem')}>{t('她记得的事')}</button>
+          <button type="button" role="tab" aria-selected={tab === 'archive'} onClick={() => setTab('archive')}>{t('翻聊天记录')}</button>
         </div>
       </header>
       {tab === 'mem' ? <MemoryList /> : <Archive />}
@@ -76,8 +77,8 @@ function MemoryList() {
     if (!items) return []
     const items_ = current
     const pinned = items_.filter(m => m.pinned)
-    const out: { title: string; list: MemoryItem[] }[] = pinned.length ? [{ title: '钉住的', list: pinned }] : []
-    for (const [k, name] of KINDS) {
+    const out: { title: string; list: MemoryItem[] }[] = pinned.length ? [{ title: t('钉住的'), list: pinned }] : []
+    for (const [k, name] of KINDS()) {
       const list = items_.filter(m => !m.pinned && m.kind === k).sort((a, b) => b.importance - a.importance || b.updatedAt - a.updatedAt)
       if (list.length) out.push({ title: name, list })
     }
@@ -97,7 +98,7 @@ function MemoryList() {
     try {
       await api.deleteMemory(m.id)
       setItems(list => list?.filter(x => x.id !== m.id) ?? null)
-      toast('她已经忘掉这件事了')
+      toast(t('她已经忘掉这件事了'))
     } catch (e) { toast(errText(e), 'error') }
   }
 
@@ -106,18 +107,18 @@ function MemoryList() {
       <div className="toolbar">
         <label className="search">
           <Icon name="search" size={24} />
-          <span className="sr-only">在记忆里找</span>
-          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="在记忆里找，比如：生日" />
+          <span className="sr-only">{t('在记忆里找')}</span>
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('在记忆里找，比如：生日')} />
         </label>
-        <button type="button" className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={22} />告诉她一件事</button>
+        <button type="button" className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={22} />{t('告诉她一件事')}</button>
       </div>
       {adding && <AddMemory onDone={m => { setAdding(false); if (m) setItems(list => [m, ...(list ?? [])]) }} />}
-      {err && <div className="state error" role="alert"><p>{err}</p><button type="button" className="btn" onClick={() => void load()}>再试一次</button></div>}
-      {!err && items === null && <div className="state" role="status"><span className="spinner" />正在翻她的小本子…</div>}
+      {err && <div className="state error" role="alert"><p>{err}</p><button type="button" className="btn" onClick={() => void load()}>{t('再试一次')}</button></div>}
+      {!err && items === null && <div className="state" role="status"><span className="spinner" />{t('正在翻她的小本子…')}</div>}
       {!err && items && current.length === 0 && (
         <div className="state empty">
           <img src="/art/stickers/huh.webp" alt="" width={140} height={140} />
-          <p>{dq ? `没找到和「${dq}」有关的记忆。` : `${petName(profile)}还没记住什么。多聊聊天，她会自己记下重要的事。`}</p>
+          <p>{dq ? t('没找到和「{q}」有关的记忆。', { q: dq }) : t('{name}还没记住什么。多聊聊天，她会自己记下重要的事。', { name: petName(profile) })}</p>
         </div>
       )}
       {groups.map(g => (
@@ -127,12 +128,12 @@ function MemoryList() {
         </section>
       ))}
       {forget && (
-        <Dialog title="让她忘掉这件事？" onClose={() => setForget(null)} actions={<>
-          <button type="button" className="btn danger" onClick={() => void doForget(forget)}><Icon name="trash" size={22} />忘掉</button>
-          <button type="button" className="btn" data-autofocus onClick={() => setForget(null)}>算了</button>
+        <Dialog title={t('让她忘掉这件事？')} onClose={() => setForget(null)} actions={<>
+          <button type="button" className="btn danger" onClick={() => void doForget(forget)}><Icon name="trash" size={22} />{t('忘掉')}</button>
+          <button type="button" className="btn" data-autofocus onClick={() => setForget(null)}>{t('算了')}</button>
         </>}>
           <blockquote>{forget.text}</blockquote>
-          <p>忘掉以后她就再也想不起来了，没法撤回。聊天记录里的原话还会留着。</p>
+          <p>{t('忘掉以后她就再也想不起来了，没法撤回。聊天记录里的原话还会留着。')}</p>
         </Dialog>
       )}
     </div>
@@ -152,13 +153,13 @@ function MemoryRow({ m, older, onPatch, onForget }: { m: MemoryItem; older: Memo
   }
   if (editing) return (
     <li className="mem-item editing">
-      <label className="sr-only" htmlFor={'mt-' + m.id}>记忆内容</label>
+      <label className="sr-only" htmlFor={'mt-' + m.id}>{t('记忆内容')}</label>
       <textarea id={'mt-' + m.id} value={text} onChange={e => setText(e.target.value)} rows={3} autoFocus />
       <div className="mem-edit-row">
-        <label>类别 <select value={kind} onChange={e => setKind(e.target.value as MemoryKind)}>{KINDS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+        <label>{t('类别')} <select value={kind} onChange={e => setKind(e.target.value as MemoryKind)}>{KINDS().map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
         <span className="grow" />
-        <button type="button" className="btn primary" disabled={saving || !text.trim()} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</button>
-        <button type="button" className="btn" onClick={() => { setEditing(false); setText(m.text); setKind(m.kind) }}>取消</button>
+        <button type="button" className="btn primary" disabled={saving || !text.trim()} onClick={() => void save()}>{saving ? t('保存中…') : t('保存')}</button>
+        <button type="button" className="btn" onClick={() => { setEditing(false); setText(m.text); setKind(m.kind) }}>{t('取消')}</button>
       </div>
     </li>
   )
@@ -167,20 +168,20 @@ function MemoryRow({ m, older, onPatch, onForget }: { m: MemoryItem; older: Memo
       <p className="mem-text">{m.text}</p>
       <div className="mem-meta">
         <span>{kindName(m.kind)}</span>
-        <span>{dayLabel(m.eventAt ?? m.updatedAt)}记下</span>
-        <span className="imp" aria-label={`重要程度 ${m.importance} 分（满分 10）`}>
+        <span>{t('{day}记下', { day: dayLabel(m.eventAt ?? m.updatedAt) })}</span>
+        <span className="imp" aria-label={t('重要程度 {n} 分（满分 10）', { n: m.importance })}>
           {Array.from({ length: 5 }, (_, i) => <i key={i} className={i < Math.round(m.importance / 2) ? 'on' : ''} />)}
         </span>
         <span className="grow" />
         <button type="button" className={'mini' + (m.pinned ? ' on' : '')} aria-pressed={m.pinned} onClick={() => void onPatch({ pinned: !m.pinned })}>
-          <Icon name="pin" size={20} />{m.pinned ? '已钉住' : '钉住'}
+          <Icon name="pin" size={20} />{m.pinned ? t('已钉住') : t('钉住')}
         </button>
-        <button type="button" className="mini" onClick={() => setEditing(true)}><Icon name="edit" size={20} />改</button>
-        <button type="button" className="mini danger" onClick={onForget}><Icon name="trash" size={20} />忘掉</button>
+        <button type="button" className="mini" onClick={() => setEditing(true)}><Icon name="edit" size={20} />{t('改')}</button>
+        <button type="button" className="mini danger" onClick={onForget}><Icon name="trash" size={20} />{t('忘掉')}</button>
       </div>
       {older.length > 0 && (
         <details className="mem-history">
-          <summary>以前记的（{older.length} 条）</summary>
+          <summary>{t('以前记的（{n} 条）', { n: older.length })}</summary>
           <ol>{older.map(o => <li key={o.id}><span className="when">{dayLabel(o.updatedAt)}</span>{o.text}</li>)}</ol>
         </details>
       )}
@@ -198,13 +199,13 @@ function AddMemory({ onDone }: { onDone: (m: MemoryItem | null) => void }) {
   }
   return (
     <form className="mem-item editing add" onSubmit={e => { e.preventDefault(); if (text.trim()) void save() }}>
-      <label htmlFor="add-mem" className="field-label">想让她记住什么？</label>
-      <textarea id="add-mem" value={text} onChange={e => setText(e.target.value)} rows={2} autoFocus placeholder="比如：我对芒果过敏" />
+      <label htmlFor="add-mem" className="field-label">{t('想让她记住什么？')}</label>
+      <textarea id="add-mem" value={text} onChange={e => setText(e.target.value)} rows={2} autoFocus placeholder={t('比如：我对芒果过敏')} />
       <div className="mem-edit-row">
-        <label>类别 <select value={kind} onChange={e => setKind(e.target.value as MemoryKind)}>{KINDS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+        <label>{t('类别')} <select value={kind} onChange={e => setKind(e.target.value as MemoryKind)}>{KINDS().map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
         <span className="grow" />
-        <button type="submit" className="btn primary" disabled={saving || !text.trim()}>{saving ? '记下中…' : '让她记住'}</button>
-        <button type="button" className="btn" onClick={() => onDone(null)}>取消</button>
+        <button type="submit" className="btn primary" disabled={saving || !text.trim()}>{saving ? t('记下中…') : t('让她记住')}</button>
+        <button type="button" className="btn" onClick={() => onDone(null)}>{t('取消')}</button>
       </div>
     </form>
   )
@@ -238,19 +239,19 @@ function Archive() {
       <div className="toolbar">
         <label className="search wide">
           <Icon name="search" size={24} />
-          <span className="sr-only">在所有聊天记录里找</span>
-          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="在你们说过的所有话里找" autoFocus />
+          <span className="sr-only">{t('在所有聊天记录里找')}</span>
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('在你们说过的所有话里找')} autoFocus />
         </label>
       </div>
-      {loading && <div className="state" role="status"><span className="spinner" />在找…</div>}
+      {loading && <div className="state" role="status"><span className="spinner" />{t('在找…')}</div>}
       {err && <div className="state error" role="alert"><p>{err}</p></div>}
-      {!dq && <div className="state empty"><p>输入几个字，比如一部番的名字，就能找到你们以前聊过它的地方。删掉的记忆在这里也找得到原话。</p></div>}
-      {hits && !loading && hits.length === 0 && <div className="state empty"><p>你们没聊过「{dq}」。</p></div>}
+      {!dq && <div className="state empty"><p>{t('输入几个字，比如一部番的名字，就能找到你们以前聊过它的地方。删掉的记忆在这里也找得到原话。')}</p></div>}
+      {hits && !loading && hits.length === 0 && <div className="state empty"><p>{t('你们没聊过「{q}」。', { q: dq })}</p></div>}
       {hits && hits.length > 0 && (
         <ul className="hits">
           {hits.map(h => (
             <li key={h.seq}>
-              <div className="hit-meta"><span className={'who ' + (h.role === 'user' ? 'user' : 'pet')}>{h.role === 'user' ? '你' : petName(profile)}</span><span>{dayLabel(h.ts)} {hm(h.ts)}</span></div>
+              <div className="hit-meta"><span className={'who ' + (h.role === 'user' ? 'user' : 'pet')}>{h.role === 'user' ? t('你') : petName(profile)}</span><span>{dayLabel(h.ts)} {hm(h.ts)}</span></div>
               <p className="hit-text"><Highlight text={bubbles(h.text)} q={dq} /></p>
               {h.context && h.context !== h.text && <p className="hit-ctx">{bubbles(h.context)}</p>}
             </li>
