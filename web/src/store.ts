@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { api, ApiError } from './api.ts'
-import type { AppEvent, Approval, Boot, ChatMessage, Config, ContextStats, ImageRef, LifeEvent, PetProfile, PetStatus, ToolRun } from './api.ts'
+import type { Activity, AppEvent, Approval, Boot, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, LifeEvent, PetProfile, PetStatus, ToolRun } from './api.ts'
+import { adoptServerUi, setTabIcon } from './theme.ts'
 
 // A message as the browser knows it: sending/failed ones exist only here until the server confirms them.
 export interface Msg extends ChatMessage { local?: 'sending' | 'failed'; error?: string; files?: Blob[] }
@@ -31,12 +32,20 @@ export interface State {
   newBelow: number
   tab: Tab
   toasts: Toast[]
+  activity: Activity | null // the running one, if any
+  activities: Record<string, Activity> // every activity seen, to label her remarks
+  avatarPicker: boolean
+  knowledge: string // 'kid' | 'normal' | 'ai', '' when the server does not say
+  liveOpen: boolean // desktop: the side panel with her room
 }
+
+const liveOpenSaved = (() => { try { return localStorage.getItem('openfish:live') !== '0' } catch { return true } })()
 
 let state: State = {
   phase: 'loading', local: true, bootError: '', config: null, profile: null, status: null, context: null,
   messages: [], hasMore: true, loadingOlder: false, tools: [], approvals: [], decided: {},
   typing: false, waiting: 0, conn: 'ok', compaction: 'idle', today: [], unread: 0, unseen: 0, newBelow: 0, tab: 'chat', toasts: [],
+  activity: null, activities: {}, avatarPicker: false, knowledge: '', liveOpen: liveOpenSaved,
 }
 const subs = new Set<() => void>()
 export const get = () => state
@@ -117,6 +126,15 @@ async function deliver(m: Msg) {
   }
 }
 
+export async function saveSettings(p: DeepPartial<Config>, quiet = false) {
+  try {
+    const config = await api.patchSettings(p)
+    set(s => ({ config, knowledge: config.knowledge ?? s.knowledge }))
+    if (!quiet) toast('保存好了')
+    return true
+  } catch (e) { toast(errText(e), 'error'); return false }
+}
+
 export async function stopPet() {
   try { await api.stop() } catch (e) { toast(errText(e), 'error') }
   set({ waiting: 0, typing: false })
@@ -139,6 +157,7 @@ export async function boot() {
       const msgs = await api.messages(undefined, 50)
       set({ messages: msgs, hasMore: msgs.length >= 50 })
       void refreshToday()
+      void refreshActivity()
       connect()
     }
   } catch (e) {
@@ -150,14 +169,45 @@ export async function boot() {
 export function applyBoot(b: Boot) {
   set({
     config: b.config, profile: b.profile, status: b.status, context: b.context, approvals: b.approvals ?? [], local: b.local !== false,
-    phase: !b.hasKey ? 'key' : !b.onboarded ? 'onboard' : 'ready',
+    knowledge: b.knowledge ?? get().knowledge,
+    phase: !b.onboarded ? 'onboard' : !b.hasKey ? 'key' : 'ready',
   })
-  if (b.config?.ui?.fontScale) applyFontScale(b.config.ui.fontScale)
+  adoptServerUi(b.config?.ui)
+  setTabIcon(b.profile?.avatar || '/art/avatar.webp')
 }
 
-export function applyFontScale(scale: number) {
-  const v = scale > 3 ? scale / 100 : scale // accept 1.2 or 120
-  document.documentElement.style.setProperty('--fs', String(Math.min(1.6, Math.max(1, v))))
+export function setProfile(profile: PetProfile) {
+  set({ profile })
+  setTabIcon(profile.avatar || '/art/avatar.webp')
+}
+
+export function setLiveOpen(liveOpen: boolean) {
+  set({ liveOpen })
+  try { localStorage.setItem('openfish:live', liveOpen ? '1' : '0') } catch { /* private mode */ }
+}
+
+// ---------- activity (she uses the computer, e.g. scrolls Douyin) ----------
+export const activityLive = (a: Activity | null) => !!a && ['starting', 'running', 'waiting_user', 'paused'].includes(a.state)
+function gotActivity(a: Activity) {
+  set(s => ({ activity: activityLive(a) ? a : s.activity?.id === a.id ? null : s.activity, activities: { ...s.activities, [a.id]: a } }))
+}
+export async function refreshActivity() {
+  try {
+    const r = await api.activity()
+    const seen: Record<string, Activity> = {}
+    for (const a of r?.recent ?? []) seen[a.id] = a
+    if (r?.current) seen[r.current.id] = r.current
+    set(s => ({ activities: { ...seen, ...s.activities }, activity: r?.current && activityLive(r.current) ? r.current : null }))
+  } catch { /* older server without activities */ }
+}
+export async function startActivity(a: { kind: Activity['kind']; goal: string; url?: string }) {
+  try { gotActivity(await api.startActivity(a)) } catch (e) { toast(errText(e), 'error') }
+}
+export async function stopActivity(id: string) {
+  try { const r = await api.stopActivity(id); if (!r?.current) set({ activity: null }); else gotActivity(r.current) } catch (e) { toast(errText(e), 'error') }
+}
+export async function resumeActivity(id: string) {
+  try { const r = await api.resumeActivity(id); if (r?.current) gotActivity(r.current) } catch (e) { toast(errText(e), 'error') }
 }
 
 export async function refreshToday() {
@@ -195,9 +245,11 @@ async function catchUp() {
     const [b, msgs] = await Promise.all([api.boot(), api.messages(undefined, 50)])
     set(s => ({
       messages: mergeMessages(s.messages, msgs), status: b.status, context: b.context, approvals: b.approvals ?? [],
-      profile: b.profile, config: b.config,
+      profile: b.profile, config: b.config, knowledge: b.knowledge ?? s.knowledge,
     }))
+    setTabIcon(b.profile?.avatar || '/art/avatar.webp')
     void refreshToday()
+    void refreshActivity()
   } catch (e) {
     if (e instanceof ApiError && (e.status === 401 || e.status === 403)) set({ phase: 'pair' })
   }
@@ -231,6 +283,7 @@ function onEvent(e: AppEvent) {
       break
     }
     case 'context': set({ context: e.context }); break
+    case 'activity': gotActivity(e.activity); break
     case 'compaction':
       set({ compaction: e.phase === 'start' ? 'start' : e.phase === 'error' ? 'error' : 'idle' })
       if (e.phase === 'done') toast('整理好了：旧的聊天已经压缩成记忆', 'info')

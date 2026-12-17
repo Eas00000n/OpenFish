@@ -3,8 +3,9 @@
 import type { Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type {
-  AppEvent, Approval, ArchiveHit, ChatMessage, Config, ContextStats, LifeEvent, MemoryItem, OnboardingQuestion, PetProfile, PetStatus, ToolRun,
+  Activity, AppEvent, Approval, ArchiveHit, ChatMessage, Config, ContextStats, LifeEvent, MemoryItem, OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ToolRun,
 } from '../../src/types.ts'
+import { readFileSync } from 'node:fs'
 
 const fresh = process.env.MOCK_FRESH === '1'
 const now = () => Date.now()
@@ -12,15 +13,32 @@ let n = 0
 const id = (p: string) => p + (++n).toString(36) + Math.random().toString(36).slice(2, 6)
 
 const config: Config = {
-  provider: { baseUrl: 'https://api.deepseek.com', apiKey: fresh ? '' : 'sk-****abcd', model: 'deepseek-chat', utilityModel: 'deepseek-chat', vision: false },
+  provider: { id: 'deepseek', baseUrl: 'https://api.deepseek.com', apiKey: fresh ? '' : 'sk-test-abcd', model: 'deepseek-flash', utilityModel: 'deepseek-flash', vision: true, keys: fresh ? {} : { deepseek: 'sk-test-abcd' } },
   context: { maxTokens: 256_000, reserveTokens: 24_000, keepRecentTokens: 32_000 },
-  human: { typingSpeed: 8, debounceMs: 2500, proactive: 'normal', respectSleep: true },
+  human: { typingSpeed: 8, debounceMs: 2500, proactive: 'normal', respectSleep: true, thinking: 'low' },
   tools: { workspace: '~/OpenFish 工作区', approval: 'ask', disabled: [], searchProvider: 'duckduckgo', searchKey: '' },
-  ui: { fontScale: 1, sound: false, notifications: false },
+  ui: { fontScale: 1, sound: false, notifications: false, theme: 'system', showThinking: true },
+  computer: { enabled: true, desktop: false, maxMinutes: 30 },
   server: { port: 5210, lan: true },
   onboarded: !fresh,
 }
 let profile: PetProfile | null = fresh ? null : { name: '大肥鱼', species: 'dafeifish', avatar: process.env.MOCK_AVATAR ?? '/art/avatar.webp', tagline: '有点懒、爱吃饭的鲸鱼女孩', userName: '你', bornAt: now() - 6 * 86400_000 }
+let knowledge = 'normal'
+const PROVIDERS: ProviderPreset[] = [
+  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', keyUrl: 'https://platform.deepseek.com/api_keys', keyHint: 'sk- 开头', needsKey: true, thinking: ['off', 'low', 'high'],
+    models: [{ id: 'deepseek-flash', contextTokens: 1_000_000, vision: true, thinking: ['off', 'low', 'high'] }, { id: 'deepseek-pro', contextTokens: 1_000_000, vision: true }] },
+  { id: 'kimi', name: 'Kimi（月之暗面）', baseUrl: 'https://api.moonshot.cn/v1', keyUrl: 'https://platform.moonshot.cn/console/api-keys', keyHint: 'sk- 开头', needsKey: true, thinking: ['off', 'high'],
+    models: [{ id: 'kimi-k3', contextTokens: 256_000, vision: true }, { id: 'kimi-k3-thinking', contextTokens: 256_000, thinking: ['high'] }] },
+  { id: 'qwen', name: '通义千问', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', keyUrl: 'https://bailian.console.aliyun.com/', keyHint: 'sk- 开头', needsKey: true, thinking: ['off', 'low', 'medium', 'high'],
+    models: [{ id: 'qwen-max', contextTokens: 128_000 }, { id: 'qwen-plus', contextTokens: 1_000_000 }, { id: 'qwen-vl-max', contextTokens: 128_000, vision: true }] },
+  { id: 'zhipu', name: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys', keyHint: '一串字母和数字', needsKey: true, thinking: ['off', 'high'], models: [{ id: 'glm-5', contextTokens: 200_000 }] },
+  { id: 'doubao', name: '豆包（火山方舟）', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', keyUrl: 'https://console.volcengine.com/ark', keyHint: '方舟控制台里创建', needsKey: true, thinking: ['off', 'low', 'high'], models: [{ id: 'doubao-seed-2', contextTokens: 256_000, vision: true }] },
+  { id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', keyUrl: 'https://platform.openai.com/api-keys', keyHint: 'sk- 开头', needsKey: true, thinking: ['off', 'low', 'medium', 'high'], models: [{ id: 'gpt-5.2', contextTokens: 400_000, vision: true }] },
+  { id: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/keys', keyHint: 'sk-or- 开头', needsKey: true, thinking: ['off', 'low', 'medium', 'high'], models: [{ id: 'deepseek/deepseek-flash', contextTokens: 1_000_000 }] },
+  { id: 'siliconflow', name: '硅基流动', baseUrl: 'https://api.siliconflow.cn/v1', keyUrl: 'https://cloud.siliconflow.cn/account/ak', keyHint: 'sk- 开头', needsKey: true, thinking: ['off', 'high'], models: [{ id: 'deepseek-ai/DeepSeek-V4', contextTokens: 128_000 }] },
+  { id: 'ollama', name: 'Ollama（本机）', baseUrl: 'http://localhost:11434/v1', keyUrl: '', keyHint: '本机运行的模型不用 key', needsKey: false, thinking: ['off', 'high'], models: [{ id: 'qwen3:8b', contextTokens: 32_000 }] },
+  { id: 'custom', name: '自定义（OpenAI 兼容）', baseUrl: '', keyUrl: '', keyHint: '填服务商给的 key；本地模型可以不填', needsKey: false, thinking: ['off', 'low', 'medium', 'high'], models: [] },
+]
 let persona = '你是大肥鱼，一只有点懒、爱吃大白饭的鲸鱼女孩。\n说话像真人在手机上聊天：短句，口语，偶尔吐槽。\n不知道的事就说不知道。'
 
 const SCENES: [string, string][] = [['eat', '捧着一大碗白饭在吃'], ['anime', '窝在沙发上看《孤独摇滚！》'], ['game_tv', '拿着手柄玩《动物餐厅》'], ['window', '坐在窗边发呆'], ['phone', '躺着刷手机'], ['cook', '在厨房研究一道新菜']]
@@ -34,6 +52,9 @@ const today: LifeEvent[] = [
 ]
 
 const messages: ChatMessage[] = []
+const recentActs: Activity[] = []
+let current: Activity | null = null
+let frameN = 0
 if (!fresh) {
   const lines: [ChatMessage['role'], string, string?][] = [
     ['user', '在干嘛'], ['pet', '在吃饭'], ['pet', '今天的饭煮得有点软，不过还行'],
@@ -45,8 +66,15 @@ if (!fresh) {
   for (let k = 0; k < 70; k++) {
     const [role, text, sticker] = lines[k % lines.length]
     t += k % 9 === 0 ? 5 * 3600_000 : 50_000
-    messages.push({ id: id('m'), role, text: k < 60 ? `${text}` : text, images: [], sticker, ts: Math.min(t, now() - 5 * 60_000), turnId: 't' + Math.floor(k / 3) })
+    const first = role === 'pet' && lines[(k - 1 + lines.length) % lines.length][0] === 'user'
+    messages.push({ id: id('m'), role, text, images: [], sticker, ts: Math.min(t, now() - 5 * 60_000), turnId: 't' + Math.floor(k / 3),
+      thinking: first && k % 2 ? '他问我在干嘛。我正在吃饭呢，饭有点软，但是懒得重新煮了。\n照实说就好，不用说太多，他一般就是随口问问。\n要不要问他吃了没？算了，等他回了再说。' : undefined })
   }
+  const actId = 'act-old'
+  recentActs.push({ id: actId, kind: 'douyin', title: '刷抖音', goal: '刷一会儿抖音', state: 'done', note: '', remarks: 3, startedAt: now() - 40 * 60_000, endedAt: now() - 25 * 60_000, summary: '看了一堆猫和做饭视频' })
+  for (const [k, text] of ['这个猫把杯子推下去之前还看了主人一眼，故意的吧', '哈哈哈哈这个做蛋炒饭的人锅都要甩飞了', '刷到一个说早睡的视频，好像在说我'].entries())
+    messages.push({ id: id('m'), role: 'pet', text, images: [], ts: now() - (30 - k * 2) * 60_000, turnId: 'tact', activityId: actId })
+  messages.sort((a, b) => a.ts - b.ts)
 }
 
 const memories: MemoryItem[] = fresh ? [] : [
@@ -76,9 +104,35 @@ const timers: ReturnType<typeof setTimeout>[] = []
 
 function emit(e: AppEvent) { for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`) }
 const later = (ms: number, f: () => void) => { timers.push(setTimeout(f, ms)) }
-function petSay(text: string, sticker?: string, proactive?: boolean) {
-  const m: ChatMessage = { id: id('m'), role: 'pet', text, images: [], sticker, ts: now(), turnId: id('t'), proactive }
+function petSay(text: string, sticker?: string, proactive?: boolean, extra?: Partial<ChatMessage>) {
+  const m: ChatMessage = { id: id('m'), role: 'pet', text, images: [], sticker, ts: now(), turnId: id('t'), proactive, ...extra }
   messages.push(m); emit({ type: 'message', message: m })
+  return m
+}
+
+// ---------- a pretend activity: frames from the room art, remarks in the chat ----------
+const FRAMES = ['/art/scenes/phone-tophat.webp', '/art/scenes/anime-tophat.webp', '/art/scenes/game_pc-tophat.webp', '/art/scenes/window-tophat.webp']
+const REMARKS = ['这个小狗被洗澡的表情也太委屈了', '又是做饭的，看饿了', '这个舞我看了三遍还是没学会', '评论区比视频还好笑', '刷到一个讲深海鱼的，有一条长得好像我']
+let actTimer: ReturnType<typeof setInterval> | null = null
+function emitAct() { if (current) emit({ type: 'activity', activity: { ...current } }) }
+function runAct() {
+  if (!current) return
+  current.state = 'running'; current.note = current.kind === 'douyin' ? '在看一个猫的视频' : '在看首页推荐'; emitAct()
+  let k = 0
+  actTimer = setInterval(() => {
+    if (!current) return
+    frameN++
+    current.frame = FRAMES[frameN % FRAMES.length] + '?f=' + frameN
+    current.note = ['往下划了一个', '在看评论', '停在一个做饭视频上', '往下划了一个'][frameN % 4]
+    if (frameN % 3 === 0) { petSay(REMARKS[k++ % REMARKS.length], undefined, false, { activityId: current.id, turnId: 'act' }); current.remarks++ }
+    emitAct()
+  }, Number(process.env.MOCK_ACT_MS) || 4000)
+}
+function endAct(state: Activity['state']) {
+  if (actTimer) clearInterval(actTimer); actTimer = null
+  if (!current) return
+  current.state = state; current.endedAt = now(); emitAct()
+  recentActs.unshift(current); current = null
 }
 
 function reply(user: ChatMessage) {
@@ -86,6 +140,11 @@ function reply(user: ChatMessage) {
   let at = 900
   const step = (ms: number, f: () => void) => { at += ms; later(at, f) }
   step(0, () => emit({ type: 'typing', active: true }))
+  let thoughtFor: ChatMessage | null = null
+  const sayFirst = (text: string, sticker?: string) => {
+    const m = petSay(text, sticker)
+    if (!thoughtFor) { thoughtFor = m; later(400, () => { const x = { ...m, thinking: `他说「${t.slice(0, 20)}」。\n嗯……先回一句再说，别一下子说太多。` }; Object.assign(m, x); emit({ type: 'message', message: x }) }) }
+  }
   if (/搜|查|天气/.test(t)) {
     const run: ToolRun = { id: id('tool'), turnId: user.turnId, name: 'web_search', label: `搜网页：${t.slice(0, 16)}`, args: { query: t }, state: 'running', startedAt: now() + at }
     step(200, () => { run.startedAt = now(); emit({ type: 'tool', run: { ...run } }); status.busyWith = '在搜网页'; emit({ type: 'status', status }) })
@@ -96,12 +155,12 @@ function reply(user: ChatMessage) {
     step(600, () => { emit({ type: 'typing', active: false }); approvals.push(a); emit({ type: 'approval', approval: a }) })
     return
   }
-  if (user.images.length) { step(1400, () => petSay('这张图我看了')); step(1200, () => petSay('拍得挺好的，光线很舒服')) }
-  else if (user.sticker) step(1200, () => petSay('', 'giggle'))
+  if (user.images.length) { step(1400, () => sayFirst('这张图我看了')); step(1200, () => petSay('拍得挺好的，光线很舒服')) }
+  else if (user.sticker) step(1200, () => sayFirst('', 'giggle'))
   else {
     const opts = [['哈哈哈哈', '你怎么想到的'], ['嗯嗯', '然后呢'], ['欸这个我不太懂', '你给我讲讲？'], ['等下', '我饭还没吃完']]
     const pick = opts[messages.length % opts.length]
-    for (const s of pick) step(900 + s.length * 120, () => petSay(s))
+    for (const s of pick) step(900 + s.length * 120, () => sayFirst(s))
     if (messages.length % 3 === 0) step(800, () => petSay('', 'smug'))
   }
   step(300, () => emit({ type: 'typing', active: false }))
@@ -117,6 +176,7 @@ const json = (res: ServerResponse, data: unknown, code = 200) => {
 }
 const fail = (res: ServerResponse, code: number, error: string) => json(res, { error }, code)
 const mask = (k: string) => k ? 'sk-****' + k.slice(-4) : ''
+const masked = () => ({ ...config, provider: { ...config.provider, apiKey: mask(config.provider.apiKey), keys: Object.fromEntries(Object.entries(config.provider.keys).map(([k, v]) => [k, mask(v)])) }, tools: { ...config.tools, searchKey: mask(config.tools.searchKey) } })
 
 async function questions(): Promise<OnboardingQuestion[]> {
   try { return (await import('../../src/life/questions.ts')).questions() } catch {
@@ -143,7 +203,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
 
   if (p === '/api/boot') return json(res, {
     onboarded: config.onboarded, hasKey: !!config.provider.apiKey, profile, status: profile ? status : null,
-    config: { ...config, provider: { ...config.provider, apiKey: mask(config.provider.apiKey) } }, context: ctx(), approvals, local: process.env.MOCK_PAIR !== '1',
+    config: masked(), context: ctx(), approvals, local: process.env.MOCK_PAIR !== '1', knowledge,
   }), true
   if (p === '/api/events') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
@@ -172,24 +232,82 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     if (p === '/api/stop') { for (const t of timers.splice(0)) clearTimeout(t); emit({ type: 'typing', active: false }) }
     return json(res, { ok: true }), true
   }
-  if (p === '/api/settings' && m === 'GET') return json(res, { ...config, provider: { ...config.provider, apiKey: mask(config.provider.apiKey) } }), true
+  if (p === '/api/settings' && m === 'GET') return json(res, masked()), true
   if (p === '/api/settings' && m === 'PATCH') {
     const b = await read()
     if (b.provider?.apiKey === '' || String(b.provider?.apiKey ?? '').includes('****')) delete b.provider.apiKey
     if (b.tools?.searchKey === '') delete b.tools.searchKey
+    const pv = b.provider
+    if (pv) {
+      const pid = pv.id ?? config.provider.id
+      if (pv.apiKey) config.provider.keys[pid] = pv.apiKey
+      else if (pid !== config.provider.id) pv.apiKey = config.provider.keys[pid] ?? ''
+      if (pid !== config.provider.id && pv.model === undefined) pv.model = PROVIDERS.find(x => x.id === pid)?.models[0]?.id ?? ''
+      const lim = PROVIDERS.find(x => x.id === pid)?.models.find(x => x.id === (pv.model ?? config.provider.model))?.contextTokens
+      if (lim && config.context.maxTokens > lim) config.context.maxTokens = lim
+    }
+    if (b.context?.maxTokens) b.context.maxTokens = Math.max(16_000, Math.min(b.context.maxTokens, 1_000_000))
     merge(config, b)
-    return json(res, { ...config, provider: { ...config.provider, apiKey: mask(config.provider.apiKey) }, tools: { ...config.tools, searchKey: mask(config.tools.searchKey) } }), true
+    return json(res, { ...masked(), knowledge }), true
   }
   if (p === '/api/settings/test-key') {
     const b = await read()
     await new Promise(r => setTimeout(r, 700))
-    const k = b.apiKey || config.provider.apiKey
-    return json(res, k.startsWith('sk-') ? { ok: true, message: '能用！模型回话了' } : { ok: false, message: 'key 不对：应该是 sk- 开头的一串' }), true
+    const k = b.apiKey || config.provider.keys[b.providerId] || ''
+    if (b.providerId === 'ollama') return json(res, { ok: false, message: '连不上 localhost:11434：本机的 Ollama 好像没开' }), true
+    return json(res, k.startsWith('sk-') ? { ok: true, message: `连上了，${b.model} 回话了，key 可以用` } : { ok: false, message: k ? 'key 不对：服务商说这个 key 无效（401）' : '还没填 key' }), true
+  }
+  if (p === '/api/providers') return json(res, PROVIDERS), true
+  if (p === '/api/models') {
+    const b = await read()
+    await new Promise(r => setTimeout(r, 300))
+    return json(res, { models: PROVIDERS.find(x => x.id === b.providerId)?.models ?? [], source: 'preset' }), true
+  }
+  if (p === '/api/knowledge' && m === 'PUT') {
+    const b = await read()
+    if (!['kid', 'normal', 'ai'].includes(b.level)) return fail(res, 400, '没有这一档'), true
+    knowledge = b.level
+    return json(res, { knowledge, note: b.level === 'kid' ? '小孩档位下，她只当你的家人' : '' }), true
+  }
+  if (p === '/api/avatars') {
+    try {
+      const list = JSON.parse(readFileSync(new URL('../public/art/avatars/index.json', import.meta.url), 'utf8')) as { id: string; name: string }[]
+      return json(res, list.map(x => ({ ...x, url: `/art/avatars/${x.id}.webp` }))), true
+    } catch { return json(res, [{ id: 'classic', name: '初见', url: '/art/avatar.webp' }]), true }
+  }
+  if (p === '/api/avatar' && m === 'PUT') {
+    const b = await read()
+    if (!profile) return fail(res, 400, '她还没出生'), true
+    profile.avatar = b.id ? `/art/avatars/${b.id}.webp` : b.fileId ? '/files/' + b.fileId : b.emoji ?? profile.avatar
+    return json(res, profile), true
+  }
+  if (p === '/api/computer') return json(res, { browser: { ok: true }, desktop: { ok: false, why: '要在「系统设置 → 隐私与安全性」里给 OpenFish 打开「屏幕录制」和「辅助功能」' } }), true
+  if (p === '/api/activity' && m === 'GET') return json(res, { current, recent: recentActs.slice(0, 10) }), true
+  if (p === '/api/activity' && m === 'POST') {
+    const b = await read()
+    if (!config.computer.enabled) return fail(res, 400, '电脑操作没打开：去「设置 → 电脑操作」打开'), true
+    if (current) endAct('stopped')
+    current = { id: id('act'), kind: b.kind, title: b.kind === 'douyin' ? '刷抖音' : b.url?.includes('bilibili') ? '逛 B 站' : b.url?.includes('tieba') ? '看贴吧' : '看网页', goal: b.goal, state: 'starting', note: '正在打开窗口', remarks: 0, startedAt: now() }
+    const a = current
+    later(1500, () => {
+      if (current !== a) return
+      if (a.kind === 'douyin' && process.env.MOCK_LOGIN !== '0') { a.state = 'waiting_user'; a.note = '抖音要先登录。在她的窗口里，用手机抖音扫一下二维码，登好了点「我弄好了，继续」。'; a.frame = '/art/scenes/phone-snowcape.webp?f=0'; emitAct() }
+      else runAct()
+    })
+    return json(res, a), true
+  }
+  if (p.startsWith('/api/activity/')) {
+    const [, , , aid, op] = p.split('/')
+    if (!current || current.id !== aid) return json(res, { current }), true
+    if (op === 'stop') { endAct('stopped'); later(600, () => petSay('好，不刷了，眼睛有点酸')) }
+    if (op === 'resume') runAct()
+    return json(res, { current }), true
   }
   if (p === '/api/onboarding' && m === 'GET') return json(res, await questions()), true
   if (p === '/api/onboarding' && m === 'POST') {
     const { answers } = await read()
     await new Promise(r => setTimeout(r, 1200))
+    if (answers.knowledge) knowledge = answers.knowledge
     profile = { name: answers.name || '大肥鱼', species: answers.species || 'dafeifish', avatar: !answers.species || answers.species === 'dafeifish' ? '/art/avatar.webp' : '🐱', tagline: '有点懒、爱吃饭的鲸鱼女孩', userName: answers.userName || '你', bornAt: now() }
     config.onboarded = true
     return json(res, { profile, intro: `……这里是哪里？\n你就是${profile.userName === '你' ? '那个一直在外面说话的人' : profile.userName}吧。我是${profile.name}，以后请多关照。先说好，我有点懒。` }), true

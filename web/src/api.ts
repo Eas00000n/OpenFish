@@ -1,6 +1,6 @@
 import type {
   Approval, ArchiveHit, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, LifeEvent, MemoryItem,
-  OnboardingQuestion, PetProfile, PetStatus,
+  OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ModelInfo, Activity, ThinkingLevel,
 } from '../../src/types.ts'
 
 export type * from '../../src/types.ts'
@@ -9,7 +9,13 @@ export interface Boot {
   onboarded: boolean; hasKey: boolean; profile: PetProfile | null; status: PetStatus | null
   config: Config; context: ContextStats | null; approvals: Approval[]
   local?: boolean // opened on the computer itself (not a paired phone)
+  knowledge?: Knowledge
 }
+
+export interface KeyTest { providerId: string; baseUrl?: string; apiKey?: string; model: string; thinking?: ThinkingLevel }
+export interface AvatarOption { id: string; url: string; name: string }
+export type Knowledge = 'kid' | 'normal' | 'ai'
+export interface ComputerStatus { browser: { ok: boolean; why?: string }; desktop: { ok: boolean; why?: string } }
 
 export class ApiError extends Error {
   status: number
@@ -50,8 +56,18 @@ export const api = {
   typing: (active: boolean) => req<unknown>('POST', '/api/typing', { active }),
   stop: () => req<unknown>('POST', '/api/stop', {}),
   settings: () => req<Config>('GET', '/api/settings'),
-  patchSettings: (p: DeepPartial<Config>) => req<Config>('PATCH', '/api/settings', p),
-  testKey: (p: { apiKey: string; baseUrl: string; model: string }) => req<{ ok: boolean; message: string }>('POST', '/api/settings/test-key', p),
+  patchSettings: (p: DeepPartial<Config>) => req<Config & { knowledge?: Knowledge }>('PATCH', '/api/settings', p),
+  testKey: (p: KeyTest) => req<{ ok: boolean; message: string }>('POST', '/api/settings/test-key', p),
+  providers: () => req<ProviderPreset[]>('GET', '/api/providers'),
+  models: (p: { providerId: string; baseUrl?: string; apiKey?: string }) => req<{ models: ModelInfo[]; source: 'live' | 'preset' }>('POST', '/api/models', p),
+  avatars: () => req<AvatarOption[]>('GET', '/api/avatars'),
+  setAvatar: (p: { id: string } | { fileId: string } | { emoji: string }) => req<PetProfile>('PUT', '/api/avatar', p),
+  setKnowledge: (level: Knowledge) => req<{ knowledge?: Knowledge; note?: string }>('PUT', '/api/knowledge', { level }),
+  activity: () => req<{ current: Activity | null; recent?: Activity[] }>('GET', '/api/activity'),
+  startActivity: (a: { kind: Activity['kind']; goal: string; url?: string }) => req<Activity>('POST', '/api/activity', a),
+  stopActivity: (id: string) => req<{ current: Activity | null }>('POST', `/api/activity/${encodeURIComponent(id)}/stop`, {}),
+  resumeActivity: (id: string) => req<{ current: Activity | null }>('POST', `/api/activity/${encodeURIComponent(id)}/resume`, {}),
+  computer: () => req<ComputerStatus>('GET', '/api/computer'),
   questions: () => req<OnboardingQuestion[]>('GET', '/api/onboarding'),
   hatch: (answers: Record<string, unknown>) => req<{ profile: PetProfile; intro: string }>('POST', '/api/onboarding', { answers }),
   persona: () => req<{ text: string }>('GET', '/api/persona'),
