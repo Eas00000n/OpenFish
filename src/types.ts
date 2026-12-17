@@ -60,6 +60,7 @@ export type AppEvent =
   | { type: 'compaction'; phase: 'start' | 'done' | 'error'; detail?: string }
   | { type: 'memory'; op: 'add' | 'update' | 'remove'; memory: MemoryItem }
   | { type: 'error'; message: string } // plain Chinese, fit to show
+  | { type: 'settings'; patch: DeepPartial<Config> } // she changed a setting after the user agreed (never holds keys); the UI applies it at once, theme and font size on this device too
 export interface Bus { emit(e: AppEvent): void; on(fn: (e: AppEvent) => void): () => void }
 
 // ---------- chat ----------
@@ -110,7 +111,7 @@ export interface ToolRun {
   id: string; turnId: string; name: string; label: string // label: short Chinese, e.g. 「搜网页：明天天气」
   args: unknown; state: 'running' | 'ok' | 'error' | 'denied'; summary?: string; startedAt: number; endedAt?: number
 }
-export interface Approval { id: string; turnId: string; tool: string; title: string; detail: string; risk: 'write' | 'command' | 'outside' | 'public' }
+export interface Approval { id: string; turnId: string; tool: string; title: string; detail: string; risk: 'write' | 'command' | 'outside' | 'public' | 'settings' } // settings: she wants to change one of her own settings (asked every time)
 
 // ---------- LLM (OpenAI-compatible; DeepSeek by default) ----------
 export type LlmPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
@@ -284,5 +285,5 @@ export interface Hub {
   log(scope: string, msg: string, extra?: unknown): void
 }
 /** A skill is a folder with SKILL.md (front matter: name, description), built in (src/skills/builtin/) or the user's (<home>/skills/). */
-export interface SkillInfo { name: string; description: string; source: 'builtin' | 'user'; enabled: boolean }
+export interface SkillInfo { name: string; description: string; source: 'builtin' | 'user'; enabled: boolean; error?: string } // error: why a user skill can't be used (shown in settings), plain words
 export interface SkillsApi { list(): SkillInfo[]; read(name: string, file?: string): string; setEnabled(name: string, on: boolean): void; index(): string }
