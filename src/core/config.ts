@@ -76,11 +76,30 @@ export function createConfig(home: string): ConfigStore {
   return {
     get: () => deepMerge(stored, env()),
     patch(p) {
+      const before = stored.provider
       stored = deepMerge(stored, p)
+      if (p.provider) stored = { ...stored, provider: followKey(before, stored.provider, p.provider) }
       save()
       return deepMerge(stored, env())
     },
   }
+}
+
+/**
+ * Keys live per provider and host (keySlot). A typed key is stored in its slot; when the provider or its
+ * address changes without a new key, the key of the new slot (or none) becomes active, so a key is never
+ * sent to another host.
+ */
+function followKey(before: Config['provider'], after: Config['provider'], p: DeepPartial<Config['provider']>): Config['provider'] {
+  const slot = keySlot(after.id, after.baseUrl)
+  const keys = { ...after.keys }
+  if (typeof p.apiKey === 'string') {
+    if (p.apiKey) keys[slot] = p.apiKey
+    else delete keys[slot]
+    return { ...after, keys }
+  }
+  if (slot === keySlot(before.id, before.baseUrl)) return after
+  return { ...after, apiKey: keys[slot] ?? '' }
 }
 
 export function maskKey(k: string): string {

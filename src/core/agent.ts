@@ -598,7 +598,13 @@ export function createAgent(app: App): CoreAgent {
       if (pending.length) schedule()
     },
     settingsChanged() {
-      if (ctx.tokens().total > budget(app)) exclusive(() => tryCompact('manual')).catch(() => {})
+      // A smaller window: compact in the background (not an error); a bigger one needs nothing.
+      if (ctx.frozenTooBig()) ctx.markDirty()
+      if (ctx.frozenTooBig() || ctx.tokens().total > budget(app))
+        exclusive(async () => {
+          if (ctx.tokens().total > budget(app)) await tryCompact('overflow')
+          else if (ctx.needsRebase()) await tryCompact('rebase')
+        }).catch((e) => app.log('agent', '调小上下文后整理失败', e))
       app.bus.emit({ type: 'context', context: ctx.stats() })
     },
     async idle() {

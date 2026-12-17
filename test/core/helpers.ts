@@ -78,9 +78,10 @@ export const dangerTool: Tool = {
 
 export function bootCore(home: string, mockUrl: string, conf: Parameters<App['config']['patch']>[0] = {}) {
   const app = createBaseApp(home, { quiet: true })
-  app.config.patch({ provider: { apiKey: 'test' }, human: { debounceMs: 30 } })
+  app.config.patch({ human: { debounceMs: 30 } })
   app.config.patch(conf)
-  app.config.patch({ provider: { baseUrl: mockUrl } }) // never the real API in tests
+  // never the real API in tests; the key is bound to the mock's address
+  app.config.patch({ provider: { baseUrl: mockUrl, apiKey: conf.provider?.apiKey ?? 'test' } })
   app.tools = stubRegistry()
   const memory = stubMemory(app)
   app.memory = memory

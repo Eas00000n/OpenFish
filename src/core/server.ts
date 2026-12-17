@@ -10,7 +10,7 @@ import type { CoreAgent } from './agent.ts'
 import type { CoreLlm } from './llm.ts'
 import { defaultConfig, isMasked, maskedConfig } from './config.ts'
 import { FileError, MAX_IMAGE_BYTES, readFileRef, saveFile } from './files.ts'
-import { PROVIDERS, keySlot, presetList, findModel } from './providers.ts'
+import { PROVIDERS, keySlot, presetList } from './providers.ts'
 
 const WEB_DIST = resolve(fileURLToPath(new URL('../../web/dist', import.meta.url)))
 const WEB_PUBLIC = resolve(fileURLToPath(new URL('../../web/public', import.meta.url)))
@@ -204,8 +204,7 @@ export async function startServer(app: App, opts: { port?: number; host?: string
   }
 
   /**
-   * Provider changes: the key follows the provider (and its host); model, vision and context limit follow the model.
-   * A typed key is stored under its own slot.
+   * Provider changes: model, vision and context limit follow the model. (The key follows provider and host in config.patch.)
    */
   function settingsPatch(before: Config, p: any) {
     const pv = p.provider
@@ -213,25 +212,21 @@ export async function startServer(app: App, opts: { port?: number; host?: string
       const id = typeof pv.id === 'string' && (PROVIDERS[pv.id] || pv.id === 'custom') ? pv.id : before.provider.id
       if (id !== before.provider.id && pv.baseUrl === undefined) pv.baseUrl = PROVIDERS[id]?.baseUrl ?? ''
       pv.id = id
-      const baseUrl = pv.baseUrl ?? before.provider.baseUrl
-      const slot = keySlot(id, baseUrl)
-      if (pv.apiKey) pv.keys = { [slot]: pv.apiKey }
-      else if (id !== before.provider.id || baseUrl !== before.provider.baseUrl) pv.apiKey = storedKey(before.provider, id, baseUrl)
       if (id !== before.provider.id && pv.model === undefined) pv.model = PROVIDERS[id]?.models[0]?.id ?? ''
       if (pv.model !== undefined && pv.model !== before.provider.model) {
         if (pv.utilityModel === undefined) pv.utilityModel = pv.model
-        const info = findModel({ id, model: pv.model })
+        const info = llm.modelInfo(id, pv.model)
         if (pv.vision === undefined && info?.vision !== undefined) pv.vision = info.vision
         const max = info?.contextTokens
         const cur = p.context?.maxTokens ?? before.context.maxTokens
         if (max && cur > max) p.context = { ...p.context, maxTokens: max }
       }
     }
-    if (p.context?.maxTokens !== undefined) p.context = { ...p.context, ...contextSizes(p.context.maxTokens, app.config.get().provider) }
+    if (p.context?.maxTokens !== undefined) p.context = { ...p.context, ...contextSizes(p.context.maxTokens, { ...before.provider, ...pv }) }
     return p
   }
   function contextSizes(max: number, prov: Config['provider']) {
-    const limit = findModel(prov)?.contextTokens ?? 2_000_000
+    const limit = llm.modelInfo(prov.id, prov.model)?.contextTokens ?? 2_000_000
     const m = Math.round(Math.min(limit, Math.max(16_000, max)))
     return { maxTokens: m, ...llm.contextShape(m) }
   }
@@ -255,6 +250,7 @@ export async function startServer(app: App, opts: { port?: number; host?: string
       profile: app.life.profile(),
       status: app.life.status(),
       config: maskedConfig(c),
+      knowledge: app.life.knowledge?.(),
       context: agent.context(),
       approvals: agent.pendingApprovals(),
       local: a.local,
@@ -301,7 +297,15 @@ export async function startServer(app: App, opts: { port?: number; host?: string
         agent.stop()
         return send(res, 200, { ok: true })
       case 'GET /api/settings':
-        return send(res, 200, maskedConfig(app.config.get()))
+        return send(res, 200, { ...maskedConfig(app.config.get()), knowledge: app.life.knowledge?.() })
+      case 'PUT /api/knowledge': {
+        const level = (await json(req)).level
+        if (!['kid', 'normal', 'ai'].includes(level)) throw new HttpError(400, '认知档位只有三种：傻子、正常人、AI 助手')
+        if (!app.life.setKnowledge) throw new HttpError(503, '这个版本还不能改认知档位')
+        const r = app.life.setKnowledge(level) as unknown
+        agent.personaChanged()
+        return send(res, 200, { knowledge: app.life.knowledge?.() ?? level, ...(typeof r === 'string' ? { note: r } : {}) })
+      }
       case 'PATCH /api/settings': {
         const before = app.config.get()
         const next = app.config.patch(settingsPatch(before, cleanSettings(await json(req)) ?? {}))
@@ -335,10 +339,12 @@ export async function startServer(app: App, opts: { port?: number; host?: string
           if (!f || !f.mime.startsWith('image/')) throw new HttpError(400, '头像只能用图片')
           url = `/files/${b.fileId}`
         } else throw new HttpError(400, '要选一个头像，或者先上传一张图片')
-        const life = app.life as typeof app.life & { setAvatar?: (u: string) => unknown }
-        if (!life.setAvatar) throw new HttpError(503, '这个版本还不能换头像')
-        await life.setAvatar(url)
-        return send(res, 200, app.life.profile())
+        if (!app.life.setAvatar) throw new HttpError(503, '这个版本还不能换头像')
+        try {
+          return send(res, 200, app.life.setAvatar(url))
+        } catch (e) {
+          throw new HttpError(400, (e as Error).message || '换头像失败了')
+        }
       }
       case 'GET /api/computer': {
         const act = needActivity()

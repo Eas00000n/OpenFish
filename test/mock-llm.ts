@@ -12,6 +12,8 @@ export interface MockServer {
   url: string // base URL to put in OpenFish config, e.g. http://127.0.0.1:5299
   port: number
   requests: { body: any; raw: string; hit: number; prompt: number }[]
+  /** every credential that reached this server (Authorization or x-api-key), for key-isolation tests */
+  keys: string[]
   /** The next `times` requests fail with this HTTP status (and an OpenAI-style error body). */
   failNext(status: number, times?: number, message?: string): void
   close(): Promise<void>
@@ -65,7 +67,7 @@ function validate(body: any): string | null {
       if (m.tool_calls?.length) open = m.tool_calls.map((c) => c.id)
       else if (typeof m.content !== 'string') return 'assistant content must be a string'
       // DeepSeek docs: with thinking on and tools present, reasoning_content must be passed back on every assistant message
-      if (body.tools?.length && body.thinking?.type !== 'disabled' && typeof m.reasoning_content !== 'string')
+      if (body.tools?.length && body.thinking?.type !== 'disabled' && typeof m.reasoning_content !== 'string' && flavourOf(String(body.model ?? '')) === 'deepseek')
         return 'The reasoning_content in the thinking mode must be passed back to the API.'
     }
   }
@@ -171,11 +173,89 @@ function chatReply(msgs: Msg[], tools: Tool[]): { content: string; tool_calls?: 
   return { content: pick(['嗯嗯//我在呢', '哈哈哈哈//好的好的', '唔……//我刚在啃海苔//你说啥来着', '真的假的//那你后来呢', '好耶', '哼//才不要'], words) }
 }
 
+// ---- provider flavours, picked by model name (see the comments in each check) ----
+type Flavour = 'deepseek' | 'openai' | 'kimi' | 'openrouter' | 'gemini'
+const flavourOf = (model: string): Flavour =>
+  /^gpt-/.test(model) ? 'openai' : /^kimi/.test(model) ? 'kimi' : model.includes('/') ? 'openrouter' : /^gemini/.test(model) ? 'gemini' : 'deepseek'
+const sig = (s: string) => 'sig_' + sha('mock-secret' + s)
+
+/** Rules the real providers enforce that our adapters must respect. */
+function flavourProblem(f: Flavour, body: any): string | null {
+  const msgs: Msg[] = body.messages
+  const assistants = msgs.filter((m: any) => m.role === 'assistant')
+  if (f === 'openai') {
+    if (body.max_tokens !== undefined) return "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."
+    if (assistants.some((m: any) => 'reasoning_content' in m || 'reasoning' in m)) return "Additional properties are not allowed ('reasoning_content' was unexpected)"
+    if (body.thinking) return "Unrecognized request argument supplied: thinking"
+  }
+  if (f === 'kimi') {
+    if (body.temperature !== undefined) return 'temperature must not be set for this model'
+    for (const m of assistants as any[]) if (m.tool_calls?.length && typeof m.reasoning_content !== 'string') return 'reasoning_content is missing in assistant tool call message'
+  }
+  if (f === 'openrouter') {
+    for (const m of assistants as any[])
+      if (m.tool_calls?.length && m.reasoning_details && !m.reasoning_details.every((d: any) => d.signature === sig(d.text))) return 'reasoning_details were modified'
+      else if (m.tool_calls?.length && String(m.tool_calls[0].id).startsWith('call_or') && !m.reasoning_details) return 'reasoning_details missing for tool call turn'
+  }
+  if (f === 'gemini') {
+    if (assistants.some((m: any) => 'reasoning_content' in m)) return 'Invalid JSON payload received. Unknown name "reasoning_content"'
+    for (const m of assistants as any[])
+      for (const c of m.tool_calls ?? []) if (String(c.id).startsWith('call_gm') && !c.extra_content?.google?.thought_signature) return 'Function call is missing a thought_signature in functionCall parts.'
+  }
+  return null
+}
+
+/** Anthropic Messages request -> the OpenAI-like messages chatReply understands. */
+function fromAnthropic(body: any): Msg[] {
+  const out: Msg[] = []
+  const sys = Array.isArray(body.system) ? body.system.map((b: any) => b.text).join('\n') : body.system
+  if (sys) out.push({ role: 'system', content: sys })
+  for (const m of body.messages ?? []) {
+    const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content
+    if (m.role === 'assistant') {
+      const calls = blocks.filter((b: any) => b.type === 'tool_use').map((b: any) => ({ id: b.id, type: 'function', function: { name: b.name, arguments: JSON.stringify(b.input) } }))
+      out.push({ role: 'assistant', content: blocks.filter((b: any) => b.type === 'text').map((b: any) => b.text).join(''), ...(calls.length ? { tool_calls: calls } : {}) })
+    } else {
+      for (const b of blocks) if (b.type === 'tool_result') out.push({ role: 'tool', tool_call_id: b.tool_use_id, content: (b.content ?? []).map((x: any) => x.text ?? '').join('') })
+      const rest = blocks.filter((b: any) => b.type !== 'tool_result').map((b: any) => (b.type === 'image' ? { type: 'image_url', image_url: { url: b.source?.data ?? b.source?.url } } : b))
+      if (rest.length) out.push({ role: 'user', content: rest })
+    }
+  }
+  return out
+}
+function anthropicProblem(body: any, headers: Record<string, any>): string | null {
+  if (!headers['anthropic-version']) return 'anthropic-version header is required'
+  if (body.temperature !== undefined || body.top_p !== undefined) return 'temperature: not supported on this API version'
+  if (typeof body.max_tokens !== 'number') return 'max_tokens: Field required'
+  if (/opus-5-5/.test(body.model) && body.thinking && body.thinking.type !== 'adaptive') return 'thinking: this model does not support disabling thinking'
+  if (/sonnet-5-5/.test(body.model) && body.thinking?.type === 'disabled') return "thinking.type 'disabled' is not supported for this model; use 'between_tools'"
+  if (body.response_format) return 'response_format: Extra inputs are not permitted'
+  const msgs = body.messages ?? []
+  if (msgs[0]?.role !== 'user') return 'messages: first message must use the "user" role'
+  for (let i = 0; i < msgs.length; i++) {
+    const m = msgs[i]
+    for (const b of Array.isArray(m.content) ? m.content : []) {
+      if (b.type === 'text' && !b.text) return 'messages: text content blocks must be non-empty'
+      if (b.type === 'thinking' && b.signature !== sig(b.thinking)) return 'messages: thinking block signature is invalid (blocks must be passed back unchanged)'
+    }
+    if (m.role === 'assistant') {
+      const uses = (m.content ?? []).filter((b: any) => b.type === 'tool_use').map((b: any) => b.id)
+      if (uses.length) {
+        const next = msgs[i + 1]
+        const got = new Set((next?.content ?? []).filter((b: any) => b.type === 'tool_result').map((b: any) => b.tool_use_id))
+        if (!uses.every((id: string) => got.has(id))) return 'messages: tool_use ids were found without tool_result blocks immediately after'
+      }
+    }
+  }
+  return null
+}
+
 export function startMock(opts: MockOptions = {}): Promise<MockServer> {
   const history: string[] = [] // rendered prompts of earlier requests, for cache simulation
   const failedOnce = new Set<string>()
   let forced: { status: number; times: number; message: string } | null = null
   const requests: MockServer['requests'] = []
+  const keys: string[] = []
   const ctxLimit = opts.ctxLimit ?? Number(process.env.MOCK_CTX_LIMIT || 1_000_000)
 
   const server: Server = createServer(async (req, res) => {
@@ -184,8 +264,58 @@ export function startMock(opts: MockOptions = {}): Promise<MockServer> {
       res.end(JSON.stringify(body))
     }
     const err = (status: number, message: string) => send(status, { error: { message, type: 'invalid_request_error', code: status } })
+    const anthropic = async (rq: typeof req, rs: typeof res) => {
+      const aerr = (status: number, message: string) => send(status, { type: 'error', error: { type: status === 401 ? 'authentication_error' : 'invalid_request_error', message } })
+      const key = rq.headers['x-api-key']
+      if (!key || key === 'bad') return aerr(401, 'invalid x-api-key')
+      if (rq.headers.authorization) return aerr(400, 'use x-api-key, not Authorization')
+      const chunks: Buffer[] = []
+      for await (const c of rq) chunks.push(c as Buffer)
+      const raw = Buffer.concat(chunks).toString('utf8')
+      const body = JSON.parse(raw)
+      const problem = anthropicProblem(body, rq.headers)
+      if (problem) return aerr(400, problem)
+      const msgs = fromAnthropic(body)
+      const tools: Tool[] = (body.tools ?? []).map((t: any) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }))
+      const prompt = render({ messages: msgs, tools })
+      let best = 0
+      for (const h of history) best = Math.max(best, lcp(h, prompt))
+      history.push(prompt)
+      const cached = raw.includes('"cache_control"') ? Math.floor(tok(prompt.slice(0, best)) / 64) * 64 : 0
+      const reply = chatReply(msgs, tools)
+      const content: any[] = []
+      if (body.thinking?.type === 'adaptive' || (!body.thinking && /opus-5-5/.test(body.model))) content.push({ type: 'thinking', thinking: '', signature: sig('') })
+      const text = reply.content.replace(/(?<!:)\/\//g, '\n//\n')
+      if (text) content.push({ type: 'text', text })
+      for (const c of reply.tool_calls ?? []) content.push({ type: 'tool_use', id: 'toolu_' + c.id.slice(5), name: c.function.name, input: JSON.parse(c.function.arguments) })
+      const total = tok(prompt)
+      requests.push({ body, raw, hit: cached, prompt: total })
+      if (rs.destroyed) return
+      send(200, {
+        id: 'msg_' + sha(raw), type: 'message', role: 'assistant', model: body.model, content,
+        stop_reason: reply.tool_calls ? 'tool_use' : 'end_turn',
+        usage: { input_tokens: total - cached, cache_read_input_tokens: cached, cache_creation_input_tokens: 0, output_tokens: tok(text) },
+      })
+    }
     const url = req.url ?? '/'
-    if (req.method === 'GET' && /\/models$/.test(url)) return send(200, { object: 'list', data: [{ id: 'deepseek-flash', object: 'model' }, { id: 'deepseek-v4-pro', object: 'model' }] })
+    const cred = String(req.headers['x-api-key'] ?? req.headers.authorization ?? '').replace(/^Bearer /, '')
+    if (cred) keys.push(cred)
+    if (req.method === 'GET' && /\/v1\/models(\?|$)/.test(url) && req.headers['x-api-key'] !== undefined) {
+      if (req.headers['x-api-key'] === 'bad') return send(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } })
+      return send(200, { data: [{ type: 'model', id: 'claude-sonnet-5-5', display_name: 'Claude Sonnet 5.5', max_input_tokens: 1_000_000, capabilities: { image_input: { supported: true } } }, { type: 'model', id: 'claude-haiku-5-5', display_name: 'Claude Haiku 5.5', max_input_tokens: 1_000_000 }], has_more: false })
+    }
+    if (req.method === 'GET' && /\/models$/.test(url)) {
+      if (req.headers.authorization === 'Bearer bad') return err(401, 'Authentication Fails, Your api key is invalid')
+      return send(200, {
+        object: 'list',
+        data: [
+          { id: 'deepseek-flash', object: 'model' }, { id: 'deepseek-v4-pro', object: 'model' },
+          { id: 'mock/vision-128k', name: 'Mock Vision', context_length: 128_000, architecture: { input_modalities: ['text', 'image'] } },
+          { id: 'text-embedding-3', object: 'model' },
+        ],
+      })
+    }
+    if (req.method === 'POST' && /\/v1\/messages$/.test(url)) return anthropic(req, res)
     if (req.method !== 'POST' || !/\/chat\/completions$/.test(url)) return err(404, 'not found')
     const auth = req.headers.authorization ?? ''
     if (!auth.startsWith('Bearer ') || auth === 'Bearer ' || auth === 'Bearer bad') return err(401, 'Authentication Fails, Your api key is invalid')
@@ -205,7 +335,8 @@ export function startMock(opts: MockOptions = {}): Promise<MockServer> {
       if (forced.times <= 0) forced = null
       return err(f.status, f.message)
     }
-    const problem = validate(body)
+    const flavour = flavourOf(String(body.model ?? ''))
+    const problem = validate(body) ?? flavourProblem(flavour, body)
     if (problem) return err(400, problem)
     const msgs: Msg[] = body.messages
     const lastText = textOf(msgs[msgs.length - 1].content)
@@ -237,10 +368,15 @@ export function startMock(opts: MockOptions = {}): Promise<MockServer> {
     if (body.response_format?.type !== 'json_object') reply.content = reply.content.replace(/(?<!:)\/\//g, '\n//\n')
     const message: any = { role: 'assistant', content: reply.content }
     if (reply.tool_calls) message.tool_calls = reply.tool_calls
-    const thinking = body.thinking ? body.thinking.type === 'enabled' : true
-    if (thinking) {
-      message.reasoning_content = `嗯，让我想想怎么回比较好……（${sha(raw).slice(0, 6)}）`
+    const thought = `嗯，让我想想怎么回比较好……（${sha(raw).slice(0, 6)}）`
+    if (flavour === 'deepseek' && (body.thinking ? body.thinking.type === 'enabled' : true)) message.reasoning_content = thought
+    if (flavour === 'kimi') message.reasoning_content = thought
+    if (flavour === 'openrouter' && body.reasoning?.effort !== 'none') {
+      message.reasoning = thought
+      message.reasoning_details = [{ type: 'reasoning.text', text: thought, signature: sig(thought), format: 'mock' }]
+      for (const c of message.tool_calls ?? []) c.id = 'call_or' + c.id.slice(5)
     }
+    if (flavour === 'gemini') for (const c of message.tool_calls ?? []) (c.id = 'call_gm' + c.id.slice(5)), (c.extra_content = { google: { thought_signature: sig(c.id) } })
     const completion = tok(reply.content + JSON.stringify(reply.tool_calls ?? '') + (message.reasoning_content ?? ''))
     requests.push({ body, raw, hit, prompt: promptTokens })
     if (requests.length > 500) requests.shift()
@@ -269,6 +405,7 @@ export function startMock(opts: MockOptions = {}): Promise<MockServer> {
         url: `http://127.0.0.1:${port}`,
         port,
         requests,
+        keys,
         failNext(status, times = 1, message = status === 400 ? 'Invalid request' : 'Server Error') {
           forced = { status, times, message }
         },

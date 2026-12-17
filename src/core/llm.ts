@@ -1,13 +1,13 @@
-import type { App, Llm, LlmMessage, LlmPart, LlmRequest, LlmResult, LlmUsage, ModelInfo, ThinkingLevel } from '../types.ts'
-import { PROVIDERS } from './providers.ts'
+import type { App, Config, Llm, LlmMessage, LlmPart, LlmRequest, LlmResult, LlmToolDef, LlmUsage, ModelInfo, ThinkingLevel } from '../types.ts'
 import { dataUrl, fileInfo } from './files.ts'
 import { kvGet, kvSet } from './db.ts'
+import { PROVIDERS, anthropicThinking, findModel, flavorOf, type Flavor } from './providers.ts'
 
 export type LlmErrorCode = 'no_key' | 'auth' | 'balance' | 'rate' | 'network' | 'timeout' | 'server' | 'context' | 'bad_request' | 'aborted'
 const MESSAGES: Record<LlmErrorCode, string> = {
   no_key: '还没有填 API key，去「设置」里填一下就能聊天啦',
-  auth: 'API key 不对，去「设置」里检查一下（是不是复制漏了字？）',
-  balance: 'API 账户余额不足了，去 DeepSeek 开放平台充值一下吧',
+  auth: 'API key 不对，去「设置」里检查一下（是不是复制漏了字？换了服务商的话 key 也要换）',
+  balance: 'API 账户余额不足了，去服务商的平台充值一下吧',
   rate: '请求太频繁，被限速了，过一会儿再试',
   network: '连不上模型服务器，检查一下网络或者「接口地址」',
   timeout: '模型太久没回应，超时了',
@@ -32,16 +32,18 @@ export class LlmError extends Error {
 }
 
 /** Core-only extras on top of the shared LlmRequest. */
-export type CoreLlmRequest = Omit<LlmRequest, 'thinking'> & { thinking?: ThinkingLevel; toolChoice?: 'auto' | 'none'; temperature?: number; timeoutMs?: number }
-/** thinking: the model's raw reasoning text of this call, for display only ('' or missing when none). */
+export type CoreLlmRequest = Omit<LlmRequest, 'thinking'> & { thinking?: ThinkingLevel; toolChoice?: 'auto' | 'none'; timeoutMs?: number }
+/** thinking: the model's own raw reasoning of this call, for display only (missing when the provider gives none or only a summary). */
 export type CoreLlmResult = LlmResult & { thinking?: string }
+export interface Target { providerId: string; baseUrl: string; apiKey: string }
 export type CoreLlm = Omit<Llm, 'chat'> & {
   chat(r: CoreLlmRequest): Promise<CoreLlmResult>
   /** The exact JSON body that would be sent (images expanded): used by tests and the context builder. */
   body(r: CoreLlmRequest): string
-  testKey(p: { providerId?: string; apiKey: string; baseUrl: string; model: string; thinking?: ThinkingLevel }): Promise<{ ok: boolean; message: string }>
-  listModels(p: { providerId: string; apiKey: string; baseUrl: string }): Promise<{ models: ModelInfo[]; source: 'live' | 'preset' }>
-  /** reserve and keepRecent for a context size */
+  testKey(p: Target & { model: string; thinking?: ThinkingLevel }): Promise<{ ok: boolean; message: string }>
+  listModels(p: Target): Promise<{ models: ModelInfo[]; source: 'live' | 'preset' }>
+  /** What we know about a model: preset first, then the last live list. */
+  modelInfo(providerId: string, model: string): ModelInfo | undefined
   contextShape(maxTokens: number): { reserveTokens: number; keepRecentTokens: number }
   stats(): { cacheHitRate: number; tokensTotal: number }
   hasKey(): boolean
@@ -57,7 +59,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
   })
 
 // ---- token estimate ----
-const CJK = /[⺀-鿿가-힯豈-﫿＀-￯　-〿]/g
+const CJK = /[⺀-鿿가-힯豈-﫿＀-￯　-〿]/g
 export function rawTextTokens(s: string): number {
   if (!s) return 0
   const cjk = s.match(CJK)?.length ?? 0
@@ -69,6 +71,35 @@ export function imageTokens(w?: number, h?: number): number {
   const px = Math.min(Math.max(w * h, 544 * 544), 1300 * 1300)
   return Math.min(1024, Math.ceil(px / 1650))
 }
+
+/** Reserve (reply + compaction room) and the verbatim tail kept by compaction scale with the window, within sane bounds. */
+export function contextShape(max: number) {
+  return {
+    reserveTokens: Math.round(Math.min(24_000, Math.max(3_000, max * 0.094))),
+    keepRecentTokens: Math.round(Math.min(32_000, Math.max(2_500, max * 0.125))),
+  }
+}
+
+const trimBase = (u: string) => u.trim().replace(/\/+$/, '')
+const anthropicRoot = (base: string) => trimBase(base).replace(/\/v1(\/messages)?$/, '')
+const chatUrl = (fl: Flavor, base: string) =>
+  fl.api === 'anthropic' ? anthropicRoot(base) + '/v1/messages' : trimBase(base).replace(/\/chat\/completions$/, '') + '/chat/completions'
+const modelsUrl = (fl: Flavor, base: string) =>
+  fl.api === 'anthropic' ? anthropicRoot(base) + '/v1/models?limit=1000' : trimBase(base).replace(/\/chat\/completions$/, '') + '/models'
+const headersFor = (fl: Flavor, key: string): Record<string, string> => {
+  const h: Record<string, string> = { 'content-type': 'application/json' }
+  if (fl.api === 'anthropic') {
+    h['anthropic-version'] = '2026-10-21'
+    if (key) h['x-api-key'] = key
+  } else if (key) h.authorization = `Bearer ${key}`
+  return h
+}
+
+// Fields some OpenAI-compatible providers return and want back unchanged (only to themselves).
+const KEEP_MSG = ['reasoning_details', 'encrypted_content'] as const
+const KEEP_CALL = ['extra_content'] as const
+
+interface Resolved { providerId: string; flavor: Flavor; baseUrl: string; key: string; model: string; vision: boolean; by: string }
 
 export function createLlm(app: LlmApp): CoreLlm {
   let calib = Number(kvGet(app.db, 'llm.calib') ?? 1) || 1
@@ -90,50 +121,189 @@ export function createLlm(app: LlmApp): CoreLlm {
   }
   const rawCount = (m: LlmMessage[] | string) => (typeof m === 'string' ? rawTextTokens(m) : m.reduce((a, x) => a + rawMessageTokens(x), 0))
 
-  const expand = (m: LlmMessage, vision: boolean): LlmMessage => {
-    if (!Array.isArray(m.content)) return m
-    return {
-      ...m,
-      content: m.content.map((p): LlmPart => {
-        if (p.type !== 'image_url' || !p.image_url.url.startsWith('/files/')) return p
-        if (!vision) return { type: 'text', text: '[一张图片，当前模型看不了图]' }
-        const url = dataUrl(app, p.image_url.url.slice(7))
-        return url ? { type: 'image_url', image_url: { url } } : { type: 'text', text: '[一张图片，文件已经丢失]' }
-      }),
-    }
+  const imagePart = (url: string, vision: boolean): LlmPart => {
+    if (!url.startsWith('/files/')) return { type: 'image_url', image_url: { url } }
+    if (!vision) return { type: 'text', text: '[一张图片，当前模型看不了图]' }
+    const d = dataUrl(app, url.slice(7))
+    return d ? { type: 'image_url', image_url: { url: d } } : { type: 'text', text: '[一张图片，文件已经丢失]' }
   }
+  const parts = (c: LlmMessage['content'], vision: boolean): LlmPart[] | string | null =>
+    Array.isArray(c) ? c.map((p) => (p.type === 'image_url' ? imagePart(p.image_url.url, vision) : p)) : c
 
-  const buildBody = (r: CoreLlmRequest, model: string, vision: boolean) => {
+  // ---------- OpenAI-compatible ----------
+  function openaiMessage(m: LlmMessage, fl: Flavor, by: string, vision: boolean) {
+    const o: Record<string, unknown> = { role: m.role, content: parts(m.content, vision) }
+    const state = m.provider_state?.by === by ? (m.provider_state.data as { msg?: Record<string, unknown>; calls?: (Record<string, unknown> | null)[] }) : null
+    if (m.tool_calls) o.tool_calls = m.tool_calls.map((c, i) => (state?.calls?.[i] ? { ...c, ...state.calls[i] } : c))
+    if (m.tool_call_id !== undefined) o.tool_call_id = m.tool_call_id
+    if (m.role === 'assistant' && fl.reasoningBack && typeof m.reasoning_content === 'string') o[fl.reasoningBack] = m.reasoning_content
+    if (state?.msg) Object.assign(o, state.msg)
+    return o
+  }
+  function openaiBody(r: CoreLlmRequest, p: Resolved) {
+    const fl = p.flavor
     // Fixed key order: the same request must always serialize to the same bytes.
-    const b: Record<string, unknown> = { model, messages: r.messages.map((m) => expand(m, vision)) }
+    const b: Record<string, unknown> = { model: p.model, messages: r.messages.map((m) => openaiMessage(m, fl, p.by, p.vision)) }
     if (r.tools?.length) {
       b.tools = r.tools
       if (r.toolChoice) b.tool_choice = r.toolChoice
     }
-    if (r.maxTokens) b.max_tokens = r.maxTokens
-    if (r.json) b.response_format = { type: 'json_object' }
-    if (r.temperature !== undefined) b.temperature = r.temperature
-    const thinking = r.thinking ?? 'off'
-    if (/^deepseek/i.test(model)) {
-      b.thinking = { type: thinking === 'off' ? 'disabled' : 'enabled' }
-      if (thinking !== 'off') b.reasoning_effort = thinking
-    } else if (thinking !== 'off') b.reasoning_effort = thinking
+    if (r.maxTokens) b[fl.maxTokensField] = r.maxTokens
+    if (r.json && fl.json) b.response_format = { type: 'json_object' }
+    Object.assign(b, fl.thinking(r.thinking ?? 'off', p.model))
     b.stream = false
-    return JSON.stringify(b)
+    return b
+  }
+  function openaiResult(j: any, p: Resolved): { message: LlmMessage; thinking?: string; finish: string; usage: LlmUsage } {
+    const choice = j?.choices?.[0]
+    const m = choice?.message
+    if (!m) throw new LlmError('server', '返回里没有回复')
+    let content: string | null = typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.map((x: any) => x?.text ?? '').join('') : null
+    let reasoning = typeof m.reasoning_content === 'string' ? m.reasoning_content : typeof m.reasoning === 'string' ? m.reasoning : undefined
+    // local models often put their thinking into the reply as <think>…</think>
+    const think = content?.match(/^\s*<think>([\s\S]*?)<\/think>\s*/)
+    if (think && content) {
+      reasoning = (reasoning ? reasoning + '\n' : '') + think[1].trim()
+      content = content.slice(think[0].length)
+    }
+    const out: LlmMessage = { role: 'assistant', content }
+    if (Array.isArray(m.tool_calls) && m.tool_calls.length)
+      out.tool_calls = m.tool_calls.map((c: any, i: number) => ({
+        id: String(c.id || `call_${i}`),
+        type: 'function' as const,
+        function: { name: String(c.function?.name ?? ''), arguments: typeof c.function?.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}) },
+      }))
+    else if (out.content === null) out.content = ''
+    if (reasoning !== undefined) out.reasoning_content = reasoning
+    const msg: Record<string, unknown> = {}
+    for (const k of KEEP_MSG) if (m[k] !== undefined) msg[k] = m[k]
+    const calls = Array.isArray(m.tool_calls)
+      ? m.tool_calls.map((c: any) => (KEEP_CALL.some((k) => c?.[k] !== undefined) ? Object.fromEntries(KEEP_CALL.filter((k) => c[k] !== undefined).map((k) => [k, c[k]])) : null))
+      : []
+    const hasMsg = Object.keys(msg).length > 0
+    const hasCalls = calls.some(Boolean)
+    if (hasMsg || hasCalls) out.provider_state = { by: p.by, data: { ...(hasMsg ? { msg } : {}), ...(hasCalls ? { calls } : {}) } }
+    // only the model's own words are shown: no summaries, no encrypted or empty reasoning
+    const details: any[] = Array.isArray(m.reasoning_details) ? m.reasoning_details : []
+    const summarized = details.some((d) => d?.type && d.type !== 'reasoning.text')
+    const thinking = p.flavor.rawReasoning && !summarized && reasoning?.trim() ? reasoning.trim() : undefined
+    const u = j.usage ?? {}
+    const prompt = u.prompt_tokens ?? 0
+    const hit = u.prompt_cache_hit_tokens ?? u.prompt_tokens_details?.cached_tokens ?? u.cached_tokens ?? 0
+    return { message: out, thinking, finish: choice.finish_reason ?? 'stop', usage: { prompt, completion: u.completion_tokens ?? 0, cacheHit: hit, cacheMiss: u.prompt_cache_miss_tokens ?? Math.max(0, prompt - hit) } }
   }
 
-  async function once(url: string, key: string, body: string, signal: AbortSignal | undefined, timeoutMs: number) {
+  // ---------- Anthropic Messages API (native: keeps prompt caching and signed thinking blocks) ----------
+  function anthropicBlocks(c: LlmMessage['content'], vision: boolean): any[] {
+    const list: LlmPart[] = typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c : []
+    const out: any[] = []
+    for (const part of list) {
+      const p = part.type === 'image_url' ? imagePart(part.image_url.url, vision) : part
+      if (p.type === 'text') {
+        if (p.text) out.push({ type: 'text', text: p.text })
+      } else {
+        const d = p.image_url.url.match(/^data:([^;]+);base64,(.*)$/)
+        out.push(d ? { type: 'image', source: { type: 'base64', media_type: d[1], data: d[2] } } : { type: 'image', source: { type: 'url', url: p.image_url.url } })
+      }
+    }
+    return out
+  }
+  function anthropicBody(r: CoreLlmRequest, p: Resolved) {
+    const system: any[] = []
+    const msgs: { role: 'user' | 'assistant'; content: any[] }[] = []
+    let i = 0
+    for (; i < r.messages.length && r.messages[i].role === 'system'; i++) {
+      const t = anthropicBlocks(r.messages[i].content, false).map((b) => b.text ?? '').join('')
+      if (t) system.push({ type: 'text', text: t })
+    }
+    for (; i < r.messages.length; i++) {
+      const m = r.messages[i]
+      if (m.role === 'tool') {
+        const blocks = anthropicBlocks(m.content, p.vision)
+        const res = { type: 'tool_result', tool_use_id: m.tool_call_id, content: blocks.length ? blocks : [{ type: 'text', text: '（空）' }] }
+        const last = msgs[msgs.length - 1]
+        // all results of one step go into one user message
+        if (last?.role === 'user' && last.content.every((b) => b.type === 'tool_result')) last.content.push(res)
+        else msgs.push({ role: 'user', content: [res] })
+      } else if (m.role === 'assistant') {
+        const state = m.provider_state?.by.startsWith('anthropic:') ? (m.provider_state.data as { content?: any[] }) : null
+        const text = typeof m.content === 'string' ? m.content : ''
+        // signed thinking goes back byte for byte, but only if the visible part was not cut afterwards
+        const same = !!state?.content && state.content.filter((b) => b.type === 'text').map((b) => b.text).join('') === text
+        if (same) msgs.push({ role: 'assistant', content: state!.content! })
+        else {
+          const content: any[] = text ? [{ type: 'text', text }] : []
+          for (const c of m.tool_calls ?? []) {
+            let input: unknown = {}
+            try {
+              input = c.function.arguments.trim() ? JSON.parse(c.function.arguments) : {}
+            } catch {}
+            content.push({ type: 'tool_use', id: c.id, name: c.function.name, input })
+          }
+          msgs.push({ role: 'assistant', content: content.length ? content : [{ type: 'text', text: '……' }] })
+        }
+      } else {
+        // a system message in the middle (not used by core) is passed as a user note
+        const blocks = anthropicBlocks(m.content, p.vision)
+        msgs.push({ role: 'user', content: blocks.length ? blocks : [{ type: 'text', text: '……' }] })
+      }
+    }
+    // Cache breakpoints: end of the frozen system part, end of the previous request, end of this one.
+    const mark = (k: number) => {
+      const blocks = [...msgs[k].content]
+      const b = blocks[blocks.length - 1]
+      if (!b || b.type === 'thinking' || b.type === 'redacted_thinking') return
+      blocks[blocks.length - 1] = { ...b, cache_control: { type: 'ephemeral' } }
+      msgs[k] = { ...msgs[k], content: blocks }
+    }
+    if (system.length) system[system.length - 1] = { ...system[system.length - 1], cache_control: { type: 'ephemeral' } }
+    const lastA = msgs.findLastIndex((x, k) => x.role === 'assistant' && k < msgs.length - 1)
+    if (lastA > 0) mark(lastA - 1)
+    if (msgs.length) mark(msgs.length - 1)
+    const b: Record<string, unknown> = { model: p.model, max_tokens: r.maxTokens ?? 16000 }
+    if (system.length) b.system = system
+    b.messages = msgs
+    if (r.tools?.length) {
+      b.tools = r.tools.map((t: LlmToolDef) => ({ name: t.function.name, description: t.function.description, input_schema: t.function.parameters }))
+      if (r.toolChoice) b.tool_choice = { type: r.toolChoice }
+    }
+    Object.assign(b, anthropicThinking(r.thinking ?? 'off', p.model))
+    return b
+  }
+  function anthropicResult(j: any, p: Resolved, json: boolean): { message: LlmMessage; thinking?: string; finish: string; usage: LlmUsage } {
+    if (!j || j.type !== 'message') throw new LlmError('server', '返回里没有回复')
+    const blocks: any[] = Array.isArray(j.content) ? j.content : []
+    let text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('')
+    if (json) text = text.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, '')
+    const out: LlmMessage = { role: 'assistant', content: text }
+    const calls = blocks.filter((b) => b.type === 'tool_use')
+    if (calls.length) out.tool_calls = calls.map((c) => ({ id: String(c.id), type: 'function' as const, function: { name: String(c.name), arguments: JSON.stringify(c.input ?? {}) } }))
+    if (blocks.some((b) => b.type === 'thinking' || b.type === 'redacted_thinking')) out.provider_state = { by: p.by, data: { content: blocks } }
+    const u = j.usage ?? {}
+    const hit = u.cache_read_input_tokens ?? 0
+    const miss = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
+    const finish = j.stop_reason === 'tool_use' ? 'tool_calls' : j.stop_reason === 'max_tokens' ? 'length' : j.stop_reason === 'end_turn' ? 'stop' : String(j.stop_reason ?? 'stop')
+    if (j.stop_reason === 'refusal') app.log('llm', '模型拒绝回答', j.stop_details)
+    // Claude returns no raw chain of thought (only empty or summarized blocks): nothing to show.
+    return { message: out, finish, usage: { prompt: hit + miss, completion: u.output_tokens ?? 0, cacheHit: hit, cacheMiss: miss } }
+  }
+
+  // ---------- shared ----------
+  function resolve(c: Config['provider'], model?: string): Resolved {
+    const mdl = model ?? c.model
+    const info = model && model !== c.model ? llm.modelInfo(c.id, mdl) : undefined
+    return { providerId: c.id, flavor: flavorOf(c.id), baseUrl: c.baseUrl, key: c.apiKey, model: mdl, vision: info?.vision ?? c.vision, by: `${c.id}:${mdl}` }
+  }
+  const buildBody = (r: CoreLlmRequest, p: Resolved) => JSON.stringify(p.flavor.api === 'anthropic' ? anthropicBody(r, p) : openaiBody(r, p))
+
+  async function once(url: string, headers: Record<string, string>, body: string | undefined, signal: AbortSignal | undefined, timeoutMs: number) {
     const ctl = new AbortController()
     const onAbort = () => ctl.abort()
     signal?.addEventListener('abort', onAbort, { once: true })
     const timer = setTimeout(() => ctl.abort('timeout'), timeoutMs)
     try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-        body,
-        signal: ctl.signal,
-      })
+      // redirect: 'error' so a key never follows a redirect to another host
+      const res = await fetch(url, { method: body === undefined ? 'GET' : 'POST', headers, body, signal: ctl.signal, redirect: 'error' })
       const text = await res.text()
       if (!res.ok) throw httpError(res.status, text, res.headers.get('retry-after'))
       try {
@@ -155,51 +325,58 @@ export function createLlm(app: LlmApp): CoreLlm {
   function httpError(status: number, text: string, retryAfter: string | null): LlmError {
     let detail = text
     try {
-      detail = JSON.parse(text)?.error?.message ?? text
+      const j = JSON.parse(text)
+      detail = j?.error?.message ?? j?.message ?? text
     } catch {}
+    detail = String(detail)
     const e =
       status === 401 || status === 403 ? new LlmError('auth', detail, status)
-      : status === 402 ? new LlmError('balance', detail, status)
+      : status === 402 || /insufficient.?balance|余额不足|credit balance/i.test(detail) ? new LlmError('balance', detail, status)
       : status === 429 ? new LlmError('rate', detail, status)
       : status >= 500 ? new LlmError('server', detail, status)
-      : /context|too long|maximum.*tokens|token limit/i.test(detail) ? new LlmError('context', detail, status)
+      : /context|too long|maximum.*tokens|token limit|prompt is too long/i.test(detail) ? new LlmError('context', detail, status)
       : new LlmError('bad_request', detail, status)
     if (retryAfter && Number(retryAfter) > 0) (e as LlmError & { waitMs?: number }).waitMs = Math.min(30_000, Number(retryAfter) * 1000)
     return e
   }
 
-  const endpoint = (baseUrl: string) => baseUrl.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '') + '/chat/completions'
+  const knownModels = (providerId: string): ModelInfo[] => {
+    try {
+      return JSON.parse(kvGet(app.db, `models.${providerId}`) ?? '[]')
+    } catch {
+      return []
+    }
+  }
 
   const llm: CoreLlm = {
-    hasKey: () => !!app.config.get().provider.apiKey,
-    body(r) {
+    hasKey: () => {
       const c = app.config.get().provider
-      return buildBody(r, r.model ?? c.model, c.vision)
+      return !!c.apiKey || (!!c.baseUrl && (PROVIDERS[c.id] ? !PROVIDERS[c.id].needsKey : true))
+    },
+    body(r) {
+      return buildBody(r, resolve(app.config.get().provider, r.model))
     },
     async chat(r: CoreLlmRequest) {
       const c = app.config.get().provider
-      if (!c.apiKey) throw new LlmError('no_key')
-      const model = r.model ?? c.model
-      const body = buildBody(r, model, c.vision)
+      if (!llm.hasKey()) throw new LlmError('no_key')
+      const p = resolve(c, r.model)
+      const body = buildBody(r, p)
       const est = rawCount(r.messages) + (r.tools ? rawTextTokens(JSON.stringify(r.tools)) : 0)
       const t0 = Date.now()
       const waits = [1000, 3000, 7000, 15000]
       for (let attempt = 0; ; attempt++) {
         try {
-          const j = await once(endpoint(c.baseUrl), c.apiKey, body, r.signal, r.timeoutMs ?? 240_000)
-          const choice = j?.choices?.[0]
-          if (!choice?.message) throw new LlmError('server', '返回里没有回复')
-          const u = j.usage ?? {}
-          const prompt = u.prompt_tokens ?? 0
-          const hit = u.prompt_cache_hit_tokens ?? u.prompt_tokens_details?.cached_tokens ?? 0
-          const usage: LlmUsage = { prompt, completion: u.completion_tokens ?? 0, cacheHit: hit, cacheMiss: u.prompt_cache_miss_tokens ?? Math.max(0, prompt - hit) }
-          insertUsage.run(Date.now(), r.purpose, model, usage.prompt, usage.completion, usage.cacheHit, usage.cacheMiss, Date.now() - t0, est)
-          if (prompt > 200 && est > 200) {
-            calib = Math.min(2, Math.max(0.5, calib * 0.8 + (prompt / est) * 0.2))
+          const j = await once(chatUrl(p.flavor, p.baseUrl), headersFor(p.flavor, p.key), body, r.signal, r.timeoutMs ?? 240_000)
+          const res = p.flavor.api === 'anthropic' ? anthropicResult(j, p, !!r.json) : openaiResult(j, p)
+          const { usage } = res
+          insertUsage.run(Date.now(), r.purpose, p.model, usage.prompt, usage.completion, usage.cacheHit, usage.cacheMiss, Date.now() - t0, est)
+          if (usage.prompt > 200 && est > 200) {
+            calib = Math.min(2, Math.max(0.5, calib * 0.8 + (usage.prompt / est) * 0.2))
             kvSet(app.db, 'llm.calib', calib.toFixed(4))
           }
-          const message = normalize(choice.message)
-          return { message, usage, finish: choice.finish_reason ?? 'stop', thinking: message.reasoning_content || undefined }
+          const out: CoreLlmResult = { message: res.message, usage, finish: res.finish }
+          if (res.thinking) out.thinking = res.thinking
+          return out
         } catch (e) {
           const err = e as LlmError & { waitMs?: number }
           if (!(err instanceof LlmError) || !err.retryable || attempt >= waits.length) {
@@ -212,20 +389,67 @@ export function createLlm(app: LlmApp): CoreLlm {
       }
     },
     countTokens: (m) => Math.ceil(rawCount(m) * calib),
-    async testKey(p) {
-      const key = p.apiKey || app.config.get().provider.apiKey
-      if (!key) return { ok: false, message: MESSAGES.no_key }
-      const body = buildBody({ purpose: 'test', messages: [{ role: 'user', content: '你好' }], maxTokens: 1 }, p.model, false)
+    async testKey(t) {
+      const preset = PROVIDERS[t.providerId]
+      if (!t.baseUrl) return { ok: false, message: '还没有填接口地址' }
+      if (!t.apiKey && (preset?.needsKey ?? false)) return { ok: false, message: MESSAGES.no_key }
+      if (!t.model) return { ok: false, message: '还没有选模型' }
+      const fl = flavorOf(t.providerId)
+      const p: Resolved = { providerId: t.providerId, flavor: fl, baseUrl: t.baseUrl, key: t.apiKey, model: t.model, vision: false, by: '' }
+      // A real, tiny request with the chosen thinking level, so a wrong model or level shows up now and not in the first chat.
+      const body = buildBody({ purpose: 'test', messages: [{ role: 'user', content: '你好，回一个字就行' }], maxTokens: fl.api === 'anthropic' ? 64 : 32, thinking: t.thinking ?? 'off' }, p)
       try {
-        await once(endpoint(p.baseUrl), key, body, undefined, 30_000)
+        await once(chatUrl(fl, t.baseUrl), headersFor(fl, t.apiKey), body, undefined, 45_000)
         return { ok: true, message: '连上了，key 可以用 ✓' }
       } catch (e) {
         const err = e as LlmError
-        return { ok: false, message: err.code === 'bad_request' && /model/i.test(err.detail ?? '') ? `模型名可能不对：${err.detail?.slice(0, 120)}` : err.message }
+        const d = err.detail ?? ''
+        if (err.code === 'auth') return { ok: false, message: `${preset?.name ?? '服务商'}说 key 不对或者没有权限：${d.slice(0, 100)}` }
+        if (err.code === 'network') return { ok: false, message: preset && !preset.needsKey ? `连不上 ${t.baseUrl}，本机的模型软件打开了吗？` : `连不上 ${t.baseUrl}，检查一下网络或者接口地址` }
+        if (err.code === 'bad_request' && /think|reason|effort|budget|思考/i.test(d)) return { ok: false, message: `这个模型不支持这个思考强度，换一档试试：${d.slice(0, 120)}` }
+        if (err.status === 404 || (err.code === 'bad_request' && /model|模型/i.test(d))) return { ok: false, message: `模型名可能不对（${t.model}）：${d.slice(0, 120)}` }
+        return { ok: false, message: err.message }
       }
     },
-    async listModels(p) {
-      return { models: PROVIDERS[p.providerId]?.models ?? [], source: 'preset' }
+    async listModels(t) {
+      const preset = PROVIDERS[t.providerId]
+      const fallback = { models: preset?.models ?? [], source: 'preset' as const }
+      if (!t.baseUrl || (!t.apiKey && (preset?.needsKey ?? false))) return fallback
+      const fl = flavorOf(t.providerId)
+      try {
+        const j = await once(modelsUrl(fl, t.baseUrl), headersFor(fl, t.apiKey), undefined, undefined, 15_000)
+        const list: any[] = Array.isArray(j?.data) ? j.data : Array.isArray(j?.models) ? j.models : []
+        const skip = /embed|tts|whisper|dall-e|moderation|rerank|transcribe|realtime|audio|image-gen|-image|imagen|veo|speech/i
+        const models: ModelInfo[] = []
+        for (const x of list) {
+          const id = String(x?.id ?? x?.name ?? '')
+          if (!id || skip.test(id)) continue
+          const known = preset?.models.find((k) => k.id === id)
+          const info: ModelInfo = { ...known, id }
+          const name = x.display_name ?? x.name
+          if (name && name !== id && !info.name) info.name = String(name)
+          const ctx = Number(x.context_length ?? x.max_input_tokens ?? x.context_window ?? x.max_context_length ?? 0)
+          if (ctx > 0 && !info.contextTokens) info.contextTokens = ctx
+          const mods = x.architecture?.input_modalities ?? x.input_modalities
+          if (info.vision === undefined && Array.isArray(mods)) info.vision = mods.includes('image')
+          if (info.vision === undefined && typeof x.capabilities?.image_input?.supported === 'boolean') info.vision = x.capabilities.image_input.supported
+          models.push(info)
+        }
+        if (!models.length) return fallback
+        const rank = (mm: ModelInfo) => {
+          const i = preset?.models.findIndex((k) => k.id === mm.id) ?? -1
+          return i < 0 ? 1000 : i
+        }
+        models.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id))
+        kvSet(app.db, `models.${t.providerId}`, JSON.stringify(models.slice(0, 500)))
+        return { models, source: 'live' }
+      } catch (e) {
+        app.log('llm', `取模型列表失败（${t.providerId}），用内置列表`, { detail: (e as LlmError).detail?.slice(0, 200) ?? String(e) })
+        return fallback
+      }
+    },
+    modelInfo(providerId, model) {
+      return findModel({ id: providerId, model }) ?? knownModels(providerId).find((x) => x.id === model)
     },
     contextShape,
     stats() {
@@ -236,26 +460,4 @@ export function createLlm(app: LlmApp): CoreLlm {
     },
   }
   return llm
-}
-
-/** Reserve (reply + compaction room) and the verbatim tail kept by compaction scale with the window, within sane bounds. */
-export function contextShape(max: number) {
-  return {
-    reserveTokens: Math.round(Math.min(24_000, Math.max(3_000, max * 0.094))),
-    keepRecentTokens: Math.round(Math.min(32_000, Math.max(2_500, max * 0.125))),
-  }
-}
-
-/** The assistant message exactly as we will send it back later. */
-function normalize(m: any): LlmMessage {
-  const out: LlmMessage = { role: 'assistant', content: typeof m.content === 'string' ? m.content : null }
-  if (Array.isArray(m.tool_calls) && m.tool_calls.length)
-    out.tool_calls = m.tool_calls.map((c: any, i: number) => ({
-      id: String(c.id || `call_${i}`),
-      type: 'function' as const,
-      function: { name: String(c.function?.name ?? ''), arguments: typeof c.function?.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}) },
-    }))
-  else if (out.content === null) out.content = ''
-  if (typeof m.reasoning_content === 'string') out.reasoning_content = m.reasoning_content
-  return out
 }

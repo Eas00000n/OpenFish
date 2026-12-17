@@ -87,7 +87,7 @@ export async function compact(d: CompactDeps, reason: CompactReason, signal?: Ab
       text = String(r1.message.content ?? '').trim()
       if (!text) throw new Error('总结是空的')
       try {
-        const said: LlmMessage = { role: 'assistant', content: text, reasoning_content: r1.message.reasoning_content ?? '' }
+        const said: LlmMessage = { ...r1.message, content: text, reasoning_content: r1.message.reasoning_content ?? '' }
         const r2 = await llm.chat(ctx.request([ask, said, { role: 'user', content: CHECK_PROMPT }], { purpose: 'compact.check', toolChoice: 'none', maxTokens: 3000, signal }))
         check = String(r2.message.content ?? '').trim()
       } catch (e) {

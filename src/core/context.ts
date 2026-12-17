@@ -66,14 +66,19 @@ export function createContext(app: App) {
   }
 
   const snapshotBudget = () => Math.max(1500, Math.min(12_000, Math.floor(app.config.get().context.maxTokens * 0.04)))
-  const buildMisc = (sections: SummarySection[]) => {
+  const buildMisc = (sections: SummarySection[], budget = snapshotBudget()) => {
     let snap = ''
     try {
-      snap = app.memory.snapshot(snapshotBudget()).trim()
+      if (budget > 0) snap = app.memory.snapshot(budget).trim()
     } catch (e) {
       app.log('context', '读取长期记忆失败', e)
     }
     return [houseRules(userName(app)), snap && `# 你记得的事（长期记忆）\n${snap}`, renderSections(sections)].filter(Boolean).join('\n\n')
+  }
+  /** Room the frozen part may take: the window minus reserve and a minimum for the conversation itself. */
+  const frozenRoom = () => {
+    const c = app.config.get().context
+    return c.maxTokens - c.reserveTokens - Math.min(c.keepRecentTokens, 4000)
   }
   const toolDefs = (): LlmToolDef[] => app.tools.defs()
 
@@ -105,7 +110,19 @@ export function createContext(app: App) {
       }
       const persona = app.life.persona()
       const toolsJson = JSON.stringify(toolDefs())
-      const misc = buildMisc(p.sections)
+      let misc = buildMisc(p.sections)
+      // A small window: shrink the memory snapshot until persona + tools + rules fit; say so if even that is not enough.
+      const fixed = countStr(persona) + countStr(toolsJson)
+      for (let b = snapshotBudget(); fixed + countStr(misc) > frozenRoom() && b > 0; ) {
+        b = b > 400 ? Math.floor(b / 2) : 0
+        misc = buildMisc(p.sections, b)
+      }
+      const need = fixed + countStr(misc)
+      if (need > frozenRoom()) {
+        const min = Math.ceil((need + app.config.get().context.reserveTokens + 4000) / 1000) * 1000
+        app.log('context', `上下文太小：固定部分要 ${need} tokens`)
+        app.bus.emit({ type: 'error', message: `上下文长度设得太小了：光是她的人设、规则和工具说明就要 ${need} tokens 左右，至少要设到 ${min} 左右才能正常聊天` })
+      }
       const startedAt = Date.now()
       const r = db.prepare('INSERT INTO segments(started_at, start_seq, persona, tools_json, misc, summary_json, reason) VALUES(?,?,?,?,?,?,?)')
         .run(startedAt, p.startSeq, persona, toolsJson, misc, JSON.stringify(p.sections), p.reason)
@@ -134,7 +151,7 @@ export function createContext(app: App) {
       return {
         purpose: 'chat',
         thinking: app.config.get().human.thinking ?? 'low',
-        maxTokens: chatMaxTokens(),
+        maxTokens: chatMaxTokens(app.config.get().human.thinking ?? 'low'),
         ...o,
         messages: [{ role: 'system', content: s.persona }, { role: 'system', content: s.misc }, ...ctx.messages(), ...extra],
         tools: tools.length ? tools : undefined,
@@ -155,6 +172,11 @@ export function createContext(app: App) {
     /** Persona was edited or the tool set changed: the frozen prefix must be rebuilt (at a turn boundary). */
     needsRebase(): boolean {
       return dirty || JSON.stringify(toolDefs()) !== ctx.segment().toolsJson
+    },
+    /** The window got smaller than the frozen part: it has to be rebuilt with a smaller memory snapshot. */
+    frozenTooBig(): boolean {
+      const t = ctx.tokens()
+      return t.persona + t.tools + t.misc > frozenRoom()
     },
 
     tokens(extra: LlmMessage[] = []) {
@@ -217,8 +239,11 @@ export function createContext(app: App) {
     },
   }
 
-  function chatMaxTokens() {
-    return Math.max(512, Math.min(8192, Math.floor(app.config.get().context.reserveTokens / 2)))
+  /** Most providers count reasoning against the reply limit, so thinking gets more room. */
+  function chatMaxTokens(thinking: string) {
+    const reserve = app.config.get().context.reserveTokens
+    if (thinking === 'off') return Math.max(512, Math.min(8192, Math.floor(reserve / 2)))
+    return Math.max(2048, Math.min(32_000, Math.floor(reserve * 0.75)))
   }
   return ctx
 }

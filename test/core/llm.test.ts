@@ -41,9 +41,9 @@ test('llm: chat, usage table, cache hits, errors, retries, images', async () => 
     assert.match(String(r4.message.content), /图/)
     assert.ok(app.llm.countTokens('你好世界') > 0)
 
-    const bad = await app.llm.testKey({ apiKey: 'bad', baseUrl: mock.url, model: 'deepseek-flash' })
+    const bad = await app.llm.testKey({ providerId: 'deepseek', apiKey: 'bad', baseUrl: mock.url, model: 'deepseek-flash' })
     assert.equal(bad.ok, false)
-    assert.equal((await app.llm.testKey({ apiKey: 'good', baseUrl: mock.url, model: 'deepseek-flash' })).ok, true)
+    assert.equal((await app.llm.testKey({ providerId: 'deepseek', apiKey: 'good', baseUrl: mock.url, model: 'deepseek-flash' })).ok, true)
   } finally {
     await mock.close()
   }
