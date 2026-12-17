@@ -198,7 +198,7 @@ async function questions(): Promise<OnboardingQuestion[]> {
 const skills: SkillInfo[] = [
   { name: 'openfish-help', description: '关于 OpenFish 自己：每个设置在哪、怎么连手机、换头像、换模型、调脑容量', source: 'builtin', enabled: true },
   { name: 'recipes', description: '家常菜的做法，问她做饭的时候用', source: 'user', enabled: true },
-  { name: 'broken-one', description: '', source: 'user', enabled: false, error: 'SKILL.md 开头缺了 name 和 description' },
+  { name: 'broken-one', description: '', source: 'user', enabled: false, error: 'SKILL.md 开头要有 --- 包起来的 name 和 description' },
 ]
 const petSummary = (): PetSummary => ({ id: 'main', profile, status: profile ? status : null, onboarded: config.onboarded, createdAt: now() - 6 * 86400_000, order: 0, muted: false, unread: 0,
   lang: (config as any).lang ?? 'zh-CN', provider: (config as any).petProvider ?? null, awake: true })
@@ -261,13 +261,15 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     if (b.provider !== undefined) (config as any).petProvider = b.provider
     return json(res, petSummary()), true
   }
-  if (p === '/api/skills' && m === 'GET') return json(res, skills), true
+  // the hub sends a broken skill's reason in the UI language
+  const skillList = async () => { const { t } = await import('../../src/i18n/index.ts'); return skills.map(x => x.error ? { ...x, error: t(x.error) } : x) }
+  if (p === '/api/skills' && m === 'GET') return json(res, await skillList()), true
   if (p.startsWith('/api/skills/') && m === 'PATCH') {
     const b = await read(), s = skills.find(x => x.name === decodeURIComponent(p.slice(12)))
     if (!s) return fail(res, 404, '没有这个技能'), true
     if (s.error) return fail(res, 400, '这个技能坏了，修好之前开不了'), true
     s.enabled = !!b.enabled
-    return json(res, skills), true
+    return json(res, await skillList()), true
   }
   if (p === '/api/settings' && m === 'GET') return json(res, masked()), true
   if (p === '/api/settings' && m === 'PATCH') {
