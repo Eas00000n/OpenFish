@@ -1,0 +1,3 @@
+/* Question buttons: in English or at large text sizes four buttons don't fit one phone row — wrap instead of squeezing or running off the edge. */
+.q-actions { flex-wrap: wrap; row-gap: 8px; }
+.q-actions .btn { white-space: nowrap; }

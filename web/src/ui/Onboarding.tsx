@@ -9,6 +9,7 @@ import { ModelSetup } from './ModelSetup.tsx'
 import { LangHeading, LangPicker, SizePicker, ThemePicker } from './Look.tsx'
 import { applyAvatar, AvatarChooser, type AvatarChoice } from './AvatarPicker.tsx'
 import { t } from '../i18n.ts'
+import './onboarding.css'
 
 const refresh = async () => { try { applyBoot(await api.boot()) } catch { /* boot() shows offline */ } }
 

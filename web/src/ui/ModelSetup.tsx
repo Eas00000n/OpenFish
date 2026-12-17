@@ -4,7 +4,7 @@ import type { Config, ModelInfo, ProviderPreset, ThinkingLevel } from '../api.ts
 import { errText, saveSettings, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { openExternal } from '../shell.ts'
-import { t } from '../i18n.ts'
+import { t, tk, useLang } from '../i18n.ts'
 
 export const LEVELS = (): Record<ThinkingLevel, [string, string]> => ({
   off: [t('不想'), t('直接回，最快也最省')],
@@ -27,11 +27,23 @@ function savedKey(c: Config['provider'], p: ProviderPreset | undefined, id: stri
   return k || (id === c.id && baseUrl === c.baseUrl ? c.apiKey : '')
 }
 
+/** Provider names and key hints come from the hub in Chinese (src/core/providers.ts); these fixed ones have translations. */
+export const PROVIDER_TEXT = [
+  tk('DeepSeek（默认）'), tk('Kimi（月之暗面）'), tk('LM Studio（本机模型）'), tk('Ollama（本机模型）'), tk('OpenRouter（很多家模型）'), tk('智谱 GLM'),
+  tk('火山方舟（豆包）'), tk('硅基流动'), tk('自定义（OpenAI 兼容接口）'), tk('通义千问（阿里云百炼）'),
+  tk('AIza 开头'), tk('MiniMax 开放平台的 API Key'), tk('sk- 开头'), tk('sk- 开头的一串'), tk('sk- 开头；百炼控制台里创建'), tk('sk-ant- 开头'), tk('sk-or- 开头'),
+  tk('xai- 开头'), tk('填服务商给的 key；本机模型可以不填'), tk('方舟控制台里创建的 API Key'), tk('智谱开放平台的 API Key'), tk('本机运行不需要 key'),
+]
+const known = new Set(PROVIDER_TEXT)
+const local = (s: string) => known.has(s) ? t(s) : s
+export const localProvider = (p: ProviderPreset): ProviderPreset => ({ ...p, name: local(p.name), keyHint: local(p.keyHint) })
 export const useProviders = () => {
   const [list, setList] = useState<ProviderPreset[] | null>(null)
   const [err, setErr] = useState('')
   useEffect(() => { api.providers().then(setList).catch(e => setErr(errText(e))) }, [])
-  return { list, err }
+  const lang = useLang()
+  const shown = useMemo(() => list?.map(localProvider) ?? null, [list, lang])
+  return { list: shown, err }
 }
 
 /** Provider, key, model and thinking. The same block is the first-run step and the settings section. */

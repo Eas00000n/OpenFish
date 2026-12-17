@@ -26,20 +26,21 @@ const config: Config = {
 }
 let profile: PetProfile | null = fresh ? null : { name: '大肥鱼', species: 'dafeifish', avatar: process.env.MOCK_AVATAR ?? '/art/avatar.webp', tagline: '有点懒、爱吃饭的鲸鱼女孩', userName: '你', bornAt: now() - 6 * 86400_000 }
 let knowledge = 'normal'
+// names and key hints as src/core/providers.ts has them, so the UI's translations of them get exercised
 const PROVIDERS: ProviderPreset[] = [
-  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', keyUrl: 'https://platform.deepseek.com/api_keys', keyHint: 'sk- 开头', needsKey: true, thinking: ['off', 'low', 'high'],
+  { id: 'deepseek', name: 'DeepSeek（默认）', baseUrl: 'https://api.deepseek.com', keyUrl: 'https://platform.deepseek.com/api_keys', keyHint: 'sk- 开头的一串', needsKey: true, thinking: ['off', 'low', 'high'],
     models: [{ id: 'deepseek-flash', contextTokens: 1_000_000, vision: true, thinking: ['off', 'low', 'high'] }, { id: 'deepseek-pro', contextTokens: 1_000_000, vision: true }] },
   { id: 'kimi', name: 'Kimi（月之暗面）', baseUrl: 'https://api.moonshot.cn/v1', keyUrl: 'https://platform.moonshot.cn/console/api-keys', keyHint: 'sk- 开头', needsKey: true, thinking: ['off', 'high'],
     models: [{ id: 'kimi-k3', contextTokens: 256_000, vision: true }, { id: 'kimi-k3-thinking', contextTokens: 256_000, thinking: ['high'] }] },
-  { id: 'qwen', name: '通义千问', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', keyUrl: 'https://bailian.console.aliyun.com/', keyHint: 'sk- 开头', needsKey: true, thinking: ['off', 'low', 'medium', 'high'],
+  { id: 'qwen', name: '通义千问（阿里云百炼）', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', keyUrl: 'https://bailian.console.aliyun.com/', keyHint: 'sk- 开头', needsKey: true, thinking: ['off', 'low', 'medium', 'high'],
     models: [{ id: 'qwen-max', contextTokens: 128_000 }, { id: 'qwen-plus', contextTokens: 1_000_000 }, { id: 'qwen-vl-max', contextTokens: 128_000, vision: true }] },
-  { id: 'zhipu', name: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys', keyHint: '一串字母和数字', needsKey: true, thinking: ['off', 'high'], models: [{ id: 'glm-5', contextTokens: 200_000 }] },
-  { id: 'doubao', name: '豆包（火山方舟）', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', keyUrl: 'https://console.volcengine.com/ark', keyHint: '方舟控制台里创建', needsKey: true, thinking: ['off', 'low', 'high'], models: [{ id: 'doubao-seed-2', contextTokens: 256_000, vision: true }] },
+  { id: 'zhipu', name: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys', keyHint: '智谱开放平台的 API Key', needsKey: true, thinking: ['off', 'high'], models: [{ id: 'glm-5', contextTokens: 200_000 }] },
+  { id: 'doubao', name: '火山方舟（豆包）', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', keyUrl: 'https://console.volcengine.com/ark', keyHint: '方舟控制台里创建的 API Key', needsKey: true, thinking: ['off', 'low', 'high'], models: [{ id: 'doubao-seed-2', contextTokens: 256_000, vision: true }] },
   { id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', keyUrl: 'https://platform.openai.com/api-keys', keyHint: 'sk- 开头', needsKey: true, thinking: ['off', 'low', 'medium', 'high'], models: [{ id: 'gpt-5.2', contextTokens: 400_000, vision: true }] },
-  { id: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/keys', keyHint: 'sk-or- 开头', needsKey: true, thinking: ['off', 'low', 'medium', 'high'], models: [{ id: 'deepseek/deepseek-flash', contextTokens: 1_000_000 }] },
+  { id: 'openrouter', name: 'OpenRouter（很多家模型）', baseUrl: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/keys', keyHint: 'sk-or- 开头', needsKey: true, thinking: ['off', 'low', 'medium', 'high'], models: [{ id: 'deepseek/deepseek-flash', contextTokens: 1_000_000 }] },
   { id: 'siliconflow', name: '硅基流动', baseUrl: 'https://api.siliconflow.cn/v1', keyUrl: 'https://cloud.siliconflow.cn/account/ak', keyHint: 'sk- 开头', needsKey: true, thinking: ['off', 'high'], models: [{ id: 'deepseek-ai/DeepSeek-V4', contextTokens: 128_000 }] },
-  { id: 'ollama', name: 'Ollama（本机）', baseUrl: 'http://localhost:11434/v1', keyUrl: '', keyHint: '本机运行的模型不用 key', needsKey: false, thinking: ['off', 'high'], models: [{ id: 'qwen3:8b', contextTokens: 32_000 }] },
-  { id: 'custom', name: '自定义（OpenAI 兼容）', baseUrl: '', keyUrl: '', keyHint: '填服务商给的 key；本地模型可以不填', needsKey: false, thinking: ['off', 'low', 'medium', 'high'], models: [] },
+  { id: 'ollama', name: 'Ollama（本机模型）', baseUrl: 'http://localhost:11434/v1', keyUrl: '', keyHint: '本机运行不需要 key', needsKey: false, thinking: ['off', 'high'], models: [{ id: 'qwen3:8b', contextTokens: 32_000 }] },
+  { id: 'custom', name: '自定义（OpenAI 兼容接口）', baseUrl: '', keyUrl: '', keyHint: '填服务商给的 key；本机模型可以不填', needsKey: false, thinking: ['off', 'low', 'medium', 'high'], models: [] },
 ]
 let persona = '你是大肥鱼，一只有点懒、爱吃大白饭的鲸鱼女孩。\n说话像真人在手机上聊天：短句，口语，偶尔吐槽。\n不知道的事就说不知道。'
 
