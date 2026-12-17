@@ -58,7 +58,9 @@ async function launch(chromium) {
 async function startServer() {
   process.env.MOCK_PETS ??= 'many'
   const { createServer } = await import(createRequire(join(web, 'package.json')).resolve('vite'))
-  const server = await createServer({ root: web, configFile: join(web, 'vite.config.ts'), logLevel: 'error', server: { port: 0, host: '127.0.0.1', strictPort: false } })
+  const server = await createServer({ root: web, configFile: join(web, 'vite.config.ts'), logLevel: 'error', server: { port: 0, host: '127.0.0.1', strictPort: false, watch: null, hmr: false } })
+  // no file watching: an edit anywhere in the repo while the check runs (src/life, the mock, …) would restart Vite and
+  // reload the page mid-step, which showed up as a made-up failure such as 「没有导航栏」
   await server.listen()
   const addr = server.httpServer.address()
   return { url: `http://127.0.0.1:${addr.port}/`, close: () => server.close() }
@@ -136,6 +138,8 @@ async function settle(page) {
 async function run(page, label, what) {
   steps++
   const bad = await page.evaluate(probe)
+  // a page that reloaded itself (a dev server restarted by a file edit) is half drawn: say so, don't blame the layout
+  if (page.reloaded) { page.reloaded = false; if (bad.length) bad.push('（这一步中间页面被重新加载过，多半是有文件改了、开发服务器重启；再跑一次看看）') }
   if (bad.length) {
     failures++
     console.log(`✗ ${label} · ${what}\n    ${bad.join('\n    ')}`)
@@ -157,8 +161,10 @@ async function closeDialogs(page, label) {
 }
 
 async function openSettings(page, lang) {
+  page.loadedOnce = false
   await page.goto(url)
   await page.waitForSelector('.app .nav', { timeout: 15000 })
+  page.loadedOnce = true; page.reloaded = false
   await page.locator('.app .nav-btn', { hasText: tFor(lang, '设置') }).click()
   await page.waitForSelector('.settings-layout #s-ctx')
   await page.waitForTimeout(300)
@@ -168,6 +174,7 @@ async function combo(ctx, [w, h], theme, size, lang) {
   const label = `${lang} ${w}x${h} ${theme} ${Math.round(size * 100)}%`
   const page = await ctx.newPage()
   page.on('popup', p => p.close().catch(() => {}))
+  page.on('load', () => { if (page.loadedOnce) page.reloaded = true }) // full loads only, not #anchors
   page.on('dialog', d => d.dismiss().catch(() => {}))
   await page.addInitScript(([theme, size, lang]) => {
     localStorage.setItem('openfish:lang', lang)
@@ -236,6 +243,7 @@ async function chats(ctx, [w, h], theme, size, lang) {
   const label = `${lang} ${w}x${h} ${theme} ${Math.round(size * 100)}% 聊天`
   const page = await ctx.newPage()
   page.on('dialog', d => d.dismiss().catch(() => {}))
+  page.on('load', () => { if (page.loadedOnce) page.reloaded = true }) // full loads only, not #anchors
   await page.addInitScript(([theme, size, lang]) => {
     localStorage.setItem('openfish:lang', lang)
     localStorage.setItem('openfish:theme', theme)
@@ -245,8 +253,10 @@ async function chats(ctx, [w, h], theme, size, lang) {
     const mark = () => { const html = document.documentElement; html.dataset.shell = 'desktop'; html.style.setProperty('--titlebar-inset', '32px') }
     if (document.documentElement) mark(); else document.addEventListener('DOMContentLoaded', mark)
   }, [theme, size, lang])
+  page.loadedOnce = false
   await page.goto(url)
   await page.waitForSelector('.app .nav', { timeout: 15000 })
+  page.loadedOnce = true; page.reloaded = false
   await page.waitForTimeout(300)
   await run(page, label, '打开')
   const click = async (loc, what) => {
