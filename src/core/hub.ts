@@ -10,14 +10,14 @@ export const MAX_PETS = 12
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
-// A pet the user has not written to for this long is "dormant": not kept in memory, rare proactive messages only.
-const DORMANT = Number(process.env.OPENFISH_DORMANT_MS) || 3 * DAY
-const IDLE_UNLOAD = Number(process.env.OPENFISH_UNLOAD_MS) || 30 * MIN
-const SWEEP_MS = Number(process.env.OPENFISH_SWEEP_MS) || 5 * MIN
-// Proactive messages over all pets: spread out and capped together.
-const PRO_SPACING = Number(process.env.OPENFISH_PRO_SPACING_MS) || 20 * MIN
-const PRO_PER_DAY = 8
-const PRO_DORMANT_EVERY = 3 * DAY
+const TIMING = {
+  dormantMs: 3 * DAY, // a pet the user has not written to for this long is "dormant": not kept in memory, rare proactive messages only
+  unloadMs: 30 * MIN, // a dormant pet nobody used for this long goes to sleep
+  sweepMs: 5 * MIN,
+  proSpacingMs: 20 * MIN, // proactive messages over all pets: spread out and capped together
+  proPerDay: 8,
+  proDormantEveryMs: 3 * DAY,
+}
 const ACTIVE: Activity['state'][] = ['starting', 'running', 'waiting_user', 'paused']
 // Files of the first pet inside the home (everything else there is shared).
 const MAIN_FILES = ['openfish.db', 'openfish.db-wal', 'openfish.db-shm', 'files', 'pet.json']
@@ -34,7 +34,7 @@ export class HubError extends Error {
 export interface PetHandle { app: App; stop(): Promise<void> }
 export type PetFactory = (o: { dir: string; petId: string; config: ConfigStore; hub: CoreHub }) => PetHandle
 
-export interface HubOptions { quiet?: boolean; makePet: PetFactory; now?: () => number; random?: () => number }
+export interface HubOptions { quiet?: boolean; makePet: PetFactory; now?: () => number; random?: () => number; timing?: Partial<typeof TIMING> }
 
 interface Row { id: string; created_at: number; ord: number; muted: number; last_read: number; removed_at: number | null; last_user_at: number; woke_at: number; cache: string | null }
 interface Slot { handle: PetHandle | null; broken?: string; touched: number; off: (() => void)[] }
@@ -64,11 +64,15 @@ export type CoreHub = Hub & {
   mayProactive(petId: string, instruction: string): boolean
   start(): void
   shutdown(): Promise<void>
+  /** One round of putting idle dormant pets to sleep and waking those with something due (runs on a timer). */
+  sweep(): Promise<void>
 }
 
 export function createHub(home: string, opts: HubOptions): CoreHub {
   const now = opts.now ?? Date.now
   const rand = opts.random ?? Math.random
+  const T = { ...TIMING, ...opts.timing }
+  const DORMANT = T.dormantMs, IDLE_UNLOAD = T.unloadMs, SWEEP_MS = T.sweepMs
   mkdirSync(home, { recursive: true })
   const config = createConfig(home)
   const db = new DatabaseSync(join(home, 'hub.db'))
@@ -479,13 +483,13 @@ export function createHub(home: string, opts: HubOptions): CoreHub {
       if (proInFlight || closed) return false
       const t = now()
       const last = (db.prepare('SELECT MAX(ts) AS t FROM proactive').get() as { t: number | null }).t ?? 0
-      if (t - last < PRO_SPACING) return false
+      if (t - last < T.proSpacingMs) return false
       const today = (db.prepare('SELECT COUNT(*) AS n FROM proactive WHERE ts > ?').get(t - DAY) as { n: number }).n
-      if (today >= PRO_PER_DAY) return false
+      if (today >= T.proPerDay) return false
       const r = row(petId)
       if (r && isDormant(r)) {
         const mine = (db.prepare('SELECT MAX(ts) AS t FROM proactive WHERE pet_id = ?').get(petId) as { t: number | null }).t ?? 0
-        if (t - mine < PRO_DORMANT_EVERY) return false
+        if (t - mine < T.proDormantEveryMs) return false
       }
       return true
     },
@@ -496,6 +500,7 @@ export function createHub(home: string, opts: HubOptions): CoreHub {
       sweepTimer = setInterval(() => void sweep().catch((e) => log('hub', '整理睡着的鱼时出错', e)), SWEEP_MS)
       sweepTimer.unref?.()
     },
+    sweep,
     async shutdown() {
       closed = true
       if (sweepTimer) clearInterval(sweepTimer)
