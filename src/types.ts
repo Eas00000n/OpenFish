@@ -12,6 +12,9 @@ export interface App {
   life: LifeApi
   tools: ToolRegistry
   agent: AgentApi
+  petId?: string // id within the hub, 'main' for the first pet
+  hub?: Hub
+  skills?: SkillsApi // src/skills/
   activity?: ActivityApi // src/activity/
   screens?: Partial<Record<'browser' | 'desktop', ScreenDriver>> // set by the desktop shell / src/computer/
   log(scope: string, msg: string, extra?: unknown): void // never log API keys
@@ -25,7 +28,7 @@ export interface Config {
   human: { typingSpeed: number; debounceMs: number; proactive: 'off' | 'low' | 'normal' | 'high'; respectSleep: boolean
     thinking?: ThinkingLevel } // thinking for chat replies, default 'low'
   tools: { workspace: string; approval: 'ask' | 'auto'; disabled: string[]; searchProvider: string; searchKey: string }
-  ui: { fontScale: number; sound: boolean; notifications: boolean; theme: ThemeId; showThinking: boolean }
+  ui: { fontScale: number; sound: boolean; notifications: boolean; theme: ThemeId; showThinking: boolean; language?: Lang | 'system' }
   computer: { enabled: boolean; desktop: boolean; maxMinutes: number; selfStart?: boolean } // her own browser window / also the real desktop / session limit / may scroll Douyin by herself when idle (default false)
   server: { port: number; lan: boolean }
   onboarded: boolean
@@ -229,3 +232,54 @@ export interface ContextStats {
   cacheHitRate: number // 0..1, over the last 20 chat calls
   tokensTotal: number; compactions: number
 }
+
+// ---------- round 3: several pets, group chats, skills, languages ----------
+export type Lang = 'zh-CN' | 'zh-TW' | 'en'
+/** Every pet is a full App of its own (own data dir, db, memory, life, agent). Config is split: see SPEC3. */
+export interface PetSummary {
+  id: string // 'main' = the first pet, whose data dir is the home itself; others live in <home>/pets/<id>/
+  profile: PetProfile | null; status: PetStatus | null; onboarded: boolean; createdAt: number; order: number
+  muted: boolean; unread: number; lastMessage?: { text: string; ts: number; role: 'user' | 'pet' }
+}
+export interface PetsApi {
+  list(): PetSummary[]; get(id: string): App | null; ids(): string[]
+  create(): Promise<PetSummary> // an egg: not onboarded yet
+  remove(id: string): Promise<void> // moves its folder to <home>/trash/; 'main' can be removed only if another pet exists
+  patch(id: string, p: { muted?: boolean; order?: number }): PetSummary
+}
+export interface Room {
+  id: string; name: string; members: string[]; createdAt: number; muted: boolean
+  chatter: 'off' | 'low' | 'normal' // may they talk among themselves when the user is silent
+  unread: number; lastMessage?: { text: string; ts: number; from: string }
+}
+/** from: 'user', 'system' (joined, left) or a pet id. */
+export interface RoomMessage {
+  id: string; roomId: string; from: string; text: string; images: ImageRef[]; sticker?: string; ts: number
+  replyTo?: string; mentions?: string[]; thinking?: string; clientId?: string
+}
+export interface RoomsApi {
+  list(): Room[]; get(id: string): Room | null
+  create(a: { name?: string; members: string[] }): Room
+  patch(id: string, p: { name?: string; members?: string[]; muted?: boolean; chatter?: Room['chatter'] }): Room
+  remove(id: string): void
+  messages(id: string, o: { before?: string; limit?: number }): RoomMessage[]
+  send(id: string, m: { text: string; images: string[]; clientId?: string; replyTo?: string }): RoomMessage
+  stop(id: string): void; userTyping(id: string, active: boolean): void; read(id: string): void
+  shutdown(): Promise<void>
+}
+export type HubEvent =
+  | { type: 'pets'; pets: PetSummary[] }
+  | { type: 'rooms'; rooms: Room[] }
+  | { type: 'room_message'; message: RoomMessage }
+  | { type: 'room_typing'; roomId: string; petId: string; active: boolean }
+/** What goes over GET /api/events: an AppEvent of one pet carries its petId. */
+export type WireEvent = HubEvent | (AppEvent & { petId: string })
+/** The whole program: shared config, all pets, all rooms. */
+export interface Hub {
+  home: string; config: ConfigStore; pets: PetsApi; rooms?: RoomsApi
+  emit(e: HubEvent): void; on(fn: (e: WireEvent) => void): () => void
+  log(scope: string, msg: string, extra?: unknown): void
+}
+/** A skill is a folder with SKILL.md (front matter: name, description), built in (src/skills/builtin/) or the user's (<home>/skills/). */
+export interface SkillInfo { name: string; description: string; source: 'builtin' | 'user'; enabled: boolean }
+export interface SkillsApi { list(): SkillInfo[]; read(name: string, file?: string): string; setEnabled(name: string, on: boolean): void; index(): string }
