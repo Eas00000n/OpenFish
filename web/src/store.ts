@@ -9,6 +9,7 @@ export type Tab = 'chat' | 'live' | 'memory' | 'settings'
 
 export interface State {
   phase: 'loading' | 'offline' | 'pair' | 'key' | 'onboard' | 'ready'
+  local: boolean
   bootError: string
   config: Config | null
   profile: PetProfile | null
@@ -33,7 +34,7 @@ export interface State {
 }
 
 let state: State = {
-  phase: 'loading', bootError: '', config: null, profile: null, status: null, context: null,
+  phase: 'loading', local: true, bootError: '', config: null, profile: null, status: null, context: null,
   messages: [], hasMore: true, loadingOlder: false, tools: [], approvals: [], decided: {},
   typing: false, waiting: 0, conn: 'ok', compaction: 'idle', today: [], unread: 0, unseen: 0, newBelow: 0, tab: 'chat', toasts: [],
 }
@@ -148,7 +149,7 @@ export async function boot() {
 
 export function applyBoot(b: Boot) {
   set({
-    config: b.config, profile: b.profile, status: b.status, context: b.context, approvals: b.approvals ?? [],
+    config: b.config, profile: b.profile, status: b.status, context: b.context, approvals: b.approvals ?? [], local: b.local !== false,
     phase: !b.hasKey ? 'key' : !b.onboarded ? 'onboard' : 'ready',
   })
   if (b.config?.ui?.fontScale) applyFontScale(b.config.ui.fontScale)

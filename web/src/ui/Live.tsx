@@ -94,7 +94,7 @@ export function Live({ side }: { side: boolean }) {
               <p className="now-text">{status.asleep ? `${name}睡着了` : status.text || `${name}在屋里待着`}</p>
               <p className="now-sub">
                 {status.asleep && status.until ? `大概 ${hm(status.until)} 醒` : `从 ${hm(status.since)} 开始`}
-                {status.mood ? `，心情${status.mood}` : ''}
+                {status.mood ? `，${status.mood.startsWith('心情') ? '' : '心情'}${status.mood}` : ''}
               </p>
             </>
           ) : <p className="now-sub">还不知道她在干嘛，等一下就好</p>}

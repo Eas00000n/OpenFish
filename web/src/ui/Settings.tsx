@@ -133,6 +133,8 @@ function HumanSection({ config, name }: { config: Config; name: string }) {
           ))}
         </div>
       </fieldset>
+      <Toggle label="回复前先想一想" desc="更不容易说错话，但会慢一点" checked={(h as { thinking?: string }).thinking === 'low'}
+        onChange={v => void save({ human: { thinking: v ? 'low' : 'off' } } as DeepPartial<Config>, true)} />
       <Toggle label="到点就睡觉" desc="睡着的时候她不会回消息，第二天醒了再回" checked={h.respectSleep} onChange={v => void save({ human: { respectSleep: v } }, true)} />
     </Section>
   )
@@ -292,7 +294,13 @@ function PhoneSection() {
   const [err, setErr] = useState('')
   const [lanAsk, setLanAsk] = useState(false)
   const config = useStore(s => s.config)
-  useEffect(() => { api.pairInfo().then(setInfo).catch(e => setErr(errText(e))) }, [config?.server.lan])
+  const local = useStore(s => s.local)
+  useEffect(() => { if (local) api.pairInfo().then(setInfo).catch(e => setErr(errText(e))) }, [config?.server.lan, local])
+  if (!local) return (
+    <Section id="s-phone" title="手机配对" desc="这台设备已经配好对了。要再连一部手机，请在电脑上打开这一页，那里会显示二维码和配对码。">
+      <></>
+    </Section>
+  )
   return (
     <Section id="s-phone" title="手机配对" desc="手机和这台电脑连同一个 Wi-Fi，用手机相机扫下面的码，再输入配对码。">
       {config && !config.server.lan && (

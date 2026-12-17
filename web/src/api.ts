@@ -8,6 +8,7 @@ export type * from '../../src/types.ts'
 export interface Boot {
   onboarded: boolean; hasKey: boolean; profile: PetProfile | null; status: PetStatus | null
   config: Config; context: ContextStats | null; approvals: Approval[]
+  local?: boolean // opened on the computer itself (not a paired phone)
 }
 
 export class ApiError extends Error {

@@ -58,6 +58,11 @@ const memories: MemoryItem[] = fresh ? [] : [
   createdAt: now() - 86400_000, updatedAt: now() - 3600_000 * (importance as number), pinned: pinned as boolean, source: [],
 }))
 
+if (memories.length) {
+  const coffee = memories.find(m => m.text.includes('冰美式'))!
+  memories.push({ ...coffee, id: id('mem'), text: '你喜欢喝热拿铁', updatedAt: now() - 20 * 86400_000, supersededBy: coffee.id, pinned: false })
+}
+
 const ctx = (): ContextStats => {
   const parts = { persona: 3200, tools: 5400, misc: 9800, messages: 41000 + messages.length * 60, reserve: 24000 }
   return { max: 256_000, used: Object.values(parts).reduce((a, b) => a + b, 0) - parts.reserve, segment: 3, parts, cacheHitRate: .93, tokensTotal: 1_482_000, compactions: 2 }
@@ -138,7 +143,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
 
   if (p === '/api/boot') return json(res, {
     onboarded: config.onboarded, hasKey: !!config.provider.apiKey, profile, status: profile ? status : null,
-    config: { ...config, provider: { ...config.provider, apiKey: mask(config.provider.apiKey) } }, context: ctx(), approvals,
+    config: { ...config, provider: { ...config.provider, apiKey: mask(config.provider.apiKey) } }, context: ctx(), approvals, local: process.env.MOCK_PAIR !== '1',
   }), true
   if (p === '/api/events') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })

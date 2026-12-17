@@ -57,7 +57,6 @@ export function Chat({ showHeader }: { showHeader: boolean }) {
   const loadingOlder = useStore(s => s.loadingOlder)
   const newBelow = useStore(s => s.newBelow)
   const profile = useStore(s => s.profile)
-  const status = useStore(s => s.status)
   const conn = useStore(s => s.conn)
   const [viewer, setViewer] = useState<{ images: ImageRef[]; i: number } | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -137,7 +136,6 @@ export function Chat({ showHeader }: { showHeader: boolean }) {
                   <div className="bubble pet typing-bubble" role="status" aria-label={`${petName(profile)}正在输入`}>
                     <span className="dot" /><span className="dot" /><span className="dot" />
                   </div>
-                  {status?.busyWith && <div className="typing-note">{status.busyWith}</div>}
                 </div>
               </div>
             </li>

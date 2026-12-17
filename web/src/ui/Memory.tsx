@@ -49,7 +49,7 @@ function MemoryList() {
     const n = ++seq.current
     try {
       const list = await api.memories(dq.trim() || undefined)
-      if (n === seq.current) { setItems(list.filter(m => !m.supersededBy)); setErr('') }
+      if (n === seq.current) { setItems(list); setErr('') }
     } catch (e) { if (n === seq.current) setErr(errText(e)) }
   }
   useEffect(() => { void load() }, [dq])
@@ -59,16 +59,30 @@ function MemoryList() {
     return () => window.removeEventListener('openfish:memory', f)
   }, [dq])
 
+  // older versions of a fact (supersededBy set) are shown as its history, not as facts of their own
+  const { current, history } = useMemo(() => {
+    const all = items ?? []
+    const byNext = new Map<string, MemoryItem[]>()
+    for (const m of all) if (m.supersededBy) byNext.set(m.supersededBy, [...(byNext.get(m.supersededBy) ?? []), m])
+    const history = (id: string, seen = new Set<string>()): MemoryItem[] => {
+      if (seen.has(id)) return []
+      seen.add(id)
+      return (byNext.get(id) ?? []).flatMap(m => [m, ...history(m.id, seen)]).sort((a, b) => b.updatedAt - a.updatedAt)
+    }
+    return { current: all.filter(m => !m.supersededBy), history }
+  }, [items])
+
   const groups = useMemo(() => {
     if (!items) return []
-    const pinned = items.filter(m => m.pinned)
+    const items_ = current
+    const pinned = items_.filter(m => m.pinned)
     const out: { title: string; list: MemoryItem[] }[] = pinned.length ? [{ title: '钉住的', list: pinned }] : []
     for (const [k, name] of KINDS) {
-      const list = items.filter(m => !m.pinned && m.kind === k).sort((a, b) => b.importance - a.importance || b.updatedAt - a.updatedAt)
+      const list = items_.filter(m => !m.pinned && m.kind === k).sort((a, b) => b.importance - a.importance || b.updatedAt - a.updatedAt)
       if (list.length) out.push({ title: name, list })
     }
     return out
-  }, [items])
+  }, [items, current])
 
   const patch = async (m: MemoryItem, p: Partial<MemoryItem>) => {
     try {
@@ -100,7 +114,7 @@ function MemoryList() {
       {adding && <AddMemory onDone={m => { setAdding(false); if (m) setItems(list => [m, ...(list ?? [])]) }} />}
       {err && <div className="state error" role="alert"><p>{err}</p><button type="button" className="btn" onClick={() => void load()}>再试一次</button></div>}
       {!err && items === null && <div className="state" role="status"><span className="spinner" />正在翻她的小本子…</div>}
-      {!err && items && items.length === 0 && (
+      {!err && items && current.length === 0 && (
         <div className="state empty">
           <img src="/art/stickers/huh.webp" alt="" width={140} height={140} />
           <p>{dq ? `没找到和「${dq}」有关的记忆。` : `${petName(profile)}还没记住什么。多聊聊天，她会自己记下重要的事。`}</p>
@@ -109,7 +123,7 @@ function MemoryList() {
       {groups.map(g => (
         <section key={g.title} className="mem-group">
           <h2>{g.title}<span className="count">{g.list.length}</span></h2>
-          <ul>{g.list.map(m => <MemoryRow key={m.id} m={m} onPatch={p => patch(m, p)} onForget={() => setForget(m)} />)}</ul>
+          <ul>{g.list.map(m => <MemoryRow key={m.id} m={m} older={history(m.id)} onPatch={p => patch(m, p)} onForget={() => setForget(m)} />)}</ul>
         </section>
       ))}
       {forget && (
@@ -125,7 +139,7 @@ function MemoryList() {
   )
 }
 
-function MemoryRow({ m, onPatch, onForget }: { m: MemoryItem; onPatch: (p: Partial<MemoryItem>) => Promise<boolean>; onForget: () => void }) {
+function MemoryRow({ m, older, onPatch, onForget }: { m: MemoryItem; older: MemoryItem[]; onPatch: (p: Partial<MemoryItem>) => Promise<boolean>; onForget: () => void }) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(m.text)
   const [kind, setKind] = useState(m.kind)
@@ -164,6 +178,12 @@ function MemoryRow({ m, onPatch, onForget }: { m: MemoryItem; onPatch: (p: Parti
         <button type="button" className="mini" onClick={() => setEditing(true)}><Icon name="edit" size={20} />改</button>
         <button type="button" className="mini danger" onClick={onForget}><Icon name="trash" size={20} />忘掉</button>
       </div>
+      {older.length > 0 && (
+        <details className="mem-history">
+          <summary>以前记的（{older.length} 条）</summary>
+          <ol>{older.map(o => <li key={o.id}><span className="when">{dayLabel(o.updatedAt)}</span>{o.text}</li>)}</ol>
+        </details>
+      )}
     </li>
   )
 }
