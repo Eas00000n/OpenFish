@@ -76,6 +76,7 @@ function validate(body: any): string | null {
 }
 
 function argsFor(tool: Tool, words: string): Record<string, unknown> {
+  if (tool.function.name === 'use_skill') return { name: 'openfish-help', file: words.slice(0, 40) } // questions about herself
   const props = tool.function.parameters?.properties ?? {}
   const need = new Set<string>([...(tool.function.parameters?.required ?? []), ...Object.keys(props).filter((k) => /query|path|content|url|text/.test(k))])
   const q = words.replace(/^(帮我|你|麻烦)?(搜一下|搜搜|搜索|查一下|查查|写个文件|写文件|读一下|读文件)[，,：: ]*/, '').slice(0, 40) || '今天的新闻'
@@ -99,6 +100,7 @@ function chooseTool(tools: Tool[], words: string): Tool | null {
   const forced = words.match(/\[mock:tool:([\w-]+)\]/)
   if (forced) return tools.find((t) => t.function.name === forced[1]) ?? null
   if (/(以前|之前|上次|还记得).*(说|聊|讲)|翻.*聊天记录/.test(words)) return find(/recall|history|archive/)
+  if (/上下文|脑容量|腦容量|怎么改|怎麼改|在哪里改|在哪改|你的设置|context length|how do i change/i.test(words)) return find(/^use_skill$/)
   if (/搜一下|搜搜|搜索|查一下|查查|上网/.test(words)) return find(/^web_search$/) ?? find(/search/)
   if (/写个文件|写文件|写一个文件|存成文件|记到文件/.test(words)) return find(/^write_file$/) ?? find(/write/)
   if (/读一下|读文件|打开文件|看看文件/.test(words)) return find(/^read_file$/) ?? find(/read/)
@@ -139,6 +141,13 @@ function findJson(s: string): any {
   return undefined
 }
 
+/** The pet's name from her persona (first system message): 你是「名字」 / 你是「名字」 / You are "Name". */
+function petName(msgs: Msg[]): string {
+  const sys = msgs.find((m) => m.role === 'system')
+  const s = sys ? textOf(sys.content) : ''
+  return s.match(/你是「([^」]{1,20})」/)?.[1] ?? s.match(/You(?: are|'re) [“"]([^”"]{1,20})[”"]/)?.[1] ?? ''
+}
+
 function chatReply(msgs: Msg[], tools: Tool[]): { content: string; tool_calls?: any[] } {
   const last = msgs[msgs.length - 1]
   const lastText = textOf(last.content)
@@ -166,6 +175,10 @@ function chatReply(msgs: Msg[], tools: Tool[]): { content: string; tool_calls?: 
       tool_calls: [{ id, type: 'function', function: { name: tool.function.name, arguments: JSON.stringify(argsFor(tool, words)) } }],
     }
   }
+  // several pets share one mock: each answers with the name her persona gives her
+  const me = petName(msgs)
+  if (me && /你是谁|你叫什么|你的名字|妳是誰|妳叫什麼|你是誰|你叫什麼|who are you|your name/i.test(words)) return { content: /[a-z]/i.test(words) && !/[\u4e00-\u9fff]/.test(words) ? `I'm ${me}//obviously` : `我是${me}呀//这都不记得了？` }
+  if (me && /\[mock:name\]/.test(lastText)) return { content: `${me}在呢//怎么啦` }
   const imgs = imagesOf(last.content)
   if (imgs) return { content: `哇//你发的${imgs > 1 ? imgs + '张图' : '图'}我看到了//看起来挺好玩的` }
   if (!words) return { content: pick(['在吗在吗//我刚睡醒', '我刚吃了一大口海苔//好咸', '今天好冷啊//你那边呢'], lastText) }
