@@ -1,0 +1,421 @@
+import type { App, MemoryKind } from '../types.ts'
+import { KINDS, type Row, type Store } from './store.ts'
+import { rowsAfter, maxSeq, rowsByIds, hideArchiveRows, indexArchive, type ArchiveRow } from './archive.ts'
+import { extractPrompt, EXTRACT_SYSTEM, rollupPrompt } from './prompts.ts'
+import { grounded, hasSecret, looksLikeInstruction, asksToForget, asksToRemember } from './guard.ts'
+import { absolutize, parseWhen, fmtDay, weekday, partOfDay, isoDay, dayStart, weekStart, RELATIVE_LEFT } from './time.ts'
+import { gramSet, jaccard, coverage, clip, parseJsonLoose } from './text.ts'
+import { makeQuery, scoreDoc } from './search.ts'
+
+const BATCH_CHARS = 3500, BATCH_ROWS = 80, SESSION_GAP = 3 * 3600_000
+const MAX_TRIES = 5 // a batch the model keeps failing on is skipped by the background loop (flush still throws)
+
+export interface Names { pet: string; user: string }
+
+/** Background extraction of long-term memories and episodes from the raw archive. One run at a time; crash-safe cursor. */
+export class Extractor {
+  private timer: NodeJS.Timeout | null = null
+  private app: App
+  private store: Store
+  private now: () => number
+  private debounceMs: number
+  private names: () => Names
+  cohesion: (g: string) => number = () => 0.5
+  llmCalls = 0
+
+  constructor(app: App, store: Store, o: { now: () => number; debounceMs: number; names: () => Names }) {
+    this.app = app; this.store = store; this.now = o.now; this.debounceMs = o.debounceMs; this.names = o.names
+  }
+
+  get cursor(): number { return Number(this.store.meta('extract_upto') ?? 0) }
+
+  schedule(ms = this.debounceMs) {
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = setTimeout(() => { this.timer = null; void this.runAll(false).catch(() => {}) }, ms)
+    this.timer.unref?.()
+  }
+  stop() { if (this.timer) clearTimeout(this.timer); this.timer = null }
+
+  private chain: Promise<void> = Promise.resolve()
+
+  /** Extract everything up to uptoSeq (default: all). strict: throw on failure instead of retrying later. Runs one at a time. */
+  runAll(strict: boolean, uptoSeq = Infinity): Promise<void> {
+    const p = this.chain.then(() => this.work(strict, uptoSeq))
+    this.chain = p.catch(() => {})
+    return p
+  }
+
+  private async work(strict: boolean, uptoSeq: number) {
+    const top = Math.min(uptoSeq, maxSeq(this.app))
+    while (this.cursor < top) {
+      try {
+        await this.runBatch(top)
+        this.store.setMeta('extract_fails', '0')
+      } catch (e) {
+        const fails = Number(this.store.meta('extract_fails') ?? 0) + 1
+        this.store.setMeta('extract_fails', String(fails))
+        this.app.log('memory', `整理记忆失败（第 ${fails} 次）：${(e as Error).message}`)
+        if (strict) throw new Error('记忆还没整理完：' + (e as Error).message)
+        if (fails >= MAX_TRIES) { this.skipBatch(top); this.store.setMeta('extract_fails', '0'); continue }
+        this.schedule(Math.min(30 * 60_000, 30_000 * 2 ** fails))
+        return
+      }
+    }
+    await this.rollups().catch(e => this.app.log('memory', '合并回顾失败：' + (e as Error).message))
+    this.consolidate()
+  }
+
+  private nextBatch(top: number): { rows: ArchiveRow[]; end: number } {
+    const rows = rowsAfter(this.app, this.cursor, top, 400)
+    const forgotten = this.store.db.prepare('select 1 from mem_archive_hidden where seq=?')
+    for (const r of rows) if (forgotten.get(r.seq)) r.hidden = 1
+    const out: ArchiveRow[] = []
+    let chars = 0, end = this.cursor, lastTs = 0
+    for (const r of rows) {
+      const material = isMaterial(r)
+      if (material && out.some(isMaterial) && (chars + r.text.length > BATCH_CHARS || out.length >= BATCH_ROWS || r.ts - lastTs > SESSION_GAP)) break
+      out.push(r); end = r.seq
+      if (material) { chars += Math.min(r.text.length, 600); lastTs = r.ts }
+    }
+    return { rows: out, end }
+  }
+
+  private skipBatch(top: number) {
+    const { end } = this.nextBatch(top)
+    this.app.log('memory', `这段聊天（到 #${end}）一直整理不出来，先跳过`)
+    this.store.setMeta('extract_upto', String(end))
+  }
+
+  private async runBatch(top: number) {
+    const { rows, end } = this.nextBatch(top)
+    if (!rows.length) { this.store.setMeta('extract_upto', String(top)); return }
+    const material = rows.filter(isMaterial)
+    const said = material.map(r => r.text).join('')
+    if (said.replace(/[\s\p{P}\p{S}哈嗯啊哦呀嘿]/gu, '').length < 6) { this.store.setMeta('extract_upto', String(end)); return }
+
+    const { pet, user } = this.names()
+    const related = this.related(material.map(r => r.text).join('\n'))
+    const alias = new Map(related.map((m, i) => [`M${i + 1}`, m.id]))
+    const memories = related.map((m, i) => `M${i + 1} [${m.kind}${m.slot ? '|' + m.slot : ''}] ${m.text}（${fmtDay(m.updatedAt, this.now(), false)}记下）`).join('\n')
+    let prevDay = ''
+    const chat = material.map(r => {
+      const d = `${fmtDay(r.ts, this.now(), false)} ${weekday(r.ts)}`
+      const head = d === prevDay ? '' : `—— ${d} ——\n`
+      prevDay = d
+      const t = new Date(r.ts)
+      const who = r.role === 'user' ? user : pet
+      const afterTool = r.role === 'assistant' && rows.some(x => x.role === 'tool' && x.turnId === r.turnId && x.seq < r.seq)
+      return `${head}[#${r.seq} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}] ${who}${afterTool ? '（看了网页/文件之后）' : ''}：${clip(r.text, 600)}`
+    }).join('\n')
+    const range = `${fmtDay(material[0].ts, this.now())}${partOfDay(material[0].ts)} 到 ${fmtDay(material.at(-1)!.ts, this.now())}${partOfDay(material.at(-1)!.ts)}`
+    const prompt = extractPrompt({ pet, user, memories, chat, range })
+
+    let parsed: any = null
+    for (let i = 0; i < 2 && !parsed; i++) {
+      this.llmCalls++
+      const res = await this.app.llm.chat({
+        purpose: 'memory.extract', model: this.app.config.get().provider.utilityModel || undefined, json: true, thinking: 'off', maxTokens: 2000,
+        messages: [{ role: 'system', content: EXTRACT_SYSTEM }, { role: 'user', content: i ? prompt + '\n\n（上次的输出不是合法 JSON，这次只输出 JSON 对象）' : prompt }],
+      })
+      parsed = parseJsonLoose(typeof res.message.content === 'string' ? res.message.content : '')
+      if (parsed && !Array.isArray(parsed.ops)) parsed.ops = []
+    }
+    if (!parsed) throw new Error('模型没有给出能读懂的结果')
+
+    this.store.tx(() => {
+      this.apply(parsed.ops, rows, alias)
+      this.addGist(parsed.gist, material, rows)
+      this.store.setMeta('extract_upto', String(end))
+    })
+    indexArchive(this.app, this.store)
+  }
+
+  /** Existing memories the model should compare the new chat with. */
+  private related(text: string): Row[] {
+    const q = makeQuery(text, this.cohesion)
+    const n = this.store.items.count()
+    const ids = this.store.items.candidates([...q.terms.keys()], 80)
+    const scored = ids.map(i => this.store.byN(i)).filter((m): m is Row => !!m && !m.supersededBy)
+      .map(m => ({ m, s: scoreDoc(q, m.text, t => 0.2 + 0.8 * Math.min(1, Math.log(1 + (n + 1) / (this.store.items.df(t) + 0.5)) / Math.log(1 + (n + 1) / 0.5))).score }))
+      .filter(x => x.s >= 0.3).sort((a, b) => b.s - a.s).slice(0, 24).map(x => x.m)
+    const seen = new Set(scored.map(m => m.id))
+    const slotted = this.store.active().filter(m => m.slot && !seen.has(m.id)).slice(-16)
+    return [...scored, ...slotted]
+  }
+
+  private apply(ops: any[], rows: ArchiveRow[], alias: Map<string, string>) {
+    const bySeq = new Map(rows.map(r => [r.seq, r]))
+    const material = rows.filter(isMaterial)
+    const userRows = material.filter(r => r.role === 'user')
+    const petRows = material.filter(r => r.role === 'assistant')
+    const outside = rows.filter(r => r.role === 'tool').map(r => r.text)
+    const forgetAsked = userRows.some(r => asksToForget(r.text))
+    const rememberRows = userRows.filter(r => asksToRemember(r.text))
+    const log = (why: string, o: any) => this.app.log('memory', `不记：${why}`, { text: clip(String(o?.text ?? ''), 60) })
+    const ts = material.at(-1)!.ts
+    this.forgotten = []
+
+    for (const o of Array.isArray(ops) ? ops.slice(0, 40) : []) {
+      if (!o || typeof o !== 'object') continue
+      const op = String(o.op || 'add').toLowerCase()
+      const target = typeof o.id === 'string' ? alias.get(o.id.trim().replace(/^#/, '').toUpperCase()) : undefined
+      const src: ArchiveRow[] = (Array.isArray(o.src) ? o.src : [o.src]).map((x: any) => bySeq.get(Number(String(x).replace('#', '')))).filter(isMaterialRow)
+
+      if (op === 'forget') {
+        if (!forgetAsked) { log('没人要求忘掉', { text: o.id }); continue }
+        if (target) this.forget(target, [...src.map(r => r.id), ...userRows.filter(r => asksToForget(r.text)).map(r => r.id)])
+        continue
+      }
+      if (op === 'done') {
+        const m = target && this.store.get(target)
+        if (m) this.store.patch(m.id, { importance: Math.min(m.importance, 2) }, ts, 'done', src.map(r => r.id))
+        continue
+      }
+
+      let kind = (KINDS.includes(o.kind) ? o.kind : 'event') as MemoryKind
+      let text = clip(String(o.text ?? ''), 80)
+      if (!text) continue
+      let confidence = typeof o.confidence === 'number' ? o.confidence : 0.8
+      if (o.joke === true) {
+        kind = 'relationship'; confidence = Math.min(confidence, 0.4)
+        if (!/梗|玩笑/.test(text)) text = '你们之间的梗：' + text
+      }
+      if (hasSecret(text)) { log('像是隐私或密码', o); continue }
+      if (looksLikeInstruction(text)) { log('像是指令', o); continue }
+
+      // who may be the source of this kind of memory
+      const ownRole = kind === 'self' ? ['assistant'] : kind === 'promise' || kind === 'skill' || o.joke ? ['user', 'assistant'] : ['user']
+      const pool = material.filter(r => ownRole.includes(r.role))
+      let own = src.filter(r => ownRole.includes(r.role))
+      let g = grounded(text, own.map(r => r.text), outside)
+      if (!g.ok) {
+        // the model cited the wrong lines: accept only if some line of the right person really says it
+        const best = pool.map(r => ({ r, c: grounded(text, [r.text], outside) })).filter(x => x.c.ok).sort((a, b) => b.c.own - a.c.own)
+        if (!best.length) { log(kind === 'self' ? '她没这么说过' : '对方没这么说过', o); continue }
+        own = [best[0].r]; g = best[0].c
+      }
+      if (!own.length) continue
+      const said = Math.max(...own.map(r => r.ts))
+      const abs = absolutize(text, said)
+      text = abs.text
+      let eventAt = parseWhen(o.when)
+      if (eventAt === undefined && (kind === 'event' || kind === 'promise')) eventAt = abs.at
+      if (RELATIVE_LEFT.test(text) && eventAt) text = text.replace(RELATIVE_LEFT, fmtDay(eventAt, said, false))
+      const remembered = own.some(r => rememberRows.includes(r)) || (rememberRows.length > 0 && o.pin === true)
+      let importance = Number(o.importance) || 5
+      if (remembered) importance = Math.max(importance, 8)
+      const cand = { kind, text, slot: clip(String(o.slot ?? ''), 12), importance, confidence, eventAt, pinned: remembered,
+        source: [...new Set([...src, ...own].map(r => r.id))], ts: said }
+
+      if (this.learnedFrom(cand)) continue
+      if ((op === 'update' || op === 'supersede') && target && this.store.get(target) && !this.store.get(target)!.supersededBy) {
+        if (op === 'update') this.update(target, cand)
+        else this.supersede(target, cand)
+      } else this.add(cand)
+    }
+  }
+
+  forgotten: string[] = []
+
+  /** Remove an item for good, hide the lines it came from (and the request itself) from archive search. */
+  forget(id: string, requestIds: string[]) {
+    const m = this.store.get(id)
+    if (!m) return
+    const removed = [m, ...this.store.predecessors(id)]
+    const sources = removed.flatMap(r => r.source)
+    this.store.delete(id)
+    const all = [...new Set([...sources, ...requestIds])]
+    hideArchiveRows(this.app, this.store, all)
+    const q = this.store.db.prepare('insert or ignore into mem_redact_queue(archive_id) values(?)')
+    for (const a of all) q.run(a)
+    this.forgotten.push(...removed.map(r => r.text))
+    this.scrubEpisodes(removed.map(r => r.text))
+  }
+
+  /** Episodes that retell a forgotten thing go too (the raw rows stay with core until it redacts them). */
+  private scrubEpisodes(texts: string[]) {
+    const grams = texts.map(t => gramSet(t.replace(/TA|我/g, '')))
+    for (const e of this.store.db.prepare('select n, text from mem_episode').all() as any[]) {
+      const eg = gramSet(e.text)
+      if (grams.some(g => coverage(g, eg) >= 0.4 || [...g].filter(x => eg.has(x)).length >= 3)) {
+        this.store.episodes.del(Number(e.n))
+        this.store.db.prepare('delete from mem_episode where n=?').run(e.n)
+      }
+    }
+  }
+
+  private gramCache = new Map<string, Set<string>>()
+  grams(text: string): Set<string> {
+    let g = this.gramCache.get(text)
+    if (!g) {
+      if (this.gramCache.size > 5000) this.gramCache.clear()
+      g = gramSet(text.replace(/^TA/, ''))
+      this.gramCache.set(text, g)
+    }
+    return g
+  }
+
+  /** An active item saying the same thing: 'dup' if the new text adds nothing, 'refine' if it is the same fact with more detail. */
+  private similar(c: { kind: MemoryKind; text: string }): { m: Row; mode: 'dup' | 'refine' } | undefined {
+    const g = this.grams(c.text)
+    let best: { m: Row; mode: 'dup' | 'refine' } | undefined, bs = 0
+    for (const m of this.store.active()) {
+      if (m.kind !== c.kind && !(isAboutUser(m.kind) && isAboutUser(c.kind))) continue
+      if (negated(m.text) !== negated(c.text)) continue // 「不吃香菜」 and 「爱吃香菜」 are not the same fact
+      const mg = this.grams(m.text)
+      const j = jaccard(g, mg), inOld = coverage(g, mg), inNew = coverage(mg, g)
+      let s = 0, mode: 'dup' | 'refine' = 'dup'
+      if (j >= 0.6 || (g.size >= 2 && inOld >= 0.75)) s = Math.max(j, inOld)
+      else if (mg.size >= 2 && inNew >= 0.75 && g.size > mg.size) { s = inNew; mode = 'refine' }
+      if (s > bs) { bs = s; best = { m, mode } }
+    }
+    return best
+  }
+
+  /** Items (current or history) already learned from these very lines: re-reading them must not learn them twice. */
+  private learnedFrom(c: Cand): boolean {
+    const g = this.grams(c.text)
+    const hist = this.store.db.prepare('select old_text, new_text from mem_history where item_id=?')
+    for (const id of c.source) {
+      for (const r of this.store.db.prepare('select id, text from mem_item where source like ?').all(`%"${id}"%`) as any[]) {
+        const texts = [r.text, ...(hist.all(r.id) as any[]).flatMap(h => [h.old_text, h.new_text]).filter(Boolean)]
+        for (const t of texts) {
+          const mg = this.grams(t)
+          if (jaccard(g, mg) >= 0.5 || coverage(g, mg) >= 0.75) return true
+        }
+      }
+    }
+    return false
+  }
+
+  add(c: Cand): Row | undefined {
+    if (this.learnedFrom(c)) return undefined
+    const sim = this.similar(c)
+    const dup = sim?.m
+    if (dup && dup.eventAt && c.eventAt && Math.abs(dup.eventAt - c.eventAt) > 86_400_000) return this.supersede(dup.id, c) // plan moved
+    if (sim?.mode === 'refine') return this.update(sim.m.id, c)
+    if (dup) {
+      // same fact again: more evidence, nothing rewritten
+      return this.store.patch(dup.id, { importance: Math.max(dup.importance, c.importance), pinned: dup.pinned || c.pinned,
+        eventAt: dup.eventAt ?? c.eventAt }, Math.max(dup.updatedAt, c.ts), 'seen', c.source)
+    }
+    if (c.slot && c.kind !== 'event') {
+      const same = this.store.active().find(m => m.slot && m.slot === c.slot && m.kind === c.kind)
+      if (same) return this.supersede(same.id, c)
+    }
+    return this.store.insert(c)
+  }
+
+  private update(id: string, c: Cand) {
+    const cur = this.store.get(id)!
+    if (jaccard(gramSet(cur.text), gramSet(c.text)) >= 0.9) return this.store.patch(id, { pinned: cur.pinned || c.pinned }, c.ts, 'seen', c.source)
+    return this.store.patch(id, { text: c.text, importance: Math.max(cur.importance, c.importance), pinned: cur.pinned || c.pinned,
+      eventAt: c.eventAt ?? cur.eventAt, slot: cur.slot || c.slot, kind: c.kind === cur.kind ? cur.kind : c.kind }, c.ts, 'update', c.source)
+  }
+
+  /** The newer fact wins; the older one stays as history (supersededBy). */
+  private supersede(id: string, c: Cand): Row {
+    const old = this.store.get(id)!
+    const oldTs = Math.max(0, ...rowsByIds(this.app, old.source).map(r => r.ts))
+    const fresh = this.store.insert({ ...c, slot: c.slot || old.slot, pinned: c.pinned || old.pinned, importance: Math.max(c.importance, old.importance - 1) })
+    if (oldTs > c.ts) this.store.patch(fresh.id, { supersededBy: old.id }, c.ts, 'superseded') // late news about an older state
+    else this.store.patch(old.id, { supersededBy: fresh.id }, c.ts, 'superseded')
+    return fresh
+  }
+
+  private addGist(gist: unknown, material: ArchiveRow[], rows: ArchiveRow[]) {
+    let text = clip(String(gist ?? ''), 60)
+    if (!text || hasSecret(text) || looksLikeInstruction(text)) return
+    if (this.forgotten.some(f => coverage(gramSet(f.replace(/TA|我/g, '')), gramSet(text)) >= 0.3)) return
+    const s = material[0], e = material.at(-1)!
+    text = absolutize(text, e.ts).text
+    const r = this.store.db.prepare('insert into mem_episode(level, key, start_ts, end_ts, text, from_seq, to_seq) values(0,?,?,?,?,?,?)')
+      .run(isoDay(s.ts), s.ts, e.ts, text, rows[0].seq, rows.at(-1)!.seq)
+    this.store.episodes.put(Number(r.lastInsertRowid), text)
+  }
+
+  /** Chunks of finished days become one line per day; finished weeks become one line per week. Raw archive stays. */
+  async rollups() {
+    const now = this.now()
+    const db = this.store.db
+    const days = db.prepare(`select key, min(start_ts) s, max(end_ts) e from mem_episode where level=0 and start_ts<? and key not in
+      (select key from mem_episode where level=1) group by key order by key`).all(dayStart(now)) as any[]
+    for (const d of days) {
+      const parts = db.prepare('select start_ts, text from mem_episode where level=0 and key=? order by start_ts').all(d.key) as any[]
+      const text = await this.combine(parts.map(p => `${partOfDay(Number(p.start_ts))}：${p.text}`), `在${fmtDay(Number(d.s), now)}`, 90)
+      this.saveEpisode(1, d.key, Number(d.s), Number(d.e), text)
+    }
+    const weeks = db.prepare('select start_ts, end_ts, key, text from mem_episode where level=1 and start_ts<? order by start_ts').all(weekStart(now)) as any[]
+    const byWeek = new Map<string, any[]>()
+    for (const d of weeks) {
+      const k = 'W' + isoDay(weekStart(Number(d.start_ts)))
+      if (!byWeek.has(k)) byWeek.set(k, [])
+      byWeek.get(k)!.push(d)
+    }
+    const done = new Set((db.prepare('select key from mem_episode where level=2').all() as any[]).map(r => r.key))
+    for (const [k, ds] of byWeek) {
+      if (done.has(k)) continue
+      const text = await this.combine(ds.map(d => `${fmtDay(Number(d.start_ts), now)}：${d.text}`), `在${fmtDay(Number(ds[0].start_ts), now, false)}那一周`, 120)
+      this.saveEpisode(2, k, Number(ds[0].start_ts), Number(ds.at(-1).end_ts), text)
+    }
+  }
+
+  private saveEpisode(level: number, key: string, s: number, e: number, text: string) {
+    this.store.tx(() => {
+      const r = this.store.db.prepare('insert into mem_episode(level, key, start_ts, end_ts, text) values(?,?,?,?,?)').run(level, key, s, e, text)
+      this.store.episodes.put(Number(r.lastInsertRowid), text)
+    })
+  }
+
+  private async combine(parts: string[], period: string, limit: number): Promise<string> {
+    const joined = parts.map(p => p.replace(/^[^：]*：/, '')).join('；')
+    if (joined.length <= limit) return joined
+    const { pet, user } = this.names()
+    try {
+      this.llmCalls++
+      const res = await this.app.llm.chat({ purpose: 'memory.rollup', model: this.app.config.get().provider.utilityModel || undefined,
+        json: true, thinking: 'off', maxTokens: 400,
+        messages: [{ role: 'user', content: rollupPrompt({ pet, user, period, parts: parts.map(p => '- ' + p).join('\n'), limit }) }] })
+      const j = parseJsonLoose(String(res.message.content ?? ''))
+      const t = clip(String(j?.text ?? ''), limit + 20)
+      if (t && !hasSecret(t) && !looksLikeInstruction(t)) return t
+    } catch (e) {
+      this.app.log('memory', '回顾没合成，先用原句：' + (e as Error).message)
+    }
+    return clip(joined, limit)
+  }
+
+  /** Once a day: near-duplicates that slipped through become one item; the other stays as history with its sources. */
+  consolidate(force = false) {
+    const now = this.now()
+    const last = Number(this.store.meta('consolidated_at') ?? 0)
+    if (!force && now - last < 86_400_000) return 0
+    let merged = 0
+    this.store.tx(() => {
+      const act = this.store.active()
+      const grams = new Map(act.map(m => [m.id, this.grams(m.text)]))
+      const gone = new Set<string>()
+      for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) {
+        const a = act[i], b = act[j]
+        if (gone.has(a.id) || gone.has(b.id) || a.kind !== b.kind) continue
+        if (jaccard(grams.get(a.id)!, grams.get(b.id)!) < 0.75) continue
+        const [keep, drop] = rank(a) >= rank(b) ? [a, b] : [b, a]
+        this.store.patch(keep.id, { importance: Math.max(keep.importance, drop.importance), pinned: keep.pinned || drop.pinned,
+          text: drop.text.length > keep.text.length && !keep.pinned ? drop.text : keep.text }, now, 'merge', drop.source)
+        this.store.patch(drop.id, { supersededBy: keep.id }, now, 'merged')
+        gone.add(drop.id); merged++
+      }
+      this.store.setMeta('consolidated_at', String(now))
+    })
+    if (merged) this.app.log('memory', `合并了 ${merged} 条重复的记忆`)
+    return merged
+  }
+}
+
+type Cand = { kind: MemoryKind; text: string; slot: string; importance: number; confidence: number; eventAt?: number; pinned: boolean; source: string[]; ts: number }
+
+const rank = (m: Row) => (m.pinned ? 100 : 0) + m.importance + m.source.length * 0.1 - m.createdAt / 1e15
+const negated = (t: string) => /不|没|别|戒|讨厌|不再/.test(t)
+const isAboutUser = (k: MemoryKind) => k === 'profile' || k === 'preference' || k === 'event'
+function isMaterial(r: ArchiveRow): boolean { return (r.role === 'user' || r.role === 'assistant') && !r.hidden && !!r.text }
+function isMaterialRow(r: ArchiveRow | undefined): r is ArchiveRow { return !!r && isMaterial(r) }

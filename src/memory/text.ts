@@ -1,0 +1,83 @@
+// Chinese-friendly tokens without native modules: Intl.Segmenter words + CJK bigrams + single CJK chars.
+// Bigrams make search independent of how well the segmenter knows a word (names like 团子 are split by it).
+
+const seg = new Intl.Segmenter('zh', { granularity: 'word' })
+const CJK = /[㐀-鿿豈-﫿]/
+const CJK_RUN = /[㐀-鿿豈-﫿]+/g
+const LATIN = /[a-z0-9]+/g
+
+// Grams that say nothing about the topic. Kept short on purpose: idf and cohesion do the rest.
+export const STOP = new Set((
+  '我们 你们 他们 她们 它们 什么 怎么 这个 那个 一个 没有 不是 就是 还是 可以 觉得 知道 今天 明天 昨天 现在 时候 哈哈 嘿嘿 呜呜 ' +
+  '嗯嗯 好的 真的 有点 一下 然后 因为 所以 但是 而且 如果 已经 还有 自己 我的 你的 他的 她的 的时 是不 不要 不会 好像 感觉 ' +
+  '一点 么样 怎样 这样 那样 这么 那么 为什么 一样 一直 一起 还好 好吗 好啊 好吧 是吗 对吧 吗吗 啊啊 呢呢 吧吧 了吧 了吗 ' +
+  '的话 起来 出来 过来 东西 事情 最近 刚才 刚刚 一会 等等 大家 别人 人家 有没 没事 不过 其实 可能 应该 还在 在吗 ' +
+  '说过 说了 记得 记住 想起 告诉 问问 知道 ta 一天 这周 上周 下周 这次 上次 下次 那天 那次 哪天 ' +
+  '晚上 早上 上午 下午 中午 凌晨 周末 每天 天天 今年 明年 去年 一杯 一只 一个 一家 一次 喜欢 还是 不是 我们 了一 了个 个人'
+).split(/\s+/))
+
+export interface Tokens { w: string[]; g: string[]; u: string[] }
+
+/** words (segmenter, >=2 chars or latin), CJK bigrams, CJK unigrams; all lowercase and unique per list. */
+export function tokenize(text: string, maxChars = 4000): Tokens {
+  const t = (text || '').slice(0, maxChars).toLowerCase()
+  const w = new Set<string>(), g = new Set<string>(), u = new Set<string>()
+  for (const s of seg.segment(t)) {
+    if (!s.isWordLike) continue
+    const x = s.segment
+    if (x.length >= 2 && CJK.test(x) && !/[^\u3400-\u9fff\uf900-\ufaff]/.test(x)) w.add(x)
+  }
+  for (const m of t.match(LATIN) || []) if (m.length >= 2) w.add(m)
+  for (const run of t.match(CJK_RUN) || []) {
+    for (const ch of run) u.add(ch)
+    for (let i = 0; i + 1 < run.length; i++) g.add(run.slice(i, i + 2))
+  }
+  return { w: [...w], g: [...g], u: [...u] }
+}
+
+/** Terms used to compare two short texts: bigrams + latin/number words, minus stop grams. */
+export function gramSet(text: string): Set<string> {
+  const t = tokenize(text)
+  const out = new Set<string>()
+  for (const x of t.g) if (!STOP.has(x)) out.add(x)
+  for (const x of t.w) if (!CJK.test(x) && !STOP.has(x)) out.add(x)
+  return out
+}
+
+export function jaccard(a: Set<string>, b: Set<string>): number {
+  if (!a.size || !b.size) return 0
+  let n = 0
+  for (const x of a) if (b.has(x)) n++
+  return n / (a.size + b.size - n)
+}
+
+/** Share of a's terms that also occur in b. */
+export function coverage(a: Set<string>, b: Set<string>): number {
+  if (!a.size) return 0
+  let n = 0
+  for (const x of a) if (b.has(x)) n++
+  return n / a.size
+}
+
+export function clip(s: string, n: number): string {
+  const t = (s || '').replace(/\s+/g, ' ').trim()
+  return t.length > n ? t.slice(0, n - 1) + '…' : t
+}
+
+/** Tolerant JSON: code fences, text around it, trailing commas, full-width quotes/colons outside strings. */
+export function parseJsonLoose(raw: string): any {
+  if (!raw) return null
+  let s = raw.replace(/```(?:json)?/gi, '').trim()
+  const a = s.indexOf('{'), b = s.lastIndexOf('}')
+  if (a < 0 || b <= a) return null
+  s = s.slice(a, b + 1)
+  try { return JSON.parse(s) } catch {}
+  const fixed = s.replace(/[“”]/g, '"').replace(/：(?=\s*["\[{\d-])/g, ':').replace(/，(?=\s*")/g, ',')
+    .replace(/,\s*([}\]])/g, '$1').replace(/\/\/[^\n"]*\n/g, '\n')
+  try { return JSON.parse(fixed) } catch { return null }
+}
+
+/** FTS5 MATCH expression: OR of quoted terms (each term is already a single unicode61 token). */
+export function ftsQuery(terms: string[]): string {
+  return terms.filter(t => /^[\p{L}\p{N}_]+$/u.test(t)).map(t => `"${t}"`).join(' OR ')
+}

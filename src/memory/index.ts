@@ -1,0 +1,152 @@
+import type { App, MemoryApi, MemoryItem, MemoryKind } from '../types.ts'
+import { Store, KINDS, pub } from './store.ts'
+import { Extractor } from './extract.ts'
+import { Recaller } from './recall.ts'
+import { searchArchive, indexArchive, rowsOfTurn, maxSeq, hasArchive } from './archive.ts'
+import { asksToForget, asksToRemember } from './guard.ts'
+import { makeQuery, type EmbeddingProvider } from './search.ts'
+import { registerMemoryTools } from './tools.ts'
+export { registerMemoryTools }
+
+export interface MemoryOptions {
+  now?: () => number // for tests; default Date.now
+  debounceMs?: number // quiet time after a turn before extraction runs; default 45 s
+  embedder?: EmbeddingProvider // reserved: semantic search seam, unused for now
+}
+
+export type Memory = MemoryApi & { extractor: Extractor; store: Store; recaller: Recaller; now: () => number; close(): void }
+
+export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
+  const now = opts.now ?? Date.now
+  const store = new Store(app.db)
+  store.onChange = (op, memory) => { try { app.bus.emit({ type: 'memory', op, memory }) } catch {} }
+
+  const names = () => {
+    const p = safe(() => app.life?.profile())
+    return { pet: p?.name || '大肥鱼', user: p?.userName || 'TA' }
+  }
+  const cohesion = makeCohesion(store)
+  const extractor = new Extractor(app, store, { now, debounceMs: opts.debounceMs ?? 45_000, names })
+  extractor.cohesion = cohesion
+  const recaller = new Recaller(app, store, cohesion, () => names().user)
+
+  // pick up what was said while we were not running (crash, restart)
+  setTimeout(() => { if (extractor.cursor < maxSeq(app)) extractor.schedule(5_000) }, 0).unref?.()
+
+  let registered = false
+  const api: Memory = {
+    extractor, store, recaller, now,
+    snapshot: maxTokens => recaller.snapshot(maxTokens),
+    recall: async (query, segmentId, maxTokens) => {
+      try { return recaller.recall(query, segmentId, maxTokens, now()) } catch (e) {
+        app.log('memory', '回想失败：' + (e as Error).message); return ''
+      }
+    },
+    searchArchive: (query, o) => searchArchive(app, store, cohesion, query, o),
+    afterTurn(turnId) {
+      const said = rowsOfTurn(app, turnId).filter(r => r.role === 'user').map(r => r.text).join('\n')
+      const urgent = asksToForget(said) || asksToRemember(said) || maxSeq(app) - extractor.cursor > 120
+      extractor.schedule(urgent ? 1_000 : undefined)
+      safe(() => indexArchive(app, store, 2000))
+    },
+    flush: uptoSeq => extractor.runAll(true, uptoSeq),
+    list(q) {
+      if (q?.trim()) {
+        const hits = recaller.search(makeQuery(q, cohesion), { includeOld: true, min: 0.3 })
+        const seen = new Set<string>()
+        return hits.filter(h => !seen.has(h.m.id) && seen.add(h.m.id)).map(h => pub(h.m))
+      }
+      const all = store.all()
+      const order = (m: (typeof all)[number]) => (m.supersededBy ? 0 : 1000) + (m.pinned ? 100 : 0) + m.importance
+      return all.sort((a, b) => order(b) - order(a) || b.updatedAt - a.updatedAt).map(pub)
+    },
+    add(m) {
+      if (!KINDS.includes(m.kind)) throw new Error('记忆类型不对')
+      const text = m.text.trim()
+      if (!text) throw new Error('记忆内容是空的')
+      return pub(store.tx(() => store.insert({ kind: m.kind, text, importance: m.importance ?? 7, confidence: m.confidence ?? 1,
+        eventAt: m.eventAt, pinned: m.pinned ?? false, source: m.source ?? [], ts: now() })))
+    },
+    update(id, p) {
+      const allowed: Partial<MemoryItem> = {}
+      if (p.text !== undefined) allowed.text = String(p.text).trim()
+      if (p.kind !== undefined && KINDS.includes(p.kind as MemoryKind)) allowed.kind = p.kind
+      for (const k of ['importance', 'confidence', 'eventAt', 'pinned'] as const) if (p[k] !== undefined) (allowed as any)[k] = p[k]
+      if (allowed.text === '') throw new Error('记忆内容是空的')
+      return pub(store.tx(() => store.patch(id, allowed, now(), 'edit')))
+    },
+    remove(id) {
+      store.tx(() => { if (!store.delete(id)) throw new Error('没有这条记忆') })
+    },
+    close() { extractor.stop() },
+  }
+  // the tool list is part of the cached prefix: register before the first chat, as soon as the registry exists
+  const register = () => {
+    if (registered || !app.tools) return
+    registered = true
+    try { registerMemoryTools(app, api) } catch (e) { app.log('memory', '记忆工具注册失败：' + (e as Error).message) }
+  }
+  register()
+  setTimeout(register, 0)
+  return api
+}
+
+/**
+ * How strongly two characters stick together: df(ab) / min(df(a), df(b)), in everything said so far and in the memory
+ * items (short and curated, so a pair that shows up there is usually a name or a real word).
+ */
+function makeCohesion(store: Store): (g: string) => number {
+  const cache = new Map<string, number>()
+  const of = (f: { df(t: string): number }, g: string, minDf: number) => {
+    const ab = f.df(g)
+    if (ab < minDf) return 0
+    return Math.min(1, ab / Math.max(1, Math.min(f.df(g[0]), f.df(g[1]))))
+  }
+  return g => {
+    let v = cache.get(g)
+    if (v !== undefined) return v
+    v = Math.max(store.archive.df(g) < 2 ? 0.4 : of(store.archive, g, 2), of(store.items, g, 1))
+    if (cache.size > 20_000) cache.clear()
+    cache.set(g, v)
+    return v
+  }
+}
+
+function safe<T>(fn: () => T): T | undefined { try { return fn() } catch { return undefined } }
+
+const REDACTED = '（这条按主人的要求忘掉了）'
+
+/**
+ * For core: overwrite archive rows the owner asked to forget (text and the message content in llm_json), mark them hidden.
+ * Without ids it takes the queue that forgetting filled (see pendingRedactions). Rows still in the live context change the
+ * cached prefix, so call it when a new segment starts. Returns how many rows were changed.
+ */
+export function redactArchive(app: App, ids?: string[]): number {
+  if (!hasArchive(app)) return 0
+  const store = new Store(app.db)
+  const list = ids ?? pendingRedactions(app)
+  let n = 0
+  store.tx(() => {
+    for (const id of list) {
+      const r = app.db.prepare('select seq, llm_json from archive where id=?').get(id) as any
+      if (r) {
+        let json = r.llm_json
+        try {
+          const m = JSON.parse(r.llm_json)
+          if (m && typeof m === 'object') { m.content = REDACTED; delete m.reasoning_content; json = JSON.stringify(m) }
+        } catch { json = JSON.stringify({ role: 'user', content: REDACTED }) }
+        app.db.prepare('update archive set text=?, llm_json=?, hidden=1 where id=?').run(REDACTED, json, id)
+        store.archive.del(Number(r.seq))
+        n++
+      }
+      app.db.prepare('delete from mem_redact_queue where archive_id=?').run(id)
+    }
+  })
+  return n
+}
+
+/** Archive ids that an explicit forget asked to redact and that core has not redacted yet. */
+export function pendingRedactions(app: App): string[] {
+  new Store(app.db)
+  return (app.db.prepare('select archive_id from mem_redact_queue order by archive_id').all() as any[]).map(r => r.archive_id)
+}
