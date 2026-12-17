@@ -10,7 +10,7 @@ export function defaultConfig(home: string): Config {
   return {
     provider: { baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-flash', utilityModel: 'deepseek-flash', vision: true },
     context: { maxTokens: 256_000, reserveTokens: 24_000, keepRecentTokens: 32_000 },
-    human: { typingSpeed: 9, debounceMs: 2500, proactive: 'normal', respectSleep: true },
+    human: { typingSpeed: 9, debounceMs: 2500, proactive: 'normal', respectSleep: true, thinking: 'low' },
     // The workspace sits in the user's home, outside the data dir (the tools refuse to touch the data dir).
     tools: { workspace: process.env.OPENFISH_WORKSPACE || join(homedir(), 'OpenFish'), approval: 'ask', disabled: [], searchProvider: 'auto', searchKey: '' },
     ui: { fontScale: 1.15, sound: true, notifications: true },

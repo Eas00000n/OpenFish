@@ -9,6 +9,8 @@ const MAX_STEPS = 12
 const APPROVAL_TIMEOUT = 5 * 60_000
 const TOOL_TEXT_LIMIT = 20_000
 const TYPING_TTL = 6000
+// How often to look for a quiet moment to compact (env override for tests).
+const IDLE_CHECK_MS = Number(process.env.OPENFISH_IDLE_CHECK_MS) || 60_000
 
 type Phase = 'thinking' | 'tools' | 'speaking'
 interface Turn {
@@ -391,11 +393,11 @@ export function createAgent(app: App): CoreAgent {
     if (closed) return
     idleTimer = setTimeout(() => {
       idleTimer = null
-      if (busy || pending.length || Date.now() < compactRetryAt || Date.now() - lastInputAt < 30_000 || typingUntil > Date.now()) return scheduleIdle()
+      if (busy || pending.length || Date.now() < compactRetryAt || Date.now() - lastInputAt < Math.min(30_000, IDLE_CHECK_MS / 2) || typingUntil > Date.now()) return scheduleIdle()
       if (!llm.hasKey()) return scheduleIdle()
       if (ctx.tokens().total > budget(app) * 0.75) exclusive(() => tryCompact('idle')).finally(scheduleIdle)
       else scheduleIdle()
-    }, 60_000)
+    }, IDLE_CHECK_MS)
     idleTimer.unref?.()
   }
 

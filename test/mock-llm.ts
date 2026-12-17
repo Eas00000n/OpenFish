@@ -49,7 +49,7 @@ function lcp(a: string, b: string) {
 }
 const pick = <T>(arr: T[], seed: string) => arr[parseInt(sha(seed).slice(0, 6), 16) % arr.length]
 
-function validate(body: any, thinkingOutputs: Set<string>): string | null {
+function validate(body: any): string | null {
   const msgs: Msg[] = body.messages
   if (!Array.isArray(msgs) || !msgs.length) return 'messages must be a non-empty array'
   let open: string[] = []
@@ -64,7 +64,8 @@ function validate(body: any, thinkingOutputs: Set<string>): string | null {
     if (m.role === 'assistant') {
       if (m.tool_calls?.length) open = m.tool_calls.map((c) => c.id)
       else if (typeof m.content !== 'string') return 'assistant content must be a string'
-      if (body.tools?.length && body.thinking?.type === 'enabled' && !m.reasoning_content && thinkingOutputs.has(sha(JSON.stringify(m.tool_calls ?? m.content))))
+      // DeepSeek docs: with thinking on and tools present, reasoning_content must be passed back on every assistant message
+      if (body.tools?.length && body.thinking?.type !== 'disabled' && typeof m.reasoning_content !== 'string')
         return 'The reasoning_content in the thinking mode must be passed back to the API.'
     }
   }
@@ -173,7 +174,6 @@ function chatReply(msgs: Msg[], tools: Tool[]): { content: string; tool_calls?: 
 export function startMock(opts: MockOptions = {}): Promise<MockServer> {
   const history: string[] = [] // rendered prompts of earlier requests, for cache simulation
   const failedOnce = new Set<string>()
-  const thinkingOutputs = new Set<string>()
   let forced: { status: number; times: number; message: string } | null = null
   const requests: MockServer['requests'] = []
   const ctxLimit = opts.ctxLimit ?? Number(process.env.MOCK_CTX_LIMIT || 1_000_000)
@@ -205,7 +205,7 @@ export function startMock(opts: MockOptions = {}): Promise<MockServer> {
       if (forced.times <= 0) forced = null
       return err(f.status, f.message)
     }
-    const problem = validate(body, thinkingOutputs)
+    const problem = validate(body)
     if (problem) return err(400, problem)
     const msgs: Msg[] = body.messages
     const lastText = textOf(msgs[msgs.length - 1].content)
@@ -239,8 +239,7 @@ export function startMock(opts: MockOptions = {}): Promise<MockServer> {
     if (reply.tool_calls) message.tool_calls = reply.tool_calls
     const thinking = body.thinking ? body.thinking.type === 'enabled' : true
     if (thinking) {
-      message.reasoning_content = '嗯，让我想想怎么回比较好……'
-      thinkingOutputs.add(sha(JSON.stringify(reply.tool_calls ?? reply.content)))
+      message.reasoning_content = `嗯，让我想想怎么回比较好……（${sha(raw).slice(0, 6)}）`
     }
     const completion = tok(reply.content + JSON.stringify(reply.tool_calls ?? '') + (message.reasoning_content ?? ''))
     requests.push({ body, raw, hit, prompt: promptTokens })

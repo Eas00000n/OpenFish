@@ -166,6 +166,7 @@ export async function startServer(app: App, opts: { port?: number; host?: string
       } else if (Array.isArray(d) ? Array.isArray(v) && v.every((x) => typeof x === 'string') : typeof v === typeof d) {
         if ((k === 'apiKey' || k === 'searchKey') && (v === '' || isMasked(v))) continue
         if (typeof v === 'number' && !Number.isFinite(v)) continue
+        if (k === 'thinking' && v !== 'off' && v !== 'low') continue
         out[k] = typeof v === 'string' ? v.trim() : v
       }
     }

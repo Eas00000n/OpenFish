@@ -237,6 +237,6 @@ function normalize(m: any): LlmMessage {
       function: { name: String(c.function?.name ?? ''), arguments: typeof c.function?.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}) },
     }))
   else if (out.content === null) out.content = ''
-  if (typeof m.reasoning_content === 'string' && m.reasoning_content) out.reasoning_content = m.reasoning_content
+  if (typeof m.reasoning_content === 'string') out.reasoning_content = m.reasoning_content
   return out
 }

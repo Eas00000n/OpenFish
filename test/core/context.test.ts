@@ -22,6 +22,12 @@ test('every request starts with the byte-exact previous request (turns, tools, i
     await say('你好')
     await say('[mock:tool:echo] 测试一下')
     assert.ok(events.some((e) => e.type === 'tool' && e.run.state === 'ok'))
+    // thinking switched off and on again in the middle of a segment: history already sent stays as it was
+    app.config.patch({ human: { thinking: 'off' } })
+    await say('[mock:tool:echo] 不想了')
+    await say('随便聊聊')
+    app.config.patch({ human: { thinking: 'low' } })
+    await say('[mock:tool:echo] 又想了')
     memory.recallText = '【你想起来的事】小明上周说想养猫'
     await say('你还记得我想养什么')
     memory.recallText = ''
@@ -55,6 +61,13 @@ test('every request starts with the byte-exact previous request (turns, tools, i
       assert.ok(reqs[i].raw.startsWith(prev), `request ${i} does not start with request ${i - 1}`)
     }
     assert.ok(mock.requests[mock.requests.length - 1].hit > 0)
+    // reasoning is stored and replayed exactly; every assistant message carries the field
+    const asst = (app.db.prepare("SELECT llm_json FROM archive WHERE role = 'assistant'").all() as { llm_json: string }[]).map((r) => JSON.parse(r.llm_json))
+    assert.ok(asst.every((m) => typeof m.reasoning_content === 'string'))
+    assert.ok(asst.some((m) => m.reasoning_content.length > 0) && asst.some((m) => m.reasoning_content === ''))
+    assert.ok(reqs.some((r) => r.body.thinking.type === 'disabled') && reqs.some((r) => r.body.thinking.type === 'enabled' && r.body.reasoning_effort === 'low'))
+    const withR = app.llm.countTokens([{ role: 'assistant', content: 'a', reasoning_content: '我想想'.repeat(100) }])
+    assert.ok(withR > app.llm.countTokens([{ role: 'assistant', content: 'a' }]) + 100, 'reasoning counts in the context stats')
     // the recalled memory and the note sit at the end of the user message, stored exactly as sent
     const userRows = app.db.prepare("SELECT text, llm_json FROM archive WHERE role = 'user' AND hidden = 0").all() as { text: string; llm_json: string }[]
     const recalled = userRows.find((r) => r.llm_json.includes('小明上周说想养猫'))!
@@ -81,6 +94,7 @@ test('every request starts with the byte-exact previous request (turns, tools, i
     assert.equal(ctx.segment().id, 2)
     assert.match(ctx.segment().misc, /之前聊过的事/)
     assert.match(ctx.segment().misc, /关于主人/)
+    assert.doesNotMatch(ctx.segment().misc, /让我想想怎么回/, 'reasoning is not carried into the summary')
     const kept = ctx.messages()
     assert.equal(kept[0].role, 'user')
     assert.equal((app.db.prepare('SELECT COUNT(*) AS n FROM archive').get() as { n: number }).n, before, 'archive keeps everything')
@@ -128,7 +142,7 @@ test('emergency compaction before an overflowing call, cut never splits a tool c
 test('findCut keeps a tail that starts at a user message', () => {
   const row = (seq: number, role: string) => ({ seq, id: String(seq), turnId: '', ts: 0, role, text: '', json: '{}', hidden: 0 })
   const rows = [row(1, 'user'), row(2, 'assistant'), row(3, 'tool'), row(4, 'assistant'), row(5, 'user'), row(6, 'assistant'), row(7, 'tool'), row(8, 'assistant')]
-  assert.equal(findCut(rows, 25, () => 10), 8) // the last turn alone is too big: drop nothing of it... cut moves forward to the end
+  assert.equal(findCut(rows, 25, () => 10), 4) // the newest turn is kept even if it alone is too big
   assert.equal(findCut(rows, 45, () => 10), 4)
   assert.equal(findCut(rows, 1000, () => 10), 0)
 })

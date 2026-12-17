@@ -133,7 +133,7 @@ export function createContext(app: App) {
       const tools = ctx.tools()
       return {
         purpose: 'chat',
-        thinking: 'off',
+        thinking: app.config.get().human.thinking === 'off' ? 'off' : 'low',
         maxTokens: chatMaxTokens(),
         ...o,
         messages: [{ role: 'system', content: s.persona }, { role: 'system', content: s.misc }, ...ctx.messages(), ...extra],
@@ -145,7 +145,7 @@ export function createContext(app: App) {
       const segId = ctx.segment().id
       const ins = db.prepare('INSERT INTO archive(id, turn_id, segment, ts, role, text, llm_json, hidden) VALUES(?,?,?,?,?,?,?,?)')
       return tx(db, () =>
-        items.map((it) => Number(ins.run(randomUUID(), it.turnId, segId, it.ts ?? Date.now(), it.msg.role, it.text, JSON.stringify(it.msg), it.hidden ? 1 : 0).lastInsertRowid)),
+        items.map((it) => Number(ins.run(randomUUID(), it.turnId, segId, it.ts ?? Date.now(), it.msg.role, it.text, JSON.stringify(withReasoning(it.msg)), it.hidden ? 1 : 0).lastInsertRowid)),
       )
     },
 
@@ -223,6 +223,16 @@ export function createContext(app: App) {
   return ctx
 }
 export type Context = ReturnType<typeof createContext>
+
+/**
+ * With thinking on and tools present, DeepSeek wants reasoning_content passed back on every assistant message.
+ * Messages that had none (thinking was off, or written by us) get an empty one when archived, so the
+ * history can be replayed byte for byte whatever the setting is later.
+ */
+export function withReasoning(m: LlmMessage): LlmMessage {
+  if (m.role !== 'assistant' || typeof m.reasoning_content === 'string') return m
+  return { ...m, reasoning_content: '' }
+}
 
 /** Tool: search the never-deleted raw archive, or read the conversation around a hit. */
 export function recallHistoryTool(): Tool {

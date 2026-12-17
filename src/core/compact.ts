@@ -40,6 +40,11 @@ export function findCut(rows: Row[], keepTokens: number, tokens: (r: Row) => num
   while (i > 0 && acc + tokens(rows[i - 1]) <= keepTokens) acc += tokens(rows[--i])
   // never split a turn (and so never a tool call from its result): move forward to the next user message
   while (i < rows.length && rows[i].role !== 'user') i++
+  // the newest turn always stays verbatim, even when it alone is bigger than keepTokens
+  if (i === rows.length) {
+    const lastUser = rows.findLastIndex((r) => r.role === 'user')
+    if (lastUser >= 0) i = lastUser
+  }
   return i
 }
 
@@ -82,7 +87,8 @@ export async function compact(d: CompactDeps, reason: CompactReason, signal?: Ab
       text = String(r1.message.content ?? '').trim()
       if (!text) throw new Error('总结是空的')
       try {
-        const r2 = await llm.chat(ctx.request([ask, { role: 'assistant', content: text }, { role: 'user', content: CHECK_PROMPT }], { purpose: 'compact.check', toolChoice: 'none', maxTokens: 3000, signal }))
+        const said: LlmMessage = { role: 'assistant', content: text, reasoning_content: r1.message.reasoning_content ?? '' }
+        const r2 = await llm.chat(ctx.request([ask, said, { role: 'user', content: CHECK_PROMPT }], { purpose: 'compact.check', toolChoice: 'none', maxTokens: 3000, signal }))
         check = String(r2.message.content ?? '').trim()
       } catch (e) {
         if (signal?.aborted) throw e

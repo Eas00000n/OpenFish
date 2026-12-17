@@ -18,7 +18,8 @@ export interface App {
 export interface Config {
   provider: { baseUrl: string; apiKey: string; model: string; utilityModel: string; vision: boolean }
   context: { maxTokens: number; reserveTokens: number; keepRecentTokens: number } // default 256_000 / 24_000 / 32_000
-  human: { typingSpeed: number; debounceMs: number; proactive: 'off' | 'low' | 'normal' | 'high'; respectSleep: boolean }
+  human: { typingSpeed: number; debounceMs: number; proactive: 'off' | 'low' | 'normal' | 'high'; respectSleep: boolean
+    thinking?: 'off' | 'low' } // thinking for chat replies, default 'low' (reasoning_effort low): fewer made-up details
   tools: { workspace: string; approval: 'ask' | 'auto'; disabled: string[]; searchProvider: string; searchKey: string }
   ui: { fontScale: number; sound: boolean; notifications: boolean }
   server: { port: number; lan: boolean }
