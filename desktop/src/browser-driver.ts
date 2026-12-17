@@ -322,7 +322,18 @@ const VISIBLE_TEXT = `(() => {
     out.push(s)
     n += s.length + 1
   }
-  return (document.title ? document.title + '\\n' : '') + out.join('\\n').slice(0, 4000)
+  // Visible frames (e.g. a captcha) by host and path only, so she can tell the user instead of acting.
+  const frames = []
+  for (const f of document.querySelectorAll('iframe')) {
+    const r = f.getBoundingClientRect()
+    if (r.width < 20 || r.height < 20 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) continue
+    try {
+      const u = new URL(f.src, location.href)
+      if (/^https?:$/.test(u.protocol)) frames.push(u.host + u.pathname)
+    } catch {}
+  }
+  const tail = frames.length ? '\\n[页面里的框架] ' + frames.slice(0, 8).join(' ') : ''
+  return ((document.title ? document.title + '\\n' : '') + out.join('\\n')).slice(0, 4000 - tail.length) + tail
 })()`
 
 const AT_POINT = `function (x, y) {

@@ -16,6 +16,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>测试页<
 <a id="pop" href="/second" target="_blank" style="position:absolute;left:900px;top:30px">新窗口链接</a>
 <div data-e2e="video-player-digg" style="position:absolute;left:1100px;top:20px"><div><svg width="40" height="40"><path d="M0 0h40v40H0z" fill="red"/></svg></div></div>
 <input type="password" style="position:absolute;left:1160px;top:28px;width:100px"></div>
+<iframe src="/frame?x=1" style="position:fixed;right:10px;bottom:10px;width:120px;height:60px"></iframe>
 <div id="log">日志：</div>${Array.from({ length: 60 }, (_, i) => `<div class="row">第 ${i + 1} 行</div>`).join('')}
 <script>
 const t0 = Date.now(); setInterval(() => clock.textContent = ((Date.now() - t0) / 1000).toFixed(1), 100)
@@ -40,7 +41,7 @@ app.whenReady().then(async () => {
   app.dock?.hide()
   const srv = createServer((req, res) => {
     res.setHeader('content-type', 'text/html; charset=utf-8')
-    res.end(req.url === '/second' ? '<title>第二页</title><h1>弹出的页面在同一个窗口里打开了</h1>' : PAGE)
+    res.end(req.url?.startsWith('/frame') ? 'frame' : req.url === '/second' ? '<title>第二页</title><h1>弹出的页面在同一个窗口里打开了</h1>' : PAGE)
   }).listen(0, '127.0.0.1')
   await new Promise((r) => srv.once('listening', r))
   const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/`
@@ -87,7 +88,7 @@ app.whenReady().then(async () => {
   check(after > before + 200, `滚动 ${before} -> ${after}`)
   await shot('2-scrolled')
   const text = await d.text!()
-  check(text.includes('测试页') && text.includes('行') && text.length <= 4100, `text() ${text.length} 字：` + text.slice(0, 60).replace(/\n/g, ' / '))
+  check(text.includes('测试页') && text.includes('行') && text.includes('/frame') && !text.includes('x=1') && text.length <= 4000, `text() ${text.length} 字：` + text.slice(0, 60).replace(/\n/g, ' / '))
 
   // Covered by another window
   const cover = new BrowserWindow({ ...d.window()!.getBounds(), show: false, backgroundColor: '#ff0000' })
