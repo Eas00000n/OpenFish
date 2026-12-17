@@ -69,8 +69,9 @@ export async function prepareImage(file: Blob): Promise<Blob> {
   if (!file.type.startsWith('image/')) throw new Error('只能发图片')
   if (file.type === 'image/gif') return file
   const bmp = await createImageBitmap(file).catch(() => null)
+  // A PNG/JPG/WebP the browser cannot open is broken; other types (e.g. HEIC) go up as they are and the server says what it takes.
   if (!bmp) {
-    if (file.size < 4 * 1024 * 1024) return file
+    if (file.size < 4 * 1024 * 1024 && !/^image\/(png|jpe?g|webp)$/.test(file.type)) return file
     throw new Error('这张图片打不开，换一张试试')
   }
   const big = Math.max(bmp.width, bmp.height)
@@ -89,3 +90,13 @@ export async function prepareImage(file: Blob): Promise<Blob> {
 
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 export const coarsePointer = () => matchMedia('(pointer: coarse)').matches
+
+/** Brings el to the top of the pane that scrolls it, and moves nothing else (scrollIntoView also shifts every clipped ancestor, even the window). */
+export function revealInPane(el: Element | null, gap = 12) {
+  for (let p = el?.parentElement; el && p; p = p.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) {
+      p.scrollTo({ top: p.scrollTop + el.getBoundingClientRect().top - p.getBoundingClientRect().top - gap, behavior: reducedMotion() ? 'auto' : 'smooth' })
+      return
+    }
+  }
+}

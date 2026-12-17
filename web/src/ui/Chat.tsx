@@ -238,11 +238,7 @@ function Bubble({ m, open, firstOfActivity }: { m: Msg; open: (v: { images: Imag
       {showText && <div className={'bubble ' + m.role}><RichText text={m.text} /></div>}
       {m.images.length > 0 && (
         <div className={'pics n' + Math.min(m.images.length, 3)}>
-          {m.images.map((im, i) => (
-            <button type="button" key={im.url + i} className="pic" onClick={() => open({ images: m.images, i })} aria-label="看大图">
-              <img src={im.url} alt="" loading="lazy" width={im.width} height={im.height} />
-            </button>
-          ))}
+          {m.images.map((im, i) => <Pic key={im.url + i} im={im} onOpen={() => open({ images: m.images, i })} />)}
         </div>
       )}
       {sticker && (whale
@@ -257,6 +253,21 @@ function Bubble({ m, open, firstOfActivity }: { m: Msg; open: (v: { images: Imag
         </div>
       )}
     </div>
+  )
+}
+
+// a picture that no longer loads (file gone, or broken from the start) says so instead of showing a torn icon
+function Pic({ im, onOpen }: { im: ImageRef; onOpen: () => void }) {
+  const [bad, setBad] = useState(false)
+  if (bad) return (
+    <span className="pic broken" role="img" aria-label="图片打不开" style={{ display: 'grid', placeItems: 'center', minHeight: 96, color: 'var(--text-2)', fontSize: '.8125rem' }}>
+      <span style={{ display: 'grid', justifyItems: 'center', gap: 4 }}><Icon name="image" size={22} />图片打不开</span>
+    </span>
+  )
+  return (
+    <button type="button" className="pic" onClick={onOpen} aria-label="看大图">
+      <img src={im.url} alt="" loading="lazy" width={im.width} height={im.height} onError={() => setBad(true)} />
+    </button>
   )
 }
 

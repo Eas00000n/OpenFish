@@ -14,6 +14,7 @@ export const LEVELS: Record<ThinkingLevel, [string, string]> = {
 const ALL: ThinkingLevel[] = ['off', 'low', 'medium', 'high']
 
 export const fmtCtx = (n?: number) => !n ? '' : n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : `${Math.round(n / 1000)}k`
+const bare = (name: string) => name.replace(/（默认）$/, '') // the list says which one is the default; sentences don't need it
 const host = (u: string) => { try { return new URL(u).host } catch { return '' } }
 const origin = (u: string) => { try { return new URL(u.trim()).origin.toLowerCase() } catch { return '' } }
 
@@ -132,8 +133,8 @@ export function ModelSetup({ onDone, onBack, setup }: { onDone?: () => void; onB
 
       {preset && (needsKey || preset.keyUrl) && pid !== 'custom' && (
         <div className="key-help">
-          <p>{preset.keyUrl ? <>到 {preset.name} 的网站注册、充一点钱，再创建一个 API key。{preset.keyHint && <>它一般是 {preset.keyHint}。</>}</> : preset.keyHint}</p>
-          {preset.keyUrl && <button type="button" className="btn small" onClick={() => openExternal(preset.keyUrl)}><Icon name="external" size={16} />打开 {preset.name} 拿 key</button>}
+          <p>{preset.keyUrl ? <>到 {bare(preset.name)} 的网站注册、充一点钱，再创建一个 API key。{preset.keyHint && <>它一般是 {preset.keyHint}。</>}</> : preset.keyHint}</p>
+          {preset.keyUrl && <button type="button" className="btn small" onClick={() => openExternal(preset.keyUrl)}><Icon name="external" size={16} />打开 {bare(preset.name)} 拿 key</button>}
         </div>
       )}
 

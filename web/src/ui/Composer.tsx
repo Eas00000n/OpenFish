@@ -3,6 +3,7 @@ import { api } from '../api.ts'
 import { sendMessage, stopPet, toast, errText, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { GoMenu } from './Activity.tsx'
+import { onBack } from '../back.ts'
 import { coarsePointer, isWhale, petName, prepareImage, STICKERS, stickerUrl } from '../util.ts'
 
 interface Pending { id: number; blob: Blob; url: string }
@@ -17,11 +18,13 @@ function useNarrow() {
   return n
 }
 const MAX_IMAGES = 6
+// What was typed survives a look at another tab (the composer unmounts there).
+const draft: { text: string; pics: Pending[] } = { text: '', pics: [] }
 
 export function Composer({ busy, dropped, onDroppedTaken }: { busy: boolean; dropped: File[]; onDroppedTaken: () => void }) {
   const profile = useStore(s => s.profile)
-  const [text, setText] = useState('')
-  const [pics, setPics] = useState<Pending[]>([])
+  const [text, setText] = useState(draft.text)
+  const [pics, setPics] = useState<Pending[]>(draft.pics)
   const [preparing, setPreparing] = useState(0)
   const [stickers, setStickers] = useState(false)
   const [tray, setTray] = useState(false)
@@ -48,17 +51,20 @@ export function Composer({ busy, dropped, onDroppedTaken }: { busy: boolean; dro
   const addFiles = async (files: File[]) => {
     const imgs = files.filter(f => f.type.startsWith('image/'))
     if (!imgs.length) return
-    const room = MAX_IMAGES - pics.length
+    const room = Math.max(0, MAX_IMAGES - pics.length - preparing)
     if (imgs.length > room) toast(`一次最多发 ${MAX_IMAGES} 张图片`, 'error')
     setPreparing(n => n + Math.min(room, imgs.length))
-    for (const f of imgs.slice(0, Math.max(0, room))) {
+    for (const f of imgs.slice(0, room)) {
       try {
         const blob = await prepareImage(f)
-        setPics(p => [...p, { id: ++pid, blob, url: URL.createObjectURL(blob) }])
+        setPics(p => p.length >= MAX_IMAGES ? p : [...p, { id: ++pid, blob, url: URL.createObjectURL(blob) }])
       } catch (e) { toast(errText(e), 'error') }
       setPreparing(n => n - 1)
     }
   }
+
+  const panel = go || stickers || tray
+  useEffect(() => { if (panel) return onBack(() => { setGo(false); setStickers(false); setTray(false) }) }, [panel])
 
   useEffect(() => { // Esc closes whichever panel is open
     if (!go && !stickers && !tray) return
@@ -70,6 +76,8 @@ export function Composer({ busy, dropped, onDroppedTaken }: { busy: boolean; dro
   useEffect(() => {
     if (dropped.length) { void addFiles(dropped); onDroppedTaken() }
   }, [dropped])
+
+  useEffect(() => { draft.text = text; draft.pics = pics }, [text, pics])
 
   // grow with the text, up to a limit
   useEffect(() => {

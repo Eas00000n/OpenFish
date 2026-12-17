@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { api, ApiError } from './api.ts'
 import type { Activity, AppEvent, Approval, Boot, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, LifeEvent, PetProfile, PetStatus, ToolRun } from './api.ts'
 import { adoptServerUi, setTabIcon } from './theme.ts'
+import { onBack } from './back.ts'
 
 // A message as the browser knows it: sending/failed ones exist only here until the server confirms them.
 export interface Msg extends ChatMessage { local?: 'sending' | 'failed'; error?: string; files?: Blob[] }
@@ -50,8 +51,16 @@ let state: State = {
 const subs = new Set<() => void>()
 export const get = () => state
 export function set(p: Partial<State> | ((s: State) => Partial<State>)) {
+  const tab = state.tab
   state = { ...state, ...(typeof p === 'function' ? p(state) : p) }
+  if (state.tab !== tab) followTab(tab, state.tab)
   for (const f of subs) f()
+}
+// back from memory / settings / her room returns to the chat
+let tabBack: (() => void) | null = null
+function followTab(from: Tab, to: Tab) {
+  if (from === 'chat' && !tabBack) tabBack = onBack(() => { tabBack = null; set({ tab: 'chat', unseen: 0 }) })
+  else if (to === 'chat' && tabBack) { const drop = tabBack; tabBack = null; drop() }
 }
 const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f) }
 export function useStore<T>(pick: (s: State) => T): T {

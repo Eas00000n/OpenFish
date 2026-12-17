@@ -37,6 +37,8 @@ async function req<T>(method: string, url: string, body?: unknown, headers?: Rec
   const text = await res.text()
   let data: any = null
   try { data = text ? JSON.parse(text) : null } catch { /* not json */ }
+  // 502-504 without our own error body come from a proxy in front of a server that is not running
+  if (!res.ok && !data?.error && res.status >= 502 && res.status <= 504) throw new ApiError(0, '连不上 OpenFish，可能是电脑上的程序关了，或者网络断了')
   if (!res.ok) throw new ApiError(res.status, data?.error || `出错了（${res.status}）`)
   return data as T
 }

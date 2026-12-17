@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ImageRef } from '../api.ts'
 import { Icon } from '../icons.tsx'
+import { onBack } from '../back.ts'
 
 function useModal(onClose: () => void) {
   const box = useRef<HTMLDivElement>(null)
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => onBack(() => close.current()), [])
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null
-    box.current?.querySelector<HTMLElement>('[data-autofocus], button')?.focus()
+    box.current?.querySelector<HTMLElement>('[data-autofocus], button')?.focus({ preventScroll: true })
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); onClose() }
       if (e.key === 'Tab' && box.current) { // keep focus inside
@@ -18,13 +22,14 @@ function useModal(onClose: () => void) {
       }
     }
     window.addEventListener('keydown', key, true)
-    return () => { window.removeEventListener('keydown', key, true); before?.focus?.() }
+    return () => { window.removeEventListener('keydown', key, true); before?.focus?.({ preventScroll: true }) }
   }, [])
   return box
 }
 
 export function Viewer({ images, start, onClose }: { images: ImageRef[]; start: number; onClose: () => void }) {
   const [i, setI] = useState(start)
+  const [bad, setBad] = useState<Record<number, true>>({})
   const box = useModal(onClose)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -36,7 +41,7 @@ export function Viewer({ images, start, onClose }: { images: ImageRef[]; start: 
   }, [images.length])
   return (
     <div className="viewer" role="dialog" aria-modal="true" aria-label="看图片" ref={box} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <img src={images[i].url} alt="" onClick={onClose} />
+      {bad[i] ? <p>这张图片打不开了</p> : <img src={images[i].url} alt="" onClick={onClose} onError={() => setBad(b => ({ ...b, [i]: true }))} />}
       <button type="button" className="viewer-close" onClick={onClose} aria-label="关掉"><Icon name="close" size={30} /></button>
       {images.length > 1 && (
         <div className="viewer-nav">

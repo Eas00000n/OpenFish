@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, type Activity } from '../api.ts'
 import { resumeActivity, set, startActivity, stopActivity, useStore } from '../store.ts'
 import { Icon, type IconName } from '../icons.tsx'
-import { petName } from '../util.ts'
+import { petName, revealInPane } from '../util.ts'
 import { shell } from '../shell.ts'
 
 export const KIND: Record<Activity['kind'], [string, string]> = { douyin: ['刷抖音', '看抖音时说的'], browse: ['逛网页', '逛网页时说的'], desktop: ['用电脑', '用电脑时说的'] }
@@ -101,7 +101,7 @@ export function GoMenu({ onClose }: { onClose: () => void }) {
         <>
           <p className="go-note">得先在设置里打开「电脑操作」，她才有自己的浏览器窗口。</p>
           <button type="button" className="btn small" style={{ margin: '0 8px 8px' }} onClick={() => {
-            onClose(); set({ tab: 'settings' }); setTimeout(() => document.getElementById('s-computer')?.scrollIntoView(), 120)
+            onClose(); set({ tab: 'settings' }); setTimeout(() => revealInPane(document.getElementById('s-computer')), 120)
           }}>去打开</button>
         </>
       ) : current ? (
