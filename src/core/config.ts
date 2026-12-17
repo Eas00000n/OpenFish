@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { homedir } from 'node:os'
 import type { Config, ConfigStore, DeepPartial } from '../types.ts'
 
 // DeepSeek (checked against api-docs.deepseek.com, 2026-12): `deepseek-flash` has a 1M context, vision,
@@ -10,7 +11,8 @@ export function defaultConfig(home: string): Config {
     provider: { baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-flash', utilityModel: 'deepseek-flash', vision: true },
     context: { maxTokens: 256_000, reserveTokens: 24_000, keepRecentTokens: 32_000 },
     human: { typingSpeed: 9, debounceMs: 2500, proactive: 'normal', respectSleep: true },
-    tools: { workspace: join(home, 'workspace'), approval: 'ask', disabled: [], searchProvider: 'auto', searchKey: '' },
+    // The workspace sits in the user's home, outside the data dir (the tools refuse to touch the data dir).
+    tools: { workspace: process.env.OPENFISH_WORKSPACE || join(homedir(), 'OpenFish'), approval: 'ask', disabled: [], searchProvider: 'auto', searchKey: '' },
     ui: { fontScale: 1.15, sound: true, notifications: true },
     server: { port: 5210, lan: true },
     onboarded: false,

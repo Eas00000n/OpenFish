@@ -26,8 +26,8 @@ function textOf(content: any): string {
   return ''
 }
 const imagesOf = (content: any) => (Array.isArray(content) ? content.filter((p) => p.type === 'image_url').length : 0)
-// What the user actually typed: drop note blocks such as <备注>…</备注> or 【…】 that the harness appends.
-const userWords = (s: string) => s.replace(/<([^>\s]+)>[\s\S]*?<\/\1>/g, '').replace(/【[^】]*】[^\n]*/g, '').trim()
+// What the user actually typed: drop note blocks such as <备注>…</备注> that the harness appends.
+const userWords = (s: string) => s.replace(/<([^>\s]+)>[\s\S]*?<\/\1>/g, '').trim()
 
 /** Rendering used for token counts and prefix matching: system, tools, then the rest, like DeepSeek's template. */
 function render(body: any): string {
@@ -233,6 +233,8 @@ export function startMock(opts: MockOptions = {}): Promise<MockServer> {
     if (history.length > 200) history.shift()
 
     const reply = body.response_format?.type === 'json_object' ? { content: jsonReply(msgs) } : chatReply(msgs, body.tools ?? [])
+    // real replies put the bubble separator on its own line
+    if (body.response_format?.type !== 'json_object') reply.content = reply.content.replace(/(?<!:)\/\//g, '\n//\n')
     const message: any = { role: 'assistant', content: reply.content }
     if (reply.tool_calls) message.tool_calls = reply.tool_calls
     const thinking = body.thinking ? body.thinking.type === 'enabled' : true
