@@ -183,6 +183,7 @@ export interface PetStatus {
   asleep: boolean; since: number; until?: number; busyWith?: string // busyWith: label of a running tool
 }
 export interface LifeEvent { ts: number; text: string; activity: string }
+export type KnowledgeLevel = 'kid' | 'normal' | 'ai' // 傻子（小孩） / 正常人（大学学历） / AI 助手（不设上限）
 export interface LifeApi {
   questions(): OnboardingQuestion[]
   /** Turns the answers into a pet; a hidden random seed makes every pet different. */
@@ -191,6 +192,9 @@ export interface LifeApi {
   /** Persona text. Frozen: byte-identical until the pet is edited or a new segment starts. */
   persona(): string
   editPersona(text: string): void
+  setAvatar?(urlOrEmoji: string): PetProfile // '/art/avatars/<id>.webp', '/files/<id>' or an emoji; throws an Error with a Chinese message
+  knowledge?(): KnowledgeLevel
+  setKnowledge?(level: KnowledgeLevel): void // rewrites only the 「你懂多少」 block of the persona, the user's own edits stay
   status(): PetStatus
   today(): LifeEvent[]
   /** Short volatile note (time, what she's doing, mood, gap since last talk) glued to the END of the newest user message. */
