@@ -72,6 +72,7 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
   const runs = new Map<string, Run>()
   const log = (msg: string, extra?: unknown) => hub.log('rooms', msg, extra)
   let closed = false
+  const closing = new AbortController() // ends the quiet waits (facts) at shutdown, so nothing keeps the process alive
   let stopChatter: (() => void) | null = null
   const pending = new Set<Promise<unknown>>()
   const track = <T>(p: Promise<T>) => {
@@ -654,7 +655,7 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
   function scheduleFacts(roomId: string) {
     const run = runOf(roomId)
     const token = ++run.factsToken
-    track(clock.sleep(opts.factsQuietMs ?? 3 * 60_000).then(() => (token === run.factsToken && !closed ? factsNow(roomId) : undefined)))
+    track(clock.sleep(opts.factsQuietMs ?? 3 * 60_000, closing.signal).then(() => (token === run.factsToken && !closed ? factsNow(roomId) : undefined)))
   }
   const factsRunning = new Map<string, Promise<void>>()
   function factsNow(roomId: string): Promise<void> {
@@ -780,7 +781,7 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
       if (!text.trim() && !images.length) throw new Error(t('消息是空的'))
       const replyTo = m.replyTo && store.msg(m.replyTo)?.roomId === id ? m.replyTo : undefined
       const mentions = mentionsIn(id, text)
-      const row = post(id, { from: 'user', text, images, ...(m.clientId ? { clientId: String(m.clientId).slice(0, 80) } : {}), ...(replyTo ? { replyTo } : {}), ...(mentions.length ? { mentions } : {}) })
+      const row = post(id, { from: 'user', text, images, ...(m.sticker ? { sticker: m.sticker } : {}), ...(m.clientId ? { clientId: String(m.clientId).slice(0, 80) } : {}), ...(replyTo ? { replyTo } : {}), ...(mentions.length ? { mentions } : {}) })
       store.patchRoom(id, { lastUserTs: row.ts, lastReadTs: row.ts })
       runOf(id).typingUntil = 0
       onUser(id)
@@ -807,9 +808,11 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     },
     async shutdown() {
       closed = true
+      closing.abort()
       stopChatter?.()
       for (const id of runs.keys()) api.stop(id)
-      await Promise.race([Promise.allSettled([...pending]), realClock.sleep(5000)])
+      const giveUp = new AbortController()
+      await Promise.race([Promise.allSettled([...pending]).finally(() => giveUp.abort()), realClock.sleep(5000, giveUp.signal)])
       try {
         store.db.close()
       } catch {}
