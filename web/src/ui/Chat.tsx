@@ -225,7 +225,7 @@ export function ChatHeader() {
         </span>
         <Icon name="chevron" size={18} />
       </button>
-      <button type="button" className="icon-btn" onClick={() => set({ sheet: { kind: 'pet', id: petId } })} aria-label={t('管理{name}', { name })} title={t('管理{name}', { name })}>
+      <button type="button" className="icon-btn" data-act="manage" onClick={() => set({ sheet: { kind: 'pet', id: petId } })} aria-label={t('管理{name}', { name })} title={t('管理{name}', { name })}>
         <Icon name="more" size={22} />
       </button>
       <ReopenLive />

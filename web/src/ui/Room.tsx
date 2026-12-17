@@ -385,7 +385,10 @@ export function RoomSheet() {
   useEffect(() => {
     if (!open) return
     drop.current = onBack(() => { drop.current = null; set({ sheet: null }) })
-    return () => { const d = drop.current; drop.current = null; d?.() } // closed some other way: give the history entry back
+    // Escape closes it too, unless a dialog or field inside handles Escape itself
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.dialog-veil')) set({ sheet: null }) }
+    addEventListener('keydown', key)
+    return () => { removeEventListener('keydown', key); const d = drop.current; drop.current = null; d?.() } // closed some other way: give the history entry back
   }, [open])
   if (!open) return null
   return <div className="room-sheet"><RoomSide id={sheet.id!} side={false} onClose={() => set({ sheet: null })} /></div>

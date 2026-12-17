@@ -59,7 +59,7 @@ export function Hatch({ id }: { id: string }) {
               <h1>{t('又有一颗蛋')}</h1>
               <p>{t('回答几个问题，她就会长成你想要的样子。外观和模型跟大家共用，不用再设一遍。')}</p>
             </div>
-            {others && <button type="button" className="btn ghost" onClick={cancelHatch}>{t('先不孵了')}</button>}
+            {others && <button type="button" className="btn ghost" data-act="cancel-hatch" onClick={cancelHatch}>{t('先不孵了')}</button>}
           </header>
           {step === 'ask' && (qs ? (
             <Questions qs={qs} i={qi} setI={setQi} answers={answers} setAnswers={setAnswers} onBack={cancelHatch} onDone={() => setStep('avatar')} />

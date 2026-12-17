@@ -2,12 +2,17 @@
 // Clicks and tabs through every settings control in a desktop-shell page (data-shell="desktop") at several
 // window sizes, in every theme and at text sizes 80/100/160 %, and after each step checks that
 // document.scrollingElement, body, #root and the shell containers sit at scroll 0 and the nav is fully in view.
+// Then walks the chat screens the same way: the conversation list (and its collapsed rail), every pet and group
+// chat, the @ picker, the group's members panel or sheet, the pet sheet, the new-group dialog and the hatch layer,
+// and also checks that no list, timeline, panel or sheet is wider than its box.
 //
 // Usage (from the repo root or web/):
 //   node web/scripts/layout-check.mjs              starts its own Vite dev server with the mock API
 //   node web/scripts/layout-check.mjs http://localhost:5273/   checks a page that is already running
 //   QUICK=1 ...    one theme and one text size per window size; MAX_FAIL=n stops after n problems (default 40)
 //   LANGS=en,zh-TW ...   page languages to check (default: zh-CN, zh-TW and en, one after the other)
+//   ONLY=chats | ONLY=settings   run one of the two walks (default both)
+// With its own server the mock runs with MOCK_PETS=many (several pets with long names and a group) unless set.
 // Playwright is not a dependency of the web UI: playwright-core is taken from the desktop app's devDependencies
 // (npm --prefix desktop install), or from anywhere Node can find it. The browser is Playwright's Chromium, the
 // installed Google Chrome, or the one in CHROME_PATH.
@@ -51,6 +56,7 @@ async function launch(chromium) {
 }
 
 async function startServer() {
+  process.env.MOCK_PETS ??= 'many'
   const { createServer } = await import(createRequire(join(web, 'package.json')).resolve('vite'))
   const server = await createServer({ root: web, configFile: join(web, 'vite.config.ts'), logLevel: 'error', server: { port: 0, host: '127.0.0.1', strictPort: false } })
   await server.listen()
@@ -88,11 +94,18 @@ const probe = () => {
   const app = document.querySelector('.app')
   check('.app', app)
   check('.nav', document.querySelector('.app > .nav'))
+  // panes may scroll, but only up and down
+  for (const sel of ['.convos ul', '.main .scroller', '.room-side', '.live', '.pet-sheet', '.room-sheet', '.dialog', '.hatch-layer', '.composer']) {
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.getClientRects().length && el.scrollWidth > el.clientWidth + 1) bad.push(`${sel} 里的东西比它宽 (${el.scrollWidth} > ${el.clientWidth})`)
+    }
+  }
   if (window.scrollX || window.scrollY) bad.push(`window 被滚动了 (${window.scrollX}, ${window.scrollY})`)
   if (app && app.scrollHeight > app.clientHeight + 1) bad.push(`.app 里的东西比窗口高 (${app.scrollHeight} > ${app.clientHeight})`)
   if (app && app.scrollWidth > app.clientWidth + 1) bad.push(`.app 里的东西比窗口宽 (${app.scrollWidth} > ${app.clientWidth})`)
   const nav = document.querySelector('.app > .nav')
   if (!nav) bad.push('没有导航栏')
+  else if (app?.classList.contains('in-chat') && !nav.getClientRects().length) { /* phone: an open chat covers the nav on purpose */ }
   else {
     const r = nav.getBoundingClientRect(), W = innerWidth, H = innerHeight
     if (r.top < -0.5 || r.left < -0.5 || r.bottom > H + 0.5 || r.right > W + 0.5 || r.height < 20)
@@ -218,13 +231,82 @@ async function combo(ctx, [w, h], theme, size, lang) {
   console.log(`· ${label}：好了`)
 }
 
+// The chat screens: list, each conversation, its panels and sheets, and the dialogs for new pets and groups.
+async function chats(ctx, [w, h], theme, size, lang) {
+  const label = `${lang} ${w}x${h} ${theme} ${Math.round(size * 100)}% 聊天`
+  const page = await ctx.newPage()
+  page.on('dialog', d => d.dismiss().catch(() => {}))
+  await page.addInitScript(([theme, size, lang]) => {
+    localStorage.setItem('openfish:lang', lang)
+    localStorage.setItem('openfish:theme', theme)
+    localStorage.setItem('openfish:fs', String(size))
+    localStorage.removeItem('openfish:view')
+    localStorage.removeItem('openfish:list')
+    const mark = () => { const html = document.documentElement; html.dataset.shell = 'desktop'; html.style.setProperty('--titlebar-inset', '32px') }
+    if (document.documentElement) mark(); else document.addEventListener('DOMContentLoaded', mark)
+  }, [theme, size, lang])
+  await page.goto(url)
+  await page.waitForSelector('.app .nav', { timeout: 15000 })
+  await page.waitForTimeout(300)
+  await run(page, label, '打开')
+  const click = async (loc, what) => {
+    if (!await loc.count() || !await loc.first().isVisible()) return false
+    await loc.first().click({ timeout: 3000 }).catch(() => {})
+    await page.waitForTimeout(120)
+    await run(page, label, what)
+    return true
+  }
+  const back = async () => {
+    for (let i = 0; i < 3 && await page.locator('.dialog-veil, .room-sheet, .sheet-veil').count(); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(80) }
+    await closeDialogs(page, label)
+    if (await page.locator('.hatch-layer').count()) await click(page.locator('[data-act="cancel-hatch"]'), '先不孵了')
+    if (await page.locator('.convo-main:visible, .rail-item:visible').count() === 0) await click(page.locator('.back-btn'), '回到列表')
+  }
+  const rows = () => page.locator('.convo-main:visible, .rail-item:visible')
+  const n = Math.min(await rows().count(), 8)
+  if (!n) console.log(`  ${label}：只有一条，没有聊天列表`)
+  for (let i = 0; i < n; i++) {
+    const row = rows().nth(i)
+    const name = ((await row.getAttribute('aria-label')) || (await row.getAttribute('title')) || '').slice(0, 20)
+    if (!await click(row, `打开「${name}」`)) continue
+    await page.waitForTimeout(200)
+    if (await page.locator('.hatch-layer').count()) { await run(page, label, `「${name}」孵化`); await back(); continue }
+    const room = await page.locator('.room-chat, .room-head, .run-name').count()
+    if (room) {
+      const box = page.locator('.composer textarea')
+      if (await box.count()) {
+        await box.fill('@'); await page.waitForTimeout(120); await run(page, label, `「${name}」@ 选人`)
+        await page.keyboard.press('Escape'); await box.fill('')
+      }
+      if (await click(page.locator('.chat-head-btn'), `「${name}」成员和设置`)) await page.waitForTimeout(100)
+      await back()
+    } else {
+      await click(page.locator('[data-act="manage"]'), `「${name}」管理她`)
+      await back()
+    }
+    await back()
+  }
+  // new group dialog and the new-pet menu (the egg itself only when there is none yet, so the mock does not fill up)
+  if (await click(page.locator('[data-act="new-group"]:visible, [data-act="new"]:visible'), '新建')) await back()
+  // collapse the list to the rail and open it again (desktop width only)
+  if (await click(page.locator('[data-act="collapse"]'), '收起聊天列表')) {
+    await click(page.locator('.rail-item').nth(1), '头像栏里点第二个')
+    await click(page.locator('[data-act="expand"]'), '展开聊天列表')
+  }
+  await page.close()
+  console.log(`· ${label}：好了`)
+}
+
 const t0 = Date.now()
 try {
   // one browser context per window size, run side by side
   for (const lang of LANGS) {
     await Promise.all(VIEWPORTS.map(async vp => {
       const ctx = await browser.newContext({ viewport: { width: vp[0], height: vp[1] }, colorScheme: 'dark', reducedMotion: 'no-preference', locale: lang })
-      for (const theme of THEMES) for (const size of SIZES) await combo(ctx, vp, theme, size, lang)
+      for (const theme of THEMES) for (const size of SIZES) {
+        if (process.env.ONLY !== 'settings') await chats(ctx, vp, theme, size, lang)
+        if (process.env.ONLY !== 'chats') await combo(ctx, vp, theme, size, lang)
+      }
       await ctx.close()
     }))
   }

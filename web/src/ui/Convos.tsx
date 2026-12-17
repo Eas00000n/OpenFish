@@ -72,11 +72,11 @@ export function Convos({ rail = false, onExpand }: { rail?: boolean; onExpand?: 
 
   if (rail) return (
     <nav className="convos rail" aria-label={t('聊天列表')}>
-      <button type="button" className="icon-btn" onClick={() => onExpand ? onExpand() : setListOpen(true)} aria-label={t('展开聊天列表')} title={t('展开聊天列表')}><Icon name="list2" size={20} /></button>
+      <button type="button" className="icon-btn" data-act="expand" onClick={() => onExpand ? onExpand() : setListOpen(true)} aria-label={t('展开聊天列表')} title={t('展开聊天列表')}><Icon name="list2" size={20} /></button>
       <ul>
         {items.map(v => <RailItem key={convKey(v)} v={v} on={!!view && convKey(view) === convKey(v)} />)}
       </ul>
-      <button type="button" className="icon-btn" onClick={() => set({ sheet: { kind: 'new' } })} aria-label={t('养一条新的，或者建个群')} title={t('新建')}><Icon name="plus" size={20} /></button>
+      <button type="button" className="icon-btn" data-act="new" onClick={() => set({ sheet: { kind: 'new' } })} aria-label={t('养一条新的，或者建个群')} title={t('新建')}><Icon name="plus" size={20} /></button>
     </nav>
   )
 
@@ -84,10 +84,10 @@ export function Convos({ rail = false, onExpand }: { rail?: boolean; onExpand?: 
     <nav className={'convos' + (arranging ? ' arranging' : '')} aria-label={t('聊天列表')}>
       <header className="convos-head">
         <h2>{t('聊天')}</h2>
-        <button type="button" className="icon-btn" onClick={() => void newPet()} aria-label={t('再养一条')} title={t('再养一条')}><Icon name="egg" size={20} /></button>
-        <button type="button" className="icon-btn" onClick={() => set({ sheet: { kind: 'newGroup' } })} aria-label={t('建一个群聊')} title={t('建一个群聊')}><Icon name="people" size={20} /></button>
+        <button type="button" className="icon-btn" data-act="new-pet" onClick={() => void newPet()} aria-label={t('再养一条')} title={t('再养一条')}><Icon name="egg" size={20} /></button>
+        <button type="button" className="icon-btn" data-act="new-group" onClick={() => set({ sheet: { kind: 'newGroup' } })} aria-label={t('建一个群聊')} title={t('建一个群聊')}><Icon name="people" size={20} /></button>
         <button type="button" className={'icon-btn only-touch' + (arranging ? ' on' : '')} aria-pressed={arranging} onClick={() => setArranging(!arranging)} aria-label={t('调整顺序')} title={t('调整顺序')}><Icon name="grip" size={20} /></button>
-        <button type="button" className="icon-btn only-wide" onClick={() => setListOpen(false)} aria-label={t('收起聊天列表')} title={t('收起聊天列表')}><Icon name="list2" size={20} /></button>
+        <button type="button" className="icon-btn only-wide" data-act="collapse" onClick={() => setListOpen(false)} aria-label={t('收起聊天列表')} title={t('收起聊天列表')}><Icon name="list2" size={20} /></button>
       </header>
       <ul className="convo-list" onPointerMove={moveDrag} onPointerUp={up} onPointerCancel={() => setDrag(null)}>
         {shown.map((k, i) => {
