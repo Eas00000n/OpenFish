@@ -338,7 +338,8 @@ export async function startServer(app: App, opts: { port?: number; host?: string
           const f = readFileRef(app, b.fileId)
           if (!f || !f.mime.startsWith('image/')) throw new HttpError(400, '头像只能用图片')
           url = `/files/${b.fileId}`
-        } else throw new HttpError(400, '要选一个头像，或者先上传一张图片')
+        } else if (typeof b.emoji === 'string') url = b.emoji // checked by life.setAvatar
+        else throw new HttpError(400, '要选一个头像，或者先上传一张图片')
         if (!app.life.setAvatar) throw new HttpError(503, '这个版本还不能换头像')
         try {
           return send(res, 200, app.life.setAvatar(url))
