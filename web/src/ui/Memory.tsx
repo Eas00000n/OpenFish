@@ -227,7 +227,7 @@ function Archive() {
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
   useEffect(() => {
-    if (!dq) { setHits(null); return }
+    if (!dq) { setHits(null); setLoading(false); setErr(''); return } // a search still on its way when the box was cleared must not leave the spinner
     let alive = true
     setLoading(true)
     api.archive(dq).then(h => { if (alive) { setHits(h); setErr('') } }).catch(e => alive && setErr(errText(e))).finally(() => alive && setLoading(false))

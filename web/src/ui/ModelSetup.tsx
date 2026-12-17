@@ -61,8 +61,9 @@ export function ModelSetup({ onDone, onBack, setup }: { onDone?: () => void; onB
   useEffect(() => {
     if (!list) return
     let gone = false
-    setModels(m => ({ ...m, loading: true }))
+    // no state change here: an effect that sets state on every keystroke makes React give up on fast typing
     const t = setTimeout(() => {
+      setModels(m => m.loading ? m : { ...m, loading: true })
       api.models({ providerId: pid, baseUrl: baseUrl || undefined, apiKey: apiKey || undefined })
         .then(r => { if (!gone) setModels({ list: r.models, source: r.source, loading: false }) })
         .catch(() => { if (!gone) setModels({ list: preset?.models ?? [], source: 'preset', loading: false }) })
