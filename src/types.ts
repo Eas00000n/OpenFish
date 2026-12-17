@@ -26,7 +26,7 @@ export interface Config {
     thinking?: ThinkingLevel } // thinking for chat replies, default 'low'
   tools: { workspace: string; approval: 'ask' | 'auto'; disabled: string[]; searchProvider: string; searchKey: string }
   ui: { fontScale: number; sound: boolean; notifications: boolean; theme: ThemeId; showThinking: boolean }
-  computer: { enabled: boolean; desktop: boolean; maxMinutes: number } // her own browser window / also the real desktop / session limit
+  computer: { enabled: boolean; desktop: boolean; maxMinutes: number; selfStart?: boolean } // her own browser window / also the real desktop / session limit / may scroll Douyin by herself when idle (default false)
   server: { port: number; lan: boolean }
   onboarded: boolean
 }
