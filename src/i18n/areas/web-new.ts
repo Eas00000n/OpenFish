@@ -176,7 +176,7 @@ export default {
     "，心情{mood}": ", mood: {mood}",
     "还不知道她在干嘛，等一下就好": "Not sure what she's doing yet, give it a moment",
     "精力": "Energy",
-    "饿了": "Hunger",
+    "饿了": "Hungry",
     "亲近": "Closeness",
     "她手上在忙": "She's busy with",
     "今天还没发生什么事。": "Nothing has happened today yet.",

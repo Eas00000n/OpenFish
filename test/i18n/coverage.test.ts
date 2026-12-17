@@ -20,6 +20,8 @@ const ALLOW: Record<string, string> = {
   'src/life/presets/index.ts': 'her pools, kept as zh-CN keys; en and zh-TW in src/life/lang/ (checked in test/life/lang.test.ts)',
   'src/life/lang/en.ts': 'a dictionary keyed by zh-CN',
   'src/life/lang/zh-TW.ts': 'a dictionary keyed by zh-CN',
+  'src/life/lang/activity-en.ts': 'a dictionary keyed by zh-CN',
+  'src/life/lang/activity-zh-TW.ts': 'a dictionary keyed by zh-CN',
 }
 const r = scan(root, { skipFiles: f => f in ALLOW })
 const show = (l: { file: string; line: number }[]) => l.slice(0, 40).map(x => `${x.file}:${x.line} ${JSON.stringify(x)}`).join('\n')

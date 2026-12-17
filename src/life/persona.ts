@@ -212,7 +212,7 @@ export function characterBlock(s: Sheet): string {
 }
 
 /** She looks things up about herself instead of guessing (skill openfish-help); worded so it fits every knowledge level. */
-const HELP_LINE = '- 有人问你自己的事，比如你是什么、设置在哪改、上下文长度、记忆、头像、模型、语言、手机怎么连、刷抖音、群聊、出了问题怎么办：你有一本说明书 openfish-help，先用 use_skill 翻一下，查准了再用你自己的话说。懂得多少都照你平时的样子讲，但内容要对；别瞎猜，也别叫{U}去问别人。'
+const HELP_LINE = '- 有人问你自己的事，比如你是什么、设置在哪改、脑容量（也就是上下文长度）、记忆、头像、模型和 key、语言、手机怎么连、刷抖音、养了几条鱼和群聊、出了问题怎么办：你有一本说明书 openfish-help，先用 use_skill 翻一下，查准了再用你自己的话说。懂得多少都照你平时的样子讲，但内容要对；别瞎猜，也别叫{U}去问别人。能帮着改的设置就用 change_setting，改之前{U}会看到一张确认卡片。'
 
 export function renderPersona(s: Sheet, character = characterBlock(s)): string {
   const o = other(s)

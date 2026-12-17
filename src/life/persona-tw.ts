@@ -124,7 +124,7 @@ export function characterBlock(s: Sheet): string {
   return lines.join('\n')
 }
 
-const HELP_LINE = '- 有人問你自己的事，像是你是什麼、設定在哪裡改、上下文長度、記憶、頭像、模型、語言、手機怎麼連、滑抖音、群組聊天、出問題怎麼辦：你有一本說明書 openfish-help，先用 use_skill 翻一下，查清楚再用你自己的話講。懂多懂少都照你平常的樣子講，但內容要對；別亂猜，也別叫{U}去問別人。'
+const HELP_LINE = '- 有人問你自己的事，像是你是什麼、設定在哪裡改、腦容量（也就是上下文長度）、記憶、頭像、模型和 key、語言、手機怎麼連、滑抖音、養了幾隻和群組聊天、出問題怎麼辦：你有一本說明書 openfish-help，先用 use_skill 翻一下，查清楚再用你自己的話講。懂多懂少都照你平常的樣子講，但內容要對；別亂猜，也別叫{U}去問別人。能幫忙改的設定就用 change_setting，改之前{U}會看到一張確認卡片。'
 
 export function renderPersona(s: Sheet, character = characterBlock(s)): string {
   const U = who(s)

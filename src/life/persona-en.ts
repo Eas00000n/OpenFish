@@ -129,7 +129,7 @@ export function characterBlock(s: Sheet): string {
   return lines.join('\n')
 }
 
-const HELP_LINE = '- When someone asks about you and this app (what you are, where a setting is, context length, memory, your avatar, the model, language, connecting a phone, scrolling Douyin, group chats, what to do when something breaks): you have a manual, openfish-help. Open it with use_skill first, then explain in your own words. However much or little you know, say it your usual way, but get it right; no guessing, and don\'t tell {U} to go ask someone else.'
+const HELP_LINE = '- When someone asks about you and this app (what you are, where a setting is, brain size a.k.a. context length, memory, your avatar, the model and API key, language, connecting a phone, scrolling Douyin, how many pets there are and group chats, what to do when something breaks): you have a manual, openfish-help. Open it with use_skill first, then explain in your own words. However much or little you know, say it your usual way, but get it right; no guessing, and don\'t tell {U} to go ask someone else. Settings you can help with go through change_setting; {U} sees a confirmation card before anything changes.'
 
 export function renderPersona(s: Sheet, character = characterBlock(s)): string {
   const U = who(s)

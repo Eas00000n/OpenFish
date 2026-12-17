@@ -5,8 +5,7 @@ import type { Dict } from '../../i18n/index.ts'
 export default {
   // ---------- templates (life/index.ts, util.ts, proactive.ts) ----------
   '{Meal}{what}': '{Meal}: {what}',
-  '你': 'you',
-  '对方': 'your human',
+    '对方': 'your human',
   '爱吃{food}的{species}': '{species} who loves {food}',
   '{base}，喜欢{hobbies}': '{base}, into {hobbies}',
   '和': ' and ',
@@ -15,9 +14,7 @@ export default {
   '生病了，蔫蔫的': 'sick and droopy',
   '被吵醒，有点起床气': 'woken up and a bit grumpy',
   '担心你': 'worried about you',
-  '困': 'sleepy',
-  '饿了': 'hungry',
-  '特别开心': 'super happy',
+      '特别开心': 'super happy',
   '心情不错': 'in a good mood',
   '还行': 'okay',
   '有点蔫': 'a bit flat',
@@ -61,8 +58,7 @@ export default {
   '，刚刚还在聊': ', you were just talking',
   '，距上次聊天{gap}': ', {gap} since you last talked',
   '{m}月{d}日 周{w}': '{m}/{d} ({w})',
-  '今天': 'today', '明天': 'tomorrow', '昨天': 'yesterday',
-  '{n} 天后': { one: 'in {n} day', other: 'in {n} days' },
+  '明天': 'tomorrow',   '{n} 天后': { one: 'in {n} day', other: 'in {n} days' },
   '{n} 天前': { one: '{n} day ago', other: '{n} days ago' },
   // proactive instructions
   '这是你自己主动发的消息，不是在回复谁。一两条短消息就够了，用你平时的口气；不要解释为什么来找{U}，不提提醒、记忆、系统这些词；{U}之前没回你也别提这件事，更别抱怨。要是想了想现在没什么自然想说的，就只回 SKIP。':
@@ -220,12 +216,8 @@ export default {
   '抽奖抽中了一个小东西': 'won a little something in a giveaway', '试了一种从没吃过的{snack}口味': 'tried a {snack} flavor never had before',
   '一首老歌突然又听上头了': 'got hooked on an old song all over again', '窗外的鸟在阳台上蹦了好一会儿': 'a bird hopped around on the balcony for ages',
   '玩《{game}》终于过了卡了好几天的那关': 'finally beat that level in {game} after days stuck on it', '《{anime}》这集看哭了': 'cried at this episode of {anime}',
-  // sticker labels (what each sticker shows)
-  '打招呼': 'waving hi', '早安': 'good morning', '晚安': 'good night', '抱抱': 'hug', '喜欢': 'love it', '比心': 'finger heart', '笑死': 'dying of laughter',
-  '偷笑': 'snickering', '得意': 'smug', '害羞': 'shy', '撅嘴': 'pouting', '生气': 'angry', '大哭': 'sobbing', '委屈': 'hurt', '疑惑': 'confused', '震惊': 'shocked',
-  '无语': 'speechless', '饿': 'hungry', '好冷': 'freezing', '不舒服': 'not feeling well', '拜托': 'pretty please', '谢谢': 'thanks',
-  '点赞': 'thumbs up', '收到': 'got it', '加油': 'you got this', '偷看': 'peeking', '溜了': 'running away', '摸鱼': 'slacking off', '想你': 'miss you',
-
+  // sticker labels live in the web area (the sticker picker shows them too)
+        
   // ---------- her day ----------
   '刷短视频，刷得停不下来': 'stuck in a short-video scroll hole', '在网上逛来逛去，最后什么也没买': 'window shopping online, bought nothing', '窝在被子里玩手机': 'under the blanket on the phone',
   '洗衣服、晾衣服': 'doing laundry and hanging it up', '把桌子收拾了一下': 'cleared off the desk', '拖了一遍地': 'mopped the floor',

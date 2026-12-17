@@ -213,7 +213,11 @@ export function createSkills(app: App): SkillsApi {
       const lang = petLang(app)
       const on = all(lang).filter((s) => s.info.enabled && !s.info.error)
       if (!on.length) return ''
-      return [tFor(lang, '# 你的技能（说明书，平时不用看，要用时用 use_skill 打开）'), ...on.map((s) => `- ${s.info.name}: ${s.info.description}`), SKILL_TRIGGER(lang)].join('\n')
+      // her persona already says this (new pets, unedited old ones); only an edited persona without it gets it here
+      let persona = ''
+      try { persona = app.life?.persona() ?? '' } catch {}
+      const trigger = persona.includes('openfish-help') ? [] : [SKILL_TRIGGER(lang)]
+      return [tFor(lang, '# 你的技能（说明书，平时不用看，要用时用 use_skill 打开）'), ...on.map((s) => `- ${s.info.name}: ${s.info.description}`), ...trigger].join('\n')
     },
   }
   return api

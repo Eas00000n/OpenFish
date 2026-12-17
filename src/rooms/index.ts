@@ -267,7 +267,7 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     const ids = store.members(roomId).map((m) => m.petId)
     const desc = (id: string) => {
       const prof = summary(id)?.profile
-      return [prof?.species, prof?.tagline].filter(Boolean).join(p.lang === 'en' ? '; ' : '，').slice(0, 120)
+      return [prof?.species, prof?.tagline].filter(Boolean).join(p.lang === 'en' ? '; ' : '，').slice(0, 120) // i18n-ok
     }
     const parts = [
       P.roomRules(p.lang, { room: room?.name ?? '', user: p.userName, me: nm.get(p.id) ?? p.name, kid: p.kid }),
@@ -509,7 +509,8 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
       posted.push(post(roomId, m, { kind: job.kind, step: run.steps, ...(run.chatter ? { chatter: true } : {}) }, true))
       typing(roomId, p.id, false)
     }
-    const said = posted.length ? posted.map((m) => m.text + (m.sticker ? (p.lang === 'en' ? ` [sticker:${m.sticker}]` : ` [表情包:${m.sticker}]`) : '')).join('\n//\n') : 'SKIP'
+    // i18n-ok: the sticker tag she was taught in her own persona
+    const said = posted.length ? posted.map((m) => m.text + (m.sticker ? (p.lang === 'en' ? ` [sticker:${m.sticker}]` : p.lang === 'zh-TW' ? ` [貼圖:${m.sticker}]` : ` [表情包:${m.sticker}]`) : '')).join('\n//\n') : 'SKIP'
     const final = working.at(-1)!
     working[working.length - 1] = { ...final, content: posted.length < bubbles.length ? said + '\n' + P.stoppedNote(p.lang) : said }
     ctx.append(working, c.upto, clock.now())
