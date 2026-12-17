@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fmtDate, getLang, getLangPref, resolveLang, t, type Lang } from '../i18n/index.ts'
 import type { App, ToolResult } from '../types.ts'
 
 export function fail(text: string): ToolResult {
@@ -22,7 +23,7 @@ export function clip(s: string, max: number): string {
   if (s.length <= max) return s
   const head = Math.floor(max * 0.35)
   const tail = max - head
-  return `${s.slice(0, head)}\n…（中间省略 ${s.length - max} 字）…\n${s.slice(-tail)}`
+  return `${s.slice(0, head)}\n…` + t('（中间省略 {n} 字）', { n: s.length - max }) + `…\n${s.slice(-tail)}`
 }
 
 export function expandHome(p: string): string {
@@ -94,15 +95,27 @@ export function stripTags(s: string): string {
   return decodeEntities(s.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim()
 }
 
-export function fmtTime(ts: number): string {
+/** 2026年12月18日 周五 08:30 in Chinese, the locale's own full date elsewhere. */
+export function fmtTime(ts: number, lang: Lang = getLang()): string {
+  if (lang !== 'zh-CN') return fmtDate(ts, 'full', lang)
   const d = new Date(ts)
-  const wd = '日一二三四五六'[d.getDay()]
+  const wd = '日一二三四五六'[d.getDay()] // i18n-ok: zh-CN only
   const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 周${wd} ${p(d.getHours())}:${p(d.getMinutes())}`
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 周${wd} ${p(d.getHours())}:${p(d.getMinutes())}` // i18n-ok: zh-CN only
 }
 
 export function errText(e: unknown): string {
   const err = e as { name?: string; code?: string; message?: string }
-  if (err?.name === 'AbortError') return '被打断了（超时或者主人叫停）'
+  if (err?.name === 'AbortError') return t('被打断了（超时或者主人叫停）')
   return err?.message || String(e)
+}
+
+/** The language she speaks: her own `lang` if the pet has one, else the UI language. */
+export function petLang(app: App): Lang {
+  const c = app.config.get() as ReturnType<App['config']['get']> & { lang?: string }
+  let own: unknown = c.lang
+  try {
+    own ??= (app.life as unknown as { lang?: () => string } | undefined)?.lang?.()
+  } catch {}
+  return resolveLang(typeof own === 'string' ? own : c.ui?.language ?? getLangPref())
 }

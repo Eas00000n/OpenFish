@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 import type { App, LlmToolDef, Tool, ToolRegistry } from '../types.ts'
 import { runCommandTool } from './command.ts'
 import { webFetchTool } from './fetch.ts'
@@ -6,6 +7,7 @@ import { createGuard } from './guard.ts'
 import { miscTools } from './misc.ts'
 import { createReminderTable, reminderTools, startReminders, stopReminders } from './reminders.ts'
 import { webSearchTool } from './search.ts'
+import { selfTools } from './settings.ts'
 import { stage2Tools } from './stage2.ts'
 import { errText } from './util.ts'
 
@@ -18,33 +20,33 @@ export interface ToolsApi extends ToolRegistry {
 }
 
 /** Tool errors come back to the model as text, never as exceptions. */
-function safe(t: Tool): Tool {
+function safe(tool: Tool): Tool {
   return {
-    ...t,
+    ...tool,
     label(args) {
       try {
-        return t.label(args ?? {})
+        return tool.label(args ?? {})
       } catch {
-        return t.name
+        return tool.name
       }
     },
-    approval: t.approval
+    approval: tool.approval
       ? (args, app) => {
           try {
-            return t.approval!(args ?? {}, app)
+            return tool.approval!(args ?? {}, app)
           } catch (e) {
-            return { title: `想用工具 ${t.name}`, detail: errText(e), risk: 'outside' }
+            return { title: t('想用工具 {name}', { name: tool.name }), detail: errText(e), risk: 'outside' }
           }
         }
       : undefined,
     async run(args, c) {
-      if (args == null || typeof args !== 'object' || Array.isArray(args)) return { text: '参数格式不对，要一个 JSON 对象。', isError: true }
-      if (c.signal.aborted) return { text: '被叫停了，没有执行。', isError: true }
+      if (args == null || typeof args !== 'object' || Array.isArray(args)) return { text: t('参数格式不对，要一个 JSON 对象。'), isError: true }
+      if (c.signal.aborted) return { text: t('被叫停了，没有执行。'), isError: true }
       try {
-        return await t.run(args, c)
+        return await tool.run(args, c)
       } catch (e) {
-        c.app.log('tools', `${t.name} 出错`, errText(e))
-        return { text: `出错了：${errText(e)}`, isError: true }
+        c.app.log('tools', `${tool.name} 出错`, errText(e))
+        return { text: t('出错了：{message}', { message: errText(e) }), isError: true }
       }
     },
   }
@@ -73,6 +75,6 @@ export function createTools(app: App): ToolsApi {
     stop: () => stopReminders(),
   }
   const guard = createGuard(app)
-  for (const t of [...fileTools(app, guard), webSearchTool(app), webFetchTool(app), runCommandTool(app), ...miscTools(app), ...reminderTools(app), ...stage2Tools(app)]) registry.register(t)
+  for (const tool of [...fileTools(app, guard), webSearchTool(app), webFetchTool(app), runCommandTool(app), ...miscTools(app), ...reminderTools(app), ...stage2Tools(app), ...selfTools(app)]) registry.register(tool)
   return registry
 }
