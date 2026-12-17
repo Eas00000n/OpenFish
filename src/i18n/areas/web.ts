@@ -182,7 +182,7 @@ export default {
     "比如：企鹅、小恐龙、蘑菇精": "e.g. penguin, baby dinosaur, mushroom sprite",
     "上一题": "Back",
     "跳过": "Skip",
-    "后面的都随她": "Let her decide the rest",
+    "后面的都随她": "Surprise me",
     "下一步：选头像": "Next: avatar",
     "下一题": "Next",
     "你已经选了「{label}」，这两个不能一起选": "You picked “{label}”, these two don't go together",
