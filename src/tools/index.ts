@@ -6,6 +6,7 @@ import { createGuard } from './guard.ts'
 import { miscTools } from './misc.ts'
 import { createReminderTable, reminderTools, startReminders, stopReminders } from './reminders.ts'
 import { webSearchTool } from './search.ts'
+import { stage2Tools } from './stage2.ts'
 import { errText } from './util.ts'
 
 export { startReminders, stopReminders }
@@ -72,6 +73,6 @@ export function createTools(app: App): ToolsApi {
     stop: () => stopReminders(),
   }
   const guard = createGuard(app)
-  for (const t of [...fileTools(app, guard), webSearchTool(app), webFetchTool(app), runCommandTool(app), ...miscTools(app), ...reminderTools(app)]) registry.register(t)
+  for (const t of [...fileTools(app, guard), webSearchTool(app), webFetchTool(app), runCommandTool(app), ...miscTools(app), ...reminderTools(app), ...stage2Tools(app)]) registry.register(t)
   return registry
 }

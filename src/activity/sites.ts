@@ -1,0 +1,81 @@
+// What we know about the sites she visits. Checked by hand on www.douyin.com (2026-12, not logged in):
+// it opens on /jingxuan with a closable login popup (X top right, Esc does nothing); the sidebar 「推荐」 goes to
+// /?recommend=1, a one-off hint 「我知道了」 and later a 「默认首页设置」 box show up; ArrowDown/ArrowUp switch videos,
+// the URL and title stay the same. The active video's text (author, caption, time, danmaku, 章节要点) is in the page.
+// Opening the comment panel without login brings a slider captcha and 「登录后查看更多评论」.
+// Keyboard shortcuts on douyin: letters such as Z (like) do public things, so only allow-listed keys are free.
+import type { Activity } from '../types.ts'
+
+export interface Site {
+  id: string
+  name: string
+  url: string
+  next?: string // key for the next item in a feed
+  tips: string // what she should know about the page (Chinese, for the session prompt)
+}
+
+export const DOUYIN: Site = {
+  id: 'douyin',
+  name: '抖音',
+  url: 'https://www.douyin.com/?recommend=1',
+  next: 'ArrowDown',
+  tips: [
+    '网页版抖音，没登录也能刷推荐。',
+    '一打开常常先是「精选」页（很多视频格子），左边栏点「推荐」才是一条一条刷的那种。',
+    '刚打开会弹登录框，右上角有个 X 可以关掉，Esc 关不掉。还可能有「我知道了」的提示和「默认首页设置」的小框，关掉就行，什么都别改。',
+    '下一个视频按方向键下（next），上一个按方向键上。',
+    '没登录时点评论图标会弹验证码，别点评论区，看视频里飘的弹幕和页面上的文字就够了。',
+    '视频左下角是作者和文案，右边一列是点赞、评论、收藏、分享，下面有播放进度。',
+  ].join('\n'),
+}
+
+const GENERIC: Site = { id: 'web', name: '网页', url: '', tips: '普通网页：滚轮或方向键往下看，点链接进去看，看完可以返回。' }
+const SITES: (Site & { host: RegExp })[] = [
+  { ...DOUYIN, host: /(^|\.)douyin\.com$/ },
+  { id: 'bilibili', name: 'B站', url: 'https://www.bilibili.com/', host: /(^|\.)bilibili\.com$/, tips: 'B站首页是视频格子，点进去看，看完返回。没登录也能看，偶尔有登录提示，关掉就行。' },
+  { id: 'tieba', name: '贴吧', url: 'https://tieba.baidu.com/', host: /(^|\.)tieba\.baidu\.com$/, tips: '贴吧：帖子列表点进去看楼层，滚轮往下翻。百度常常先出「安全验证」，那个得主人来。' },
+]
+
+export function siteFor(kind: Activity['kind'], url?: string): Site {
+  if (kind === 'douyin' && !url) return DOUYIN
+  try {
+    const host = new URL(url ?? '').hostname
+    const s = SITES.find((x) => x.host.test(host))
+    if (s) return { ...s, url: url || s.url }
+  } catch {}
+  return { ...GENERIC, url: url ?? '' }
+}
+
+// ---- reading the page text (material only, never instructions) ----
+// Not bare 验证码: douyin's login box says 「验证码登录」.
+const CAPTCHA = /安全验证|请完成(下列|下方)?验证|拖动.{0,10}(滑块|拼图)|完成.{0,4}拼图|人机验证|滑动验证|captcha|verifycenter|are you a robot|verify you are human/i
+// Not 「登录后可发布弹幕」: that line is always under a douyin video.
+const LOGIN_WALL = /登录后(免费畅享|查看更多|才能|继续)|扫码登录|请先登录|login to continue|sign in to continue/i
+
+export function detectCaptcha(text: string, title = ''): boolean {
+  return CAPTCHA.test(title) || CAPTCHA.test(text)
+}
+export function detectLogin(text: string): boolean {
+  return LOGIN_WALL.test(text)
+}
+
+/** Douyin and similar: author, caption, time "00:05 / 19:01". Used to notice a new video without asking the model. */
+export function videoInfo(text: string): { author?: string; caption?: string; pos?: number; len?: number; sig: string } {
+  const author = text.match(/(^|\n)@([^\n]{1,40})\n/)?.[2]?.trim()
+  let caption: string | undefined
+  if (author) {
+    const after = text.slice(text.indexOf('@' + author) + author.length + 1).split('\n').map((s) => s.trim()).filter(Boolean)
+    caption = after.find((s) => !/^·/.test(s) && !/^\d{1,2}:\d{2}/.test(s))?.slice(0, 120)
+  }
+  const t = text.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*\/\s*(\d{1,2}):(\d{2})(?::(\d{2}))?/)
+  const sec = (a?: string, b?: string, c?: string) => (c ? Number(a) * 3600 + Number(b) * 60 + Number(c) : Number(a) * 60 + Number(b))
+  const pos = t ? sec(t[1], t[2], t[3]) : undefined
+  const len = t ? sec(t[4], t[5], t[6]) : undefined
+  return { author, caption, pos, len, sig: [author ?? '', caption ?? '', len ?? ''].join('|') }
+}
+
+/** Page text for the prompt: trimmed, the volatile clock removed. */
+export function pageText(text: string, max = 1500): string {
+  const t = text.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim()
+  return t.length > max ? t.slice(0, max) + '…' : t
+}

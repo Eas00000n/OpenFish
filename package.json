@@ -23,6 +23,7 @@
     "typescript": "^5.9.0"
   },
   "dependencies": {
+    "jpeg-js": "^0.4.4",
     "qrcode-generator": "^2.0.4"
   }
 }

@@ -1,0 +1,170 @@
+// Activities: longer computer-use sessions (scrolling Douyin, looking around a website, the real desktop).
+import { randomUUID } from 'node:crypto'
+import type { Activity, ActivityApi, App, ScreenDriver } from '../types.ts'
+import { createDesktopDriver } from '../computer/index.ts'
+import { personaBrief } from '../life/index.ts'
+import { createSession, type Session } from './session.ts'
+import { siteFor } from './sites.ts'
+
+export interface ActivityOpts {
+  timeScale?: number // tests: 0.01 makes every wait 100x shorter
+  maxCalls?: number
+  maxMs?: number
+  desktop?: ScreenDriver | null // tests / no real desktop
+}
+
+export type ActivityModule = ActivityApi & {
+  brief(): string
+  recent(limit?: number): Activity[]
+  frame(): { data: Buffer; mime: string } | null
+  computerStatus(): Promise<{ browser: { ok: boolean; why?: string }; desktop: { ok: boolean; why?: string } }>
+  shutdown(): Promise<void>
+  /** The driver a single `computer` tool step uses. */
+  driver(kind: 'browser' | 'desktop'): ScreenDriver | undefined
+  /** Desktop control is approved once per app run. */
+  approveDesktop(signal?: AbortSignal): Promise<boolean>
+  session(): Session | null
+}
+
+const STOP_WORDS = /别刷了|不要刷了|别看了|不要看了|不刷了|不看了|停下|停一下|停停|关掉吧|别玩了|去睡觉吧|stop/i
+const ACTIVE: Activity['state'][] = ['starting', 'running', 'waiting_user', 'paused']
+
+export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModule {
+  app.db.exec(`CREATE TABLE IF NOT EXISTS activities(
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, goal TEXT NOT NULL, url TEXT, state TEXT NOT NULL, note TEXT NOT NULL,
+    remarks INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, ended_at INTEGER, summary TEXT, seen TEXT, tokens INTEGER DEFAULT 0, calls INTEGER DEFAULT 0)`)
+  const upsert = app.db.prepare(`INSERT INTO activities(id, kind, title, goal, url, state, note, remarks, started_at, ended_at, summary, seen, tokens, calls)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, note=excluded.note, remarks=excluded.remarks,
+    ended_at=excluded.ended_at, summary=excluded.summary, seen=excluded.seen, tokens=excluded.tokens, calls=excluded.calls`)
+  const toActivity = (r: any): Activity => {
+    const a: Activity = { id: r.id, kind: r.kind, title: r.title, goal: r.goal, state: r.state, note: r.note, remarks: r.remarks, startedAt: r.started_at }
+    if (r.ended_at) a.endedAt = r.ended_at
+    if (r.summary) a.summary = r.summary
+    return a
+  }
+  const desktop = opts.desktop === undefined ? createDesktopDriver(app) : opts.desktop
+  let session: Session | null = null
+  let desktopOk = false
+  const timeScale = opts.timeScale ?? 1
+
+  // A previous run ended without closing its activity (crash, power off): close it now and keep what she saw.
+  for (const r of app.db.prepare(`SELECT * FROM activities WHERE state IN ('starting','running','waiting_user','paused')`).all() as any[]) {
+    const seen: string[] = JSON.parse(r.seen || '[]')
+    const summary = seen.length ? `看了这些：${seen.slice(-6).join('；')}`.slice(0, 400) : null
+    app.db.prepare('UPDATE activities SET state = ?, note = ?, ended_at = ?, summary = ? WHERE id = ?').run('stopped', '上次没看完程序就关了', Date.now(), summary, r.id)
+    if (summary) {
+      try {
+        const d = new Date(r.started_at)
+        app.memory?.add({ kind: 'event', text: `${d.getMonth() + 1}月${d.getDate()}日${r.title}（中途断了）：${summary}`, importance: 3, eventAt: r.started_at, source: [] })
+      } catch (e) {
+        app.log('activity', '补写记忆失败', e)
+      }
+    }
+  }
+
+  const driverFor = (kind: 'browser' | 'desktop'): ScreenDriver | undefined => (kind === 'browser' ? app.screens?.browser : app.screens?.desktop ?? desktop ?? undefined)
+
+  async function approveDesktop(signal?: AbortSignal): Promise<boolean> {
+    if (desktopOk) return true
+    if (!app.agent.requestApproval) return false
+    const u = app.life.profile()?.userName || '你'
+    const d = await app.agent.requestApproval({
+      tool: 'computer', risk: 'outside', title: '她想用你的电脑屏幕',
+      detail: `她会看${u}的屏幕、动鼠标和键盘，直到这次结束。\n${u}一动鼠标、按 Esc，或者点「停下」，她马上停手。\n付款、密码、账号设置她不会碰，点赞评论之类还会单独问。`,
+    }, signal)
+    desktopOk = d === 'allow'
+    return desktopOk
+  }
+
+  function titleFor(kind: Activity['kind'], site: ReturnType<typeof siteFor>) {
+    return kind === 'douyin' ? '刷抖音' : kind === 'desktop' ? '用电脑' : `逛${site.name}`
+  }
+
+  const api: ActivityModule = {
+    current: () => (session ? { ...session.activity } : null),
+    async start({ kind, goal, url }) {
+      const conf = app.config.get()
+      if (session && ACTIVE.includes(session.activity.state)) {
+        if (session.activity.kind === kind && !url) return { ...session.activity }
+        await api.stop()
+      }
+      if (!conf.computer?.enabled) throw new Error('电脑操作没打开：去「设置 → 电脑操作」打开就行')
+      if (!conf.provider.vision) throw new Error(`${kind === 'douyin' ? '刷抖音' : '看网页'}得用能看图的模型，现在的「${conf.provider.model}」看不了图。去「设置 → 模型」换一个能看图的，再叫她。`)
+      const screen = kind === 'desktop' ? 'desktop' : 'browser'
+      if (screen === 'desktop' && !conf.computer.desktop) throw new Error('用你电脑屏幕的功能没打开：去「设置 → 电脑操作」打开「允许用整个屏幕」')
+      const driver = driverFor(screen)
+      if (!driver) throw new Error(screen === 'browser' ? '她自己的浏览器窗口只有在桌面版 OpenFish 里才有，网页版里用不了' : '这台电脑上还用不了屏幕操作')
+      const ok = await driver.available()
+      if (!ok.ok) throw new Error(ok.why || '屏幕操作现在用不了')
+      if (screen === 'desktop') desktopOk = false // every desktop session asks again
+      if (screen === 'desktop' && !(await approveDesktop())) throw new Error('没同意用电脑屏幕，那就不弄了')
+      const site = siteFor(kind, url)
+      const a: Activity = { id: randomUUID(), kind, title: titleFor(kind, site), goal: String(goal ?? '').slice(0, 300), state: 'starting', note: '准备中', remarks: 0, startedAt: Date.now() }
+      const user = app.life.profile()?.userName?.trim() || '对方'
+      let persona = ''
+      try {
+        persona = personaBrief(app)
+      } catch {}
+      if (!persona) persona = app.life.persona().slice(0, 600)
+      const maxMs = opts.maxMs ?? Math.max(1, conf.computer.maxMinutes || 30) * 60_000
+      session = createSession({
+        app, driver, activity: a, site, persona, user, timeScale,
+        limits: { maxMs, maxCalls: opts.maxCalls ?? Math.ceil(maxMs / 60_000) * 10 },
+        save(x, extra) {
+          upsert.run(x.id, x.kind, x.title, x.goal, url ?? site.url ?? null, x.state, x.note, x.remarks, x.startedAt, x.endedAt ?? null, x.summary ?? null,
+            JSON.stringify(extra?.seen ?? []), extra?.tokens ?? 0, extra?.calls ?? 0)
+          app.bus.emit({ type: 'activity', activity: { ...x } })
+        },
+      })
+      const s = session
+      s.run().catch((e) => app.log('activity', '活动异常', e))
+      return { ...s.activity }
+    },
+    async stop(id) {
+      if (!session || (id && session.activity.id !== id)) return
+      await session.stop()
+    },
+    async resume(id) {
+      if (session && session.activity.id === id) session.resume()
+    },
+    onUserMessage(text) {
+      if (!session || !ACTIVE.includes(session.activity.state)) return
+      if (STOP_WORDS.test(text) && text.length < 30) {
+        void session.stop(`${app.life.profile()?.userName || '你'}叫她别看了`)
+        return
+      }
+      session.tell(text)
+    },
+    brief: () => session?.brief() ?? '',
+    recent(limit = 10) {
+      return (app.db.prepare('SELECT * FROM activities ORDER BY started_at DESC LIMIT ?').all(Math.min(100, limit)) as any[]).map(toActivity)
+    },
+    frame: () => session?.frame() ?? null,
+    async computerStatus() {
+      const conf = app.config.get().computer
+      const b = app.screens?.browser
+      const d = driverFor('desktop')
+      const check = async (x: ScreenDriver | undefined, missing: string) => {
+        if (!x) return { ok: false, why: missing }
+        try {
+          return await x.available()
+        } catch (e) {
+          return { ok: false, why: String((e as Error)?.message ?? e) }
+        }
+      }
+      const browser = conf.enabled ? await check(b, '她自己的浏览器窗口只在桌面版 OpenFish 里有') : { ok: false, why: '电脑操作没打开（设置 → 电脑操作）' }
+      const desk = conf.desktop ? await check(d, '这台电脑上还用不了屏幕操作') : { ok: false, why: '默认关着：要在设置里打开「允许用整个屏幕」' }
+      return { browser, desktop: desk }
+    },
+    async shutdown() {
+      if (session && ACTIVE.includes(session.activity.state)) {
+        await session.stop('程序关掉了')
+        await Promise.race([session.done(), new Promise((r) => setTimeout(r, 4000))])
+      }
+    },
+    driver: driverFor,
+    approveDesktop,
+    session: () => session,
+  }
+  return api
+}
