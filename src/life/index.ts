@@ -75,9 +75,10 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   /** Her language: the pet's config, else the sheet; a pet from before round 3 speaks zh-CN, an unhatched egg the UI language. */
   function lang(): Lang {
     const c = app.config.get() as { lang?: string; ui?: { language?: string } }
+    // an egg follows the UI language: the first-run screen asks for it after the egg's config was written
+    if (!getKv('profile', null)) return resolveLang(c.ui?.language)
     if (c.lang && (LANGS as string[]).includes(c.lang)) return c.lang as Lang
-    if (getKv('profile', null)) return sheetLang(sheet)
-    return resolveLang(c.ui?.language)
+    return sheetLang(sheet)
   }
   const tl = (zh: string, vars?: Record<string, string | number>) => tFor(lang(), zh, vars)
   // A pet hatched before languages existed speaks zh-CN, whatever language a fresh config guessed for it (once).
