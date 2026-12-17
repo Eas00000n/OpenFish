@@ -201,6 +201,7 @@ export interface LifeApi {
   editPersona(text: string): void
   setAvatar?(urlOrEmoji: string): PetProfile // '/art/avatars/<id>.webp', '/files/<id>' or an emoji; throws an Error with a Chinese message
   knowledge?(): KnowledgeLevel
+  lang?(): Lang; setLang?(lang: Lang): string // the language she speaks (config.lang); setLang re-renders an unedited persona from the next segment on, keeps the user's own edits, returns a short note for the UI or ''
   setKnowledge?(level: KnowledgeLevel): string // rewrites the 「你懂多少」 block (and, for kid, 恋人 -> family); the user's own edits stay. Returns a short Chinese note for the UI or ''
   status(): PetStatus
   today(): LifeEvent[]
