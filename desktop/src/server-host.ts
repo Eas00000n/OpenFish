@@ -1,9 +1,12 @@
 // Runs the OpenFish server inside an Electron utility process, so database work and model streams never
 // make the window stutter. Talks to the main process over parentPort:
 //   main -> here: {t:'start', home} {t:'call', id, fn, args} {t:'screen:r', id, ok, v|e} {t:'stop'}
-//   here -> main: {t:'ready', url, port, info} {t:'fail', message} {t:'event', e, info?} {t:'screen', id, m, a} {t:'r', id, ok, v|e} {t:'stopped'}
+//   here -> main: {t:'ready', url, port, info} {t:'fail', message} {t:'event', e} {t:'info', info} {t:'screen', id, m, a} {t:'r', id, ok, v|e} {t:'stopped'}
+// Events for the shell are slimmed down here: pets and rooms lists (names, avatars, unread, muted), pet bubbles and
+// group bubbles from pets (for notifications), activities (for her browser window).
 import { startOpenFish, type Started } from '../../src/main.ts'
-import type { AppEvent, ScreenAction, ScreenDriver } from '../../src/types.ts'
+import type { PetSummary, Room, ScreenAction, ScreenDriver, WireEvent } from '../../src/types.ts'
+import type { ShellInfo, ShellPet, ShellRoom } from './shell-types.ts'
 
 interface Port { postMessage(m: unknown): void; on(ev: 'message', fn: (e: { data: any }) => void): void }
 const port = (process as unknown as { parentPort: Port }).parentPort
@@ -36,38 +39,82 @@ function remoteScreen(kind: 'browser'): ScreenDriver {
   }
 }
 
-function info() {
+const slimPets = (l: PetSummary[]): ShellPet[] =>
+  l.map((p) => ({
+    id: p.id, name: p.profile?.name ?? '', avatar: p.profile?.avatar ?? '', onboarded: p.onboarded, muted: p.muted, unread: p.unread,
+    status: p.status ? `${p.status.moodEmoji ?? ''} ${p.status.busyWith || p.status.text || ''}`.trim() : '',
+  }))
+const slimRooms = (l: Room[]): ShellRoom[] => l.map((r) => ({ id: r.id, name: r.name, members: r.members, muted: r.muted, unread: r.unread }))
+
+function info(): ShellInfo | null {
   if (!started) return null
-  const { app } = started
-  const c = app.config.get()
-  const p = app.life.profile()
+  const { hub } = started
+  const c = hub.config.get()
+  const main = hub.pets.summary(hub.defaultPet() ?? 'main')
   return {
-    name: p?.name || '大肥鱼',
-    avatar: p?.avatar ?? '',
-    status: app.life.status(),
-    proactive: c.human.proactive,
+    language: c.ui.language ?? 'system',
     notifications: c.ui.notifications,
     sound: c.ui.sound,
     theme: c.ui.theme,
     workspace: c.tools.workspace,
-    onboarded: c.onboarded,
+    mainProactive: started.app.config.get().human.proactive,
+    mainName: main?.profile?.name ?? '',
+    pets: slimPets(hub.pets.list()),
+    rooms: slimRooms(hub.rooms?.list() ?? []),
   }
 }
 
-const FORWARD = new Set<AppEvent['type']>(['message', 'status', 'activity'])
+function forward(e: WireEvent) {
+  switch (e.type) {
+    case 'pets':
+      return port.postMessage({ t: 'event', e: { type: 'pets', pets: slimPets(e.pets) } })
+    case 'rooms':
+      return port.postMessage({ t: 'event', e: { type: 'rooms', rooms: slimRooms(e.rooms) } })
+    case 'room_message': {
+      const m = e.message
+      if (m.from === 'user' || m.from === 'system') return
+      return port.postMessage({ t: 'event', e: { type: 'room_message', roomId: m.roomId, from: m.from, text: m.text, sticker: m.sticker, images: m.images.length } })
+    }
+    case 'message': {
+      const m = e.message
+      if (m.role !== 'pet') return
+      return port.postMessage({ t: 'event', e: { type: 'message', petId: e.petId, text: m.text, sticker: m.sticker, images: m.images.length } })
+    }
+    case 'activity':
+      return port.postMessage({ t: 'event', e: { type: 'activity', petId: e.petId, activity: e.activity } })
+  }
+}
 
+/** The activities of the pet that uses her browser window (the bar's 停下 / 我好了 belong to it). */
+function activityOf(petId?: string) {
+  const hub = started!.hub
+  const id = petId ?? hub.windowOwner()?.petId
+  return (id ? hub.pets.get(id) : started!.app)?.activity
+}
+
+type Level = 'off' | 'low' | 'normal' | 'high'
 const calls: Record<string, (...a: any[]) => unknown> = {
   info,
-  setProactive(off: boolean, restore?: string) {
-    const app = started!.app
-    app.config.patch({ human: { proactive: off ? 'off' : ((restore as 'normal') || 'normal') } })
-    return info()
+  /** The tray's 「暂停主动消息」 for every pet. Pausing returns each pet's level before, so resuming can bring it back. */
+  setProactive(off: boolean, before: Record<string, Level> = {}) {
+    const hub = started!.hub
+    const was: Record<string, Level> = {}
+    for (const id of hub.pets.ids()) {
+      const app = hub.pets.get(id)
+      if (!app) continue
+      const cur = app.config.get().human.proactive
+      if (off) {
+        if (cur !== 'off') was[id] = cur
+        if (cur !== 'off') app.config.patch({ human: { proactive: 'off' } })
+      } else if (cur === 'off') app.config.patch({ human: { proactive: before[id] || 'normal' } })
+    }
+    return was
   },
-  async stopActivity(id?: string) {
-    await started!.app.activity?.stop(id)
+  async stopActivity(id?: string, petId?: string) {
+    await activityOf(petId)?.stop(id)
   },
-  async resumeActivity(id: string) {
-    await started!.app.activity?.resume(id)
+  async resumeActivity(id: string, petId?: string) {
+    await activityOf(petId)?.resume(id)
   },
 }
 
@@ -75,10 +122,22 @@ port.on('message', async ({ data: m }) => {
   if (m.t === 'start') {
     try {
       started = await startOpenFish({ home: m.home, quiet: true, screens: { browser: remoteScreen('browser') } })
-      started.app.bus.on((e) => {
-        if (!FORWARD.has(e.type)) return
-        port.postMessage({ t: 'event', e, info: e.type === 'status' ? info() : undefined })
-      })
+      started.hub.on(forward)
+      // Language, notification and sound switches act in the shell at once, whoever changed them (settings page or she herself).
+      const cfg = started.hub.config
+      const patch = cfg.patch.bind(cfg)
+      let queued = false
+      cfg.patch = (p) => {
+        const r = patch(p)
+        if ((p.ui || p.tools) && !queued) {
+          queued = true
+          setTimeout(() => {
+            queued = false
+            port.postMessage({ t: 'info', info: info() })
+          }, 50)
+        }
+        return r
+      }
       port.postMessage({ t: 'ready', url: started.url, port: started.port, info: info() })
     } catch (e) {
       port.postMessage({ t: 'fail', message: (e as Error).message })

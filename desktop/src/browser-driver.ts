@@ -1,6 +1,7 @@
 // The `browser` ScreenDriver: her own window with its own persistent profile, separate from the user's browser.
 // Runs in Electron's main process. Screenshots are JPEG in CSS pixels of the page (about 1280 wide);
 // all coordinates she sends are in the pixels of the latest screenshot.
+import { t } from '../../src/i18n/index.ts'
 import { BaseWindow, WebContentsView, ipcMain, session, type WebContents, type Rectangle } from 'electron'
 import { join } from 'node:path'
 import type { Activity, ScreenAction, ScreenDriver } from '../../src/types.ts'
@@ -58,10 +59,10 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     if (!bar || bar.webContents.isDestroyed()) return
     const a = activity && !['done', 'stopped', 'error'].includes(activity.state) ? activity : null
     bar.webContents.send('fishbar:state', {
-      name: o.name?.() || '大肥鱼',
+      name: o.name?.() || t('大肥鱼'),
       active: !!a,
       paused,
-      waiting: a?.state === 'waiting_user' ? a.note || '等你在这个窗口里登录，好了点「我好了」' : '',
+      waiting: a?.state === 'waiting_user' ? a.note || t('等你在这个窗口里登录，好了点「我好了」') : '',
       activityId: a?.id,
       sound: page ? !page.webContents.isAudioMuted() : false,
     })
@@ -91,7 +92,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     setupSession()
     win = new BaseWindow({
       width: PAGE_W, height: PAGE_H + BAR_H, useContentSize: true, minWidth: 480, minHeight: 360,
-      title: `${o.name?.() || '大肥鱼'}的浏览器`, show: false, backgroundColor: '#ffffff', icon: o.icon,
+      title: t('{name}的浏览器', { name: o.name?.() || t('大肥鱼') }), show: false, backgroundColor: '#ffffff', icon: o.icon,
     })
     bar = new WebContentsView({
       webPreferences: { preload: join(o.assets, 'bar-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
@@ -115,7 +116,11 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     wc.on('will-redirect', (e) => {
       if (!/^https?:/i.test(e.url)) e.preventDefault()
     })
-    wc.on('page-title-updated', (_e, t) => win?.setTitle(`${o.name?.() || '大肥鱼'}的浏览器 · ${t}`))
+    wc.on('page-title-updated', (_e, title) => {
+      const name = o.name?.() || t('大肥鱼')
+      const label = t('{name}的浏览器', { name })
+      win?.setTitle(label + ' · ' + title)
+    })
     wc.on('render-process-gone', (_e, d) => log(`她的浏览器页面崩了：${d.reason}`))
     wc.on('audio-state-changed', barState)
     const bwc = bar.webContents
@@ -130,7 +135,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
       if (win !== self) return // closed by close()
       const wasActive = activity && !['done', 'stopped', 'error'].includes(activity.state)
       win = bar = page = null
-      release(new Error('她的浏览器窗口被关掉了'))
+      release(new Error(t('她的浏览器窗口被关掉了')))
       if (wasActive) o.onCommand?.('stop', activity?.id)
     })
     return wc
@@ -171,7 +176,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
 
   async function loadAndWait(wc: WebContents, url: string) {
     const done = wc.loadURL(url).catch((e: Error & { code?: string }) => {
-      if (!/ERR_ABORTED/.test(String(e.code ?? e.message))) throw new Error(`打不开这个网址：${url}（${e.code ?? e.message}）`)
+      if (!/ERR_ABORTED/.test(String(e.code ?? e.message))) throw new Error(t('打不开这个网址：{url}（{why}）', { url, why: String(e.code ?? e.message) }))
     })
     await Promise.race([done, sleep(20_000)])
   }
@@ -204,7 +209,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
       const wc = ensure()
       const { width, height } = pageSize()
       let img = await wc.capturePage(undefined, { stayHidden: false, stayAwake: true })
-      if (img.isEmpty()) throw new Error('截不到她浏览器的画面（窗口可能被最小化了）')
+      if (img.isEmpty()) throw new Error(t('截不到她浏览器的画面（窗口可能被最小化了）'))
       const w = Math.min(SHOT_W, width)
       const h = Math.round((height * w) / width)
       img = img.resize({ width: w, height: h, quality: 'good' })
@@ -294,7 +299,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
       return r && typeof r === 'object' ? r : null
     },
     async close() {
-      release(new Error('她的浏览器关了'))
+      release(new Error(t('她的浏览器关了')))
       const w = win
       win = bar = page = null
       if (w && !w.isDestroyed()) w.destroy()
@@ -303,7 +308,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
   return driver
 }
 
-// Runs in an isolated world of the page: the page's own scripts cannot see or change it.
+// Runs in an isolated world of the page: the page's own scripts cannot see or change it. Text for the model. i18n-ok
 const VISIBLE_TEXT = `(() => {
   const vw = innerWidth, vh = innerHeight, out = []
   let n = 0

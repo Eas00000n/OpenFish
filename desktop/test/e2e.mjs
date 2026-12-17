@@ -104,7 +104,11 @@ for (let i = 0; i < 40 && !badge; i++) {
   badge = await app.evaluate(({ app }) => (process.platform === 'win32' ? 1 : app.getBadgeCount()))
 }
 check(badge > 0, '窗口不在前面时她回消息：角标 ' + badge)
-if (!badge) console.log(JSON.stringify((await fetch(`http://localhost:${PORT}/api/messages?limit=6`).then((r) => r.json())).map((m) => [m.role, m.text])))
+if (!badge) {
+  console.log(JSON.stringify((await fetch(`http://localhost:${PORT}/api/messages?limit=6`).then((r) => r.json())).map((m) => [m.role, m.text])))
+  console.log('pets', JSON.stringify((await fetch(`http://localhost:${PORT}/api/pets`).then((r) => r.json())).map((p) => [p.id, p.unread, p.muted])))
+  console.log('hidden', await page.evaluate(() => [document.hidden, document.visibilityState]))
+}
 
 // ---- 3. quit: no process left
 const ps1 = await pids(app)

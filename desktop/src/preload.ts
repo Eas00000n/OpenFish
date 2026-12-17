@@ -22,6 +22,11 @@ function mark() {
 }
 if (!mark()) document.addEventListener('readystatechange', mark, { once: true })
 
+// The tray or a notification asks to show one chat: the page follows #pet=<id> / #room=<id>.
+ipcRenderer.on('shell:open', (_e, hash: unknown) => {
+  if (typeof hash === 'string' && /^#(pet|room)=[\w%-]+$/.test(hash)) location.hash = hash
+})
+
 const { version } = ipcRenderer.sendSync('shell:info') as { version: string }
 
 const openAtLogin = {

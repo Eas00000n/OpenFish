@@ -1,4 +1,5 @@
 // Turns key names like 'ArrowDown', 'space', 'cmd+l' into Electron input events.
+import { t } from '../../src/i18n/index.ts'
 import type { KeyboardInputEvent } from 'electron'
 
 type Mod = NonNullable<KeyboardInputEvent['modifiers']>[number]
@@ -31,7 +32,7 @@ export function parseChord(keys: string, platform = process.platform): Chord {
       if (!modifiers.includes(mod)) modifiers.push(mod)
     } else key = p
   }
-  if (!key) throw new Error(`看不懂这个按键：${keys}`)
+  if (!key) throw new Error(t('看不懂这个按键：{keys}', { keys }))
   const named = NAMES[key.toLowerCase()]
   if (named) return { key: named, modifiers, char: named === 'Space' ? ' ' : named === 'Enter' ? '\r' : undefined }
   if (/^f([1-9]|1[0-9]|2[0-4])$/i.test(key)) return { key: key.toUpperCase(), modifiers }
@@ -39,7 +40,7 @@ export function parseChord(keys: string, platform = process.platform): Chord {
     const ch = key
     return { key: ch.length === 1 && /[a-z]/i.test(ch) ? ch.toUpperCase() : ch, modifiers, char: modifiers.some((m) => m !== 'shift') ? undefined : ch }
   }
-  throw new Error(`看不懂这个按键：${keys}`)
+  throw new Error(t('看不懂这个按键：{keys}', { keys }))
 }
 
 export function keyEvents(c: Chord): KeyboardInputEvent[] {

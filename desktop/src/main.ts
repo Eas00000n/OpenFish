@@ -8,9 +8,11 @@ import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { Activity, AppEvent, PetStatus } from '../../src/types.ts'
+import type { Activity } from '../../src/types.ts'
 import { createBrowserDriver, type BrowserDriver } from './browser-driver.ts'
 import { SERVER_VERSION } from '../../src/core/version.ts'
+import { setLang, t } from '../../src/i18n/index.ts'
+import type { ShellEvent, ShellInfo, ShellPet, ShellRoom } from './shell-types.ts'
 
 const mac = process.platform === 'darwin'
 const win32 = process.platform === 'win32'
@@ -28,7 +30,7 @@ function log(msg: string, extra?: unknown) {
   let line = `${new Date().toISOString()} [desktop] ${msg}`
   if (extra !== undefined) line += ' ' + (extra instanceof Error ? (extra.stack ?? extra.message) : typeof extra === 'string' ? extra : JSON.stringify(extra))
   try {
-    appendFileSync(join(HOME, 'logs', 'desktop.log'), line.replace(/\b(sk-[A-Za-z0-9_-]{6,}|Bearer\s+\S+)/g, '[已隐藏]') + '\n')
+    appendFileSync(join(HOME, 'logs', 'desktop.log'), line.replace(/\b(sk-[A-Za-z0-9_-]{6,}|Bearer\s+\S+)/g, '[已隐藏]') + '\n') // i18n-ok: log file
   } catch {}
 }
 
@@ -37,7 +39,8 @@ interface ShellState {
   maximized?: boolean
   theme?: string // resolved theme the page showed last: light | dark | navy
   themePref?: string | null // the page's own choice; 'system' or null means follow the OS
-  proactiveBefore?: string
+  proactiveBefore?: Record<string, string> // each pet's level before the tray paused them all
+  proactivePaused?: boolean
   trayHintShown?: boolean
 }
 const stateFile = () => join(app.getPath('userData'), 'shell-state.json')
@@ -81,19 +84,28 @@ let attached = false // showing another running OpenFish (same data folder) inst
 let quitting = false
 let childGone = true
 let restarts = 0
-let unread = 0
-let info: { name: string; status?: PetStatus; proactive?: string; notifications?: boolean; sound?: boolean; workspace?: string } = { name: '大肥鱼' }
+let info: Partial<ShellInfo> = {}
+let pets: ShellPet[] = []
+let rooms: ShellRoom[] = []
+let windowPet = '' // the pet using her browser window
+const petOf = (id: string) => pets.find((p) => p.id === id)
+const petName = (id?: string) => (id && petOf(id)?.name) || info.mainName || t('大肥鱼')
 let driver: BrowserDriver
 const startHidden = process.argv.includes('--hidden') || (mac && app.getLoginItemSettings().wasOpenedAtLogin)
 
 async function boot() {
   loadState()
+  try {
+    setLang(JSON.parse(readFileSync(join(HOME, 'config.json'), 'utf8')).ui?.language ?? 'system')
+  } catch {
+    setLang('system')
+  }
   log(`启动 ${app.getVersion()}，数据在 ${HOME}`)
   lockDownSessions()
   Menu.setApplicationMenu(buildMenu())
   driver = createBrowserDriver({
     assets: OUT,
-    name: () => info.name,
+    name: () => petName(windowPet),
     icon: win32 ? join(ASSETS, 'icon.ico') : undefined,
     log: (m, e) => log(m, e),
     onCommand: (cmd, id) => {
@@ -117,12 +129,14 @@ async function boot() {
       ? { response: Number(preset) }
       : await dialog.showMessageBox({
           type: same ? 'info' : 'warning',
-          message: same ? '她已经在别的地方醒着了' : '她还在另一个版本的 OpenFish 里',
+          message: same ? t('她已经在别的地方醒着了') : t('她还在另一个版本的 OpenFish 里'),
           detail: same
-            ? `同一份数据（${HOME}）已经有一个 OpenFish 在运行，可能是你用终端或者另一个窗口打开的。\n\n同时开两个会把她的记忆搞乱，所以这里不会再启动一个。要直接打开正在运行的那个吗？`
-            : `同一份数据（${HOME}）正被${version === undefined ? '一个旧版本的' : '另一个版本的'} OpenFish 用着，多半是以前用终端打开的那个。\n\n` +
-              '请先关掉运行它的那个终端窗口（或者在那个窗口里按 Ctrl+C），然后点「重试」。\n她的记忆和聊天都在，不会丢。',
-          buttons: same ? ['打开那个', '退出'] : ['重试', '退出'],
+            ? t('同一份数据（{home}）已经有一个 OpenFish 在运行，可能是你用终端或者另一个窗口打开的。\n\n同时开两个会把她的记忆搞乱，所以这里不会再启动一个。要直接打开正在运行的那个吗？', { home: HOME })
+            : (version === undefined || version < SERVER_VERSION
+                ? t('同一份数据（{home}）正被一个旧版本的 OpenFish 用着，多半是以前用终端打开的那个。', { home: HOME })
+                : t('同一份数据（{home}）正被另一个版本的 OpenFish 用着，多半是以前用终端打开的那个。', { home: HOME })) +
+              '\n\n' + t('请先关掉运行它的那个终端窗口（或者在那个窗口里按 Ctrl+C），然后点「重试」。\n她的记忆和聊天都在，不会丢。'),
+          buttons: same ? [t('打开那个'), t('退出')] : [t('重试'), t('退出')],
           defaultId: 0,
           cancelId: 1,
         })
@@ -142,7 +156,7 @@ async function boot() {
 const calls = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>()
 let callSeq = 0
 function call<T = unknown>(fn: string, ...args: unknown[]): Promise<T> {
-  if (!child || childGone) return Promise.reject(new Error('服务没在运行'))
+  if (!child || childGone) return Promise.reject(new Error(t('服务没在运行')))
   return new Promise((ok, no) => {
     const id = ++callSeq
     calls.set(id, { ok, no })
@@ -159,7 +173,7 @@ function startServer() {
   const env: Record<string, string> = { ...(process.env as Record<string, string>), OPENFISH_HOME: HOME }
   const helper = helperPath()
   if (helper) env.OPENFISH_SCREEN_HELPER = helper
-  child = utilityProcess.fork(join(OUT, 'server', 'boot.mjs'), [], { serviceName: 'OpenFish 服务', stdio: 'pipe', env })
+  child = utilityProcess.fork(join(OUT, 'server', 'boot.mjs'), [], { serviceName: 'OpenFish 服务' /* i18n-ok: process name the tests look for */, stdio: 'pipe', env })
   childGone = false
   const pipe = (s: NodeJS.ReadableStream | null) => s?.on('data', (d: Buffer) => log('服务输出：' + d.toString().trim()))
   pipe(child.stdout)
@@ -167,13 +181,13 @@ function startServer() {
   child.on('message', onChildMessage)
   child.on('exit', (code) => {
     childGone = true
-    for (const c of calls.values()) c.no(new Error('服务停了'))
+    for (const c of calls.values()) c.no(new Error(t('服务停了')))
     calls.clear()
     if (quitting) return
     log(`服务意外退出（${code}）`)
     if (restarts++ < 2) {
       setTimeout(startServer, 1000)
-    } else showError('她的服务停下来了，重启了几次都没成功。\n可以退出 OpenFish 再打开试试；如果还不行，日志在：\n' + join(HOME, 'logs'))
+    } else showError(t('她的服务停下来了，重启了几次都没成功。\n可以退出 OpenFish 再打开试试；如果还不行，日志在：\n{dir}', { dir: join(HOME, 'logs') }))
   })
   child.postMessage({ t: 'start', home: HOME })
 }
@@ -182,7 +196,7 @@ function onChildMessage(m: any) {
   switch (m.t) {
     case 'ready':
       serverUrl = m.url
-      info = { ...info, ...m.info }
+      setInfo(m.info)
       log(`服务启动好了：${serverUrl}`)
       void win?.loadURL(serverUrl)
       updateTray()
@@ -190,9 +204,11 @@ function onChildMessage(m: any) {
     case 'fail':
       log('服务启动失败：' + m.message)
       quitChild()
-      return showError(`启动失败：${m.message}\n\n日志在：${join(HOME, 'logs')}`)
+      return showError(t('启动失败：{msg}\n\n日志在：{dir}', { msg: m.message, dir: join(HOME, 'logs') }))
     case 'event':
-      return onEvent(m.e as AppEvent, m.info)
+      return onEvent(m.e as ShellEvent)
+    case 'info':
+      return setInfo(m.info)
     case 'screen': {
       const fn = (driver as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[m.m]
       Promise.resolve()
@@ -230,42 +246,96 @@ function quitChild(): Promise<void> {
 }
 
 // ---------- events from the server ----------
-let pendingNote: string[] = []
-let noteTimer: NodeJS.Timeout | undefined
-let lastNote: Notification | null = null
-function onEvent(e: AppEvent, newInfo?: typeof info) {
-  if (newInfo) info = { ...info, ...newInfo }
-  if (e.type === 'status') {
-    info.status = e.status
+function setInfo(next: ShellInfo | null | undefined) {
+  if (!next) return
+  const langBefore = info.language
+  info = { ...info, ...next }
+  pets = next.pets ?? pets
+  rooms = next.rooms ?? rooms
+  if (info.language !== langBefore) {
+    setLang(info.language ?? 'system')
+    Menu.setApplicationMenu(buildMenu())
+  }
+  setBadge()
+  updateTray()
+}
+
+/** A notification per chat: several bubbles of one reply become one notification. */
+const notes = new Map<string, { title: string; lines: string[]; icon: string; petId: string; hash: string; timer?: NodeJS.Timeout; shown?: Notification }>()
+function onEvent(e: ShellEvent) {
+  if (e.type === 'pets') {
+    pets = e.pets
+    setBadge()
+    updateTray()
+  } else if (e.type === 'rooms') {
+    rooms = e.rooms
+    setBadge()
     updateTray()
   } else if (e.type === 'activity') {
+    windowPet = e.petId
     driver.setActivity(e.activity as Activity)
     if (e.activity.state === 'waiting_user') driver.window()?.showInactive()
-  } else if (e.type === 'message' && e.message.role === 'pet') {
-    const front = win && win.isVisible() && win.isFocused() && !win.isMinimized()
-    if (front) return
-    unread++
-    setBadge()
-    const m = e.message
-    pendingNote.push(m.text || (m.sticker ? '[表情]' : m.images.length ? '[图片]' : '…'))
-    // Several bubbles of one reply become one notification.
-    clearTimeout(noteTimer)
-    noteTimer = setTimeout(flushNote, 1500)
+  } else if (e.type === 'message') {
+    const p = petOf(e.petId)
+    if (p?.muted) return
+    queueNote(`pet:${e.petId}`, petName(e.petId), bodyOf(e), e.petId, `#pet=${encodeURIComponent(e.petId)}`)
+  } else if (e.type === 'room_message') {
+    const r = rooms.find((x) => x.id === e.roomId)
+    if (!r || r.muted) return
+    queueNote(`room:${e.roomId}`, `${r.name} · ${petName(e.from)}`, bodyOf(e), e.from, `#room=${encodeURIComponent(e.roomId)}`)
   }
 }
-function flushNote() {
-  const lines = pendingNote
-  pendingNote = []
-  if (!lines.length || info.notifications === false || !Notification.isSupported()) return
-  lastNote?.close()
-  const n = new Notification({ title: info.name, body: lines.join('\n').slice(0, 300), silent: info.sound === false })
-  n.on('click', () => showWindow())
-  n.show()
-  lastNote = n
+const bodyOf = (m: { text: string; sticker?: string; images: number }) => m.text || (m.sticker ? t('[表情]') : m.images ? t('[图片]') : '…')
+function queueNote(key: string, title: string, line: string, petId: string, hash: string) {
+  const front = win && win.isVisible() && win.isFocused() && !win.isMinimized()
+  if (front) return
+  const n = notes.get(key) ?? { title, lines: [], icon: petOf(petId)?.avatar ?? '', petId, hash }
+  n.title = title
+  n.lines.push(line)
+  clearTimeout(n.timer)
+  n.timer = setTimeout(() => void flushNote(key), 1500)
+  notes.set(key, n)
 }
+async function flushNote(key: string) {
+  const n = notes.get(key)
+  if (!n || !n.lines.length) return
+  const lines = n.lines
+  n.lines = []
+  if (info.notifications === false || !Notification.isSupported()) return
+  n.shown?.close()
+  const icon = await avatarImage(n.petId, n.icon)
+  const note = new Notification({ title: n.title, body: lines.join('\n').slice(0, 300), silent: info.sound === false, ...(icon ? { icon } : {}) })
+  note.on('click', () => openChat(n.hash))
+  note.show()
+  n.shown = note
+}
+/** Her avatar as an image for a notification (an emoji avatar gives none). */
+const avatarCache = new Map<string, Electron.NativeImage | null>()
+async function avatarImage(petId: string, avatar: string): Promise<Electron.NativeImage | undefined> {
+  if (!serverUrl || !avatar.startsWith('/')) return undefined
+  const url = `${serverUrl}${avatar}${avatar.startsWith('/files/') ? `?pet=${encodeURIComponent(petId)}` : ''}`
+  if (!avatarCache.has(url)) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(2000) })
+      const img = r.ok ? nativeImage.createFromBuffer(Buffer.from(await r.arrayBuffer())) : null
+      avatarCache.set(url, img && !img.isEmpty() ? img.resize({ width: 128, height: 128 }) : null)
+    } catch {
+      avatarCache.set(url, null)
+    }
+  }
+  return avatarCache.get(url) ?? undefined
+}
+/** Unread over all chats that are not muted. */
+const unreadAll = () => pets.reduce((a, p) => a + (p.muted ? 0 : p.unread), 0) + rooms.reduce((a, r) => a + (r.muted ? 0 : r.unread), 0)
 function setBadge() {
-  if (win32) win?.flashFrame(unread > 0)
-  else app.setBadgeCount(unread)
+  const n = unreadAll()
+  if (win32) win?.flashFrame(n > 0 && !win?.isFocused())
+  else app.setBadgeCount(n)
+}
+/** Shows the window on one chat (the page follows #pet=<id> / #room=<id>). */
+function openChat(hash: string) {
+  showWindow()
+  if (serverUrl && win && !attached) win.webContents.send('shell:open', hash)
 }
 
 // ---------- window ----------
@@ -297,10 +367,7 @@ function createWindow() {
   }
   win.on('resize', remember)
   win.on('move', remember)
-  win.on('focus', () => {
-    unread = 0
-    setBadge()
-  })
+  win.on('focus', () => setBadge())
   win.on('close', (e) => {
     if (quitting) return
     e.preventDefault() // she stays alive in the tray and can write first
@@ -312,8 +379,8 @@ function createWindow() {
       state.trayHintShown = true
       saveState()
       new Notification({
-        title: `${info.name}还在`,
-        body: mac ? '窗口关了她也醒着，会主动找你。点屏幕右上角的小鲸鱼可以打开或退出。' : '窗口关了她也醒着，会主动找你。点右下角托盘里的小鲸鱼可以打开或退出。',
+        title: t('{name}还在', { name: petName() }),
+        body: mac ? t('窗口关了她也醒着，会主动找你。点屏幕右上角的小鲸鱼可以打开或退出。') : t('窗口关了她也醒着，会主动找你。点右下角托盘里的小鲸鱼可以打开或退出。'),
         silent: true,
       }).show()
     }
@@ -325,7 +392,6 @@ function showWindow() {
   if (win!.isMinimized()) win!.restore()
   win!.show()
   win!.focus()
-  unread = 0
   setBadge()
 }
 
@@ -374,14 +440,14 @@ function lockDownContents(wc: WebContents) {
     const items: MenuItemConstructorOptions[] = []
     if (p.isEditable) {
       items.push(
-        { label: '剪切', role: 'cut', enabled: p.editFlags.canCut },
-        { label: '复制', role: 'copy', enabled: p.editFlags.canCopy },
-        { label: '粘贴', role: 'paste', enabled: p.editFlags.canPaste },
+        { label: t('剪切'), role: 'cut', enabled: p.editFlags.canCut },
+        { label: t('复制'), role: 'copy', enabled: p.editFlags.canCopy },
+        { label: t('粘贴'), role: 'paste', enabled: p.editFlags.canPaste },
         { type: 'separator' },
-        { label: '全选', role: 'selectAll' },
+        { label: t('全选'), role: 'selectAll' },
       )
-    } else if (p.selectionText.trim()) items.push({ label: '复制', role: 'copy' })
-    if (p.linkURL && /^https?:/i.test(p.linkURL) && !isOurPage(p.linkURL)) items.push({ label: '在浏览器里打开链接', click: () => openOutside(p.linkURL) })
+    } else if (p.selectionText.trim()) items.push({ label: t('复制'), role: 'copy' })
+    if (p.linkURL && /^https?:/i.test(p.linkURL) && !isOurPage(p.linkURL)) items.push({ label: t('在浏览器里打开链接'), click: () => openOutside(p.linkURL) })
     if (items.length) Menu.buildFromTemplate(items).popup()
   })
   wc.on('render-process-gone', (_e, d) => {
@@ -434,6 +500,7 @@ ipcMain.handle('shell:privacy', async (e, kind: string) => {
 ipcMain.handle('shell:workspace', async (e) => {
   if (!fromUs(e)) return false
   const dir = info.workspace || join(homedir(), 'OpenFish-files')
+  // (shared setting, same for every pet)
   mkdirSync(dir, { recursive: true })
   return (await shell.openPath(dir)) === ''
 })
@@ -464,39 +531,45 @@ function createTray() {
   updateTray()
 }
 
-function statusLine() {
-  if (attached) return '在另一个 OpenFish 里运行'
-  if (!serverUrl) return '正在醒来……'
-  const s = info.status
-  if (!s) return '在'
-  const t = `${s.moodEmoji ?? ''} ${s.busyWith || s.text}`.trim()
-  return t.length > 26 ? t.slice(0, 25) + '…' : t
+function statusLine(p?: ShellPet) {
+  if (attached) return t('在另一个 OpenFish 里运行')
+  if (!serverUrl) return t('正在醒来……')
+  const text = p?.status || t('在')
+  return text.length > 26 ? text.slice(0, 25) + '…' : text
 }
 
 function updateTray() {
   if (!tray) return
-  const paused = info.proactive === 'off'
-  const items: MenuItemConstructorOptions[] = [
-    { label: `打开${info.name}`, click: () => showWindow() },
-    { label: statusLine(), enabled: false },
+  const paused = !!state.proactivePaused
+  const count = (n: number) => (n > 0 ? `  (${n})` : '')
+  const items: MenuItemConstructorOptions[] = [{ label: t('打开 OpenFish'), click: () => showWindow() }]
+  const hatched = pets.filter((p) => p.onboarded)
+  if (hatched.length > 1 || rooms.length) {
+    items.push({ type: 'separator' })
+    for (const p of hatched.slice(0, 12))
+      items.push({ label: `${p.name}${p.muted ? ' 🔕' : ''}${count(p.unread)}`, sublabel: statusLine(p), click: () => openChat(`#pet=${encodeURIComponent(p.id)}`) })
+    for (const r of rooms.slice(0, 12)) items.push({ label: `👥 ${r.name}${r.muted ? ' 🔕' : ''}${count(r.unread)}`, click: () => openChat(`#room=${encodeURIComponent(r.id)}`) })
+  } else items.push({ label: statusLine(hatched[0]), enabled: false })
+  items.push(
     { type: 'separator' },
     {
-      label: '暂停她主动找你', type: 'checkbox', checked: paused, enabled: !attached && !!serverUrl,
+      label: pets.length > 1 ? t('暂停她们主动找你') : t('暂停她主动找你'), type: 'checkbox', checked: paused, enabled: !attached && !!serverUrl,
       click: () => void toggleProactive(!paused),
     },
-    { label: '开机时自动打开', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => setOpenAtLogin(i.checked) },
+    { label: t('开机时自动打开'), type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => setOpenAtLogin(i.checked) },
     { type: 'separator' },
-    { label: '退出 OpenFish', click: () => app.quit() },
-  ]
+    { label: t('退出 OpenFish'), click: () => app.quit() },
+  )
   tray.setContextMenu(Menu.buildFromTemplate(items))
-  tray.setToolTip(`${info.name}：${statusLine()}`)
+  const n = unreadAll()
+  tray.setToolTip(n ? t('OpenFish：{n} 条新消息', { n }) : `OpenFish · ${statusLine(hatched[0])}`)
 }
 
 async function toggleProactive(off: boolean) {
   try {
-    if (off && info.proactive && info.proactive !== 'off') state.proactiveBefore = info.proactive
-    const next = await call<typeof info>('setProactive', off, state.proactiveBefore)
-    info = { ...info, ...next }
+    const was = await call<Record<string, string>>('setProactive', off, state.proactiveBefore ?? {})
+    if (off) state.proactiveBefore = was
+    state.proactivePaused = off
     saveState()
   } catch (e) {
     log('切换主动消息失败', e)
@@ -511,74 +584,74 @@ function buildMenu() {
     template.push({
       label: name,
       submenu: [
-        { label: `关于 ${name}`, role: 'about' },
+        { label: t('关于 {name}', { name }), role: 'about' },
         { type: 'separator' },
-        { label: '开机时自动打开', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => setOpenAtLogin(i.checked) },
+        { label: t('开机时自动打开'), type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => setOpenAtLogin(i.checked) },
         { type: 'separator' },
-        { label: `隐藏 ${name}`, role: 'hide' },
-        { label: '隐藏其他', role: 'hideOthers' },
-        { label: '全部显示', role: 'unhide' },
+        { label: t('隐藏 {name}', { name }), role: 'hide' },
+        { label: t('隐藏其他'), role: 'hideOthers' },
+        { label: t('全部显示'), role: 'unhide' },
         { type: 'separator' },
-        { label: `退出 ${name}`, accelerator: 'Cmd+Q', click: () => app.quit() },
+        { label: t('退出 {name}', { name }), accelerator: 'Cmd+Q', click: () => app.quit() },
       ],
     })
   } else {
     template.push({
-      label: '文件',
+      label: t('文件'),
       submenu: [
-        { label: '开机时自动打开', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => setOpenAtLogin(i.checked) },
+        { label: t('开机时自动打开'), type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => setOpenAtLogin(i.checked) },
         { type: 'separator' },
-        { label: '关闭窗口', accelerator: 'Ctrl+W', click: () => win?.close() },
-        { label: '退出', accelerator: 'Ctrl+Q', click: () => app.quit() },
+        { label: t('关闭窗口'), accelerator: 'Ctrl+W', click: () => win?.close() },
+        { label: t('退出'), accelerator: 'Ctrl+Q', click: () => app.quit() },
       ],
     })
   }
   template.push(
     {
-      label: '编辑',
+      label: t('编辑'),
       submenu: [
-        { label: '撤销', role: 'undo' },
-        { label: '重做', role: 'redo' },
+        { label: t('撤销'), role: 'undo' },
+        { label: t('重做'), role: 'redo' },
         { type: 'separator' },
-        { label: '剪切', role: 'cut' },
-        { label: '复制', role: 'copy' },
-        { label: '粘贴', role: 'paste' },
-        { label: '粘贴并匹配样式', role: 'pasteAndMatchStyle' },
-        { label: '全选', role: 'selectAll' },
+        { label: t('剪切'), role: 'cut' },
+        { label: t('复制'), role: 'copy' },
+        { label: t('粘贴'), role: 'paste' },
+        { label: t('粘贴并匹配样式'), role: 'pasteAndMatchStyle' },
+        { label: t('全选'), role: 'selectAll' },
       ],
     },
     {
-      label: '显示',
+      label: t('显示'),
       submenu: [
-        { label: '重新载入', role: 'reload' },
+        { label: t('重新载入'), role: 'reload' },
         { type: 'separator' },
-        { label: '实际大小', role: 'resetZoom' },
-        { label: '放大', role: 'zoomIn' },
-        { label: '缩小', role: 'zoomOut' },
+        { label: t('实际大小'), role: 'resetZoom' },
+        { label: t('放大'), role: 'zoomIn' },
+        { label: t('缩小'), role: 'zoomOut' },
         { type: 'separator' },
-        { label: '全屏', role: 'togglefullscreen' },
-        ...(app.isPackaged && !process.env.OPENFISH_DEVTOOLS ? [] : [{ label: '开发者工具', role: 'toggleDevTools' } as MenuItemConstructorOptions]),
+        { label: t('全屏'), role: 'togglefullscreen' },
+        ...(app.isPackaged && !process.env.OPENFISH_DEVTOOLS ? [] : [{ label: t('开发者工具'), role: 'toggleDevTools' } as MenuItemConstructorOptions]),
       ],
     },
     {
-      label: '窗口',
+      label: t('窗口'),
       submenu: [
-        { label: '最小化', role: 'minimize' },
-        ...(mac ? [{ label: '缩放', role: 'zoom' } as MenuItemConstructorOptions] : []),
-        { label: '关闭窗口', accelerator: mac ? 'Cmd+W' : undefined, click: () => win?.close(), visible: mac },
+        { label: t('最小化'), role: 'minimize' },
+        ...(mac ? [{ label: t('缩放'), role: 'zoom' } as MenuItemConstructorOptions] : []),
+        { label: t('关闭窗口'), accelerator: mac ? 'Cmd+W' : undefined, click: () => win?.close(), visible: mac },
         { type: 'separator' },
-        { label: `${info.name}的聊天窗口`, accelerator: mac ? 'Cmd+1' : 'Ctrl+1', click: () => showWindow() },
-        { label: `${info.name}的浏览器`, click: () => driver.window()?.show() },
-        ...(mac ? [{ type: 'separator' } as MenuItemConstructorOptions, { label: '前置全部窗口', role: 'front' } as MenuItemConstructorOptions] : []),
+        { label: t('聊天窗口'), accelerator: mac ? 'Cmd+1' : 'Ctrl+1', click: () => showWindow() },
+        { label: t('她的浏览器'), click: () => driver.window()?.show() },
+        ...(mac ? [{ type: 'separator' } as MenuItemConstructorOptions, { label: t('前置全部窗口'), role: 'front' } as MenuItemConstructorOptions] : []),
       ],
     },
     {
-      label: '帮助',
+      label: t('帮助'),
       role: 'help',
       submenu: [
-        { label: '打开数据文件夹', click: () => void shell.openPath(HOME) },
-        { label: '打开日志文件夹', click: () => void shell.openPath(join(HOME, 'logs')) },
-        { label: '在浏览器里打开', enabled: true, click: () => serverUrl && void shell.openExternal(serverUrl) },
+        { label: t('打开数据文件夹'), click: () => void shell.openPath(HOME) },
+        { label: t('打开日志文件夹'), click: () => void shell.openPath(join(HOME, 'logs')) },
+        { label: t('在浏览器里打开'), enabled: true, click: () => serverUrl && void shell.openExternal(serverUrl) },
       ],
     },
   )
@@ -601,11 +674,13 @@ async function serverVersion(port: number): Promise<number | undefined> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 async function findOtherInstance(home: string): Promise<{ pid?: number; port?: number } | null> {
-  const db = join(home, 'openfish.db')
-  if (!existsSync(db)) return null
+  // round 3 keeps the list of pets in hub.db; an older version only opens the first pet's openfish.db
+  const dbs = [join(home, 'hub.db'), join(home, 'openfish.db')].filter((f) => existsSync(f))
+  if (!dbs.length) return null
+  const db = dbs[dbs.length - 1]
   if (!win32) {
     const lsof = existsSync('/usr/sbin/lsof') ? '/usr/sbin/lsof' : 'lsof'
-    const pids = (await run(lsof, ['-t', '--', db])).split(/\s+/).map(Number).filter((p) => p && p !== process.pid)
+    const pids = (await run(lsof, ['-t', '--', ...dbs])).split(/\s+/).map(Number).filter((p) => p && p !== process.pid)
     if (!pids.length) return null
     for (const pid of pids) {
       const out = await run(lsof, ['-a', '-p', String(pid), '-iTCP', '-sTCP:LISTEN', '-n', '-P', '-Fn'])
