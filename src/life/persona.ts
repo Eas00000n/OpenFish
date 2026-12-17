@@ -1,7 +1,12 @@
+// i18n-prompts: her persona and notes are written per language here, not looked up with t().
 // Answers + hidden seed -> a character sheet -> persona text. Works without any LLM.
 import { BACKSTORY, CUSTOM, DISLIKES, HABITS, HATES, HOBBIES, LIKES, MAJORS, OPINIONS, PROJECTS, QUIRKS, STICKERS, presetFor } from './presets/index.ts'
 import { type KnowledgeLevel, RELATIONS, SLEEP, TRAITS, knowledgeLevel } from './questions.ts'
-import { pick, rng, sample } from './util.ts'
+import { clockOf, pick, rng, sample } from './util.ts'
+import { localName } from './lang/index.ts'
+import type { Lang } from '../types.ts'
+import * as EN from './persona-en.ts'
+import * as TW from './persona-tw.ts'
 
 export interface Sheet {
   seed: number; name: string; species: string; presetKey: string; emoji: string; being: string
@@ -9,12 +14,15 @@ export interface Sheet {
   food: string; foods: string[]; dislikes: string[]; hobbies: string[]; sleepType: string; sleepMin: number; wakeMin: number
   napper: boolean; quirks: string[]; likes: string[]; hates: string[]; habits: string[]; backstory: string[]; project: string
   opinions: string[]; looks: string[]; extra: string
+  lang?: Lang // the language she speaks; missing = zh-CN (pets from before round 3). Pool items stay zh-CN keys, translated when rendered
 }
+export const sheetLang = (s: Pick<Sheet, 'lang'>): Lang => s.lang ?? 'zh-CN'
+const other = (s: Pick<Sheet, 'lang'>) => (sheetLang(s) === 'en' ? EN : sheetLang(s) === 'zh-TW' ? TW : null)
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 const short = (s: string, n: number) => s.replace(/\s+/g, ' ').slice(0, n)
 
-export function buildSheet(answers: Record<string, unknown>, seed: number): Sheet {
+export function buildSheet(answers: Record<string, unknown>, seed: number, lang: Lang = 'zh-CN'): Sheet {
   const r = rng(seed)
   const rawSpecies = str(answers.species) || 'dafeifish'
   const custom = rawSpecies === 'custom' ? short(str(answers.speciesCustom), 12) : ''
@@ -44,13 +52,14 @@ export function buildSheet(answers: Record<string, unknown>, seed: number): Shee
   const quirks = [...sample(r, base.quirks, 1), ...sample(r, QUIRKS, 2)]
   return {
     seed, name, species: speciesText, presetKey: base.key, emoji: base.emoji, being: base.being,
-    userName: short(str(answers.userName), 12) || (relation === 'pet' ? '主人' : ''), relation, traits, knowledge: knowledgeLevel(answers.knowledge),
+    userName: short(str(answers.userName), 12) || (relation === 'pet' && lang !== 'en' ? '主人' : ''), relation, traits, knowledge: knowledgeLevel(answers.knowledge),
     major: pick(rng(seed ^ 0x3a70), MAJORS), // own stream, so adding it changed no other draw
     food, foods, dislikes, hobbies, sleepType: sleep.value, sleepMin: sleep.sleep, wakeMin: sleep.wake,
     napper: sleep.value === 'sleepy' || traits.lazy >= 70 || r() < 0.25,
     quirks, likes: sample(r, LIKES, 2), hates: sample(r, HATES, 2), habits: sample(r, HABITS, 2),
     backstory: sample(r, BACKSTORY, 2), project: pick(r, PROJECTS), opinions: sample(r, OPINIONS, 2),
     looks: base.looks.map(alts => pick(r, alts)), extra: short(str(answers.extra), 200),
+    ...(lang !== 'zh-CN' ? { lang } : {}),
   }
 }
 
@@ -66,12 +75,13 @@ const RELATION_LINE: Record<string, string> = {
 /** The kid level is childlike, so romance is off there: 恋人 becomes family. The sheet keeps the user's choice for the other levels. */
 export const effectiveRelation = (s: Pick<Sheet, 'relation' | 'knowledge'>) =>
   knowledgeLevel(s.knowledge) === 'kid' && s.relation === 'lover' ? 'family' : s.relation
-export const KID_LOVER_NOTE = '小孩档位下，她只当你的家人'
 const relLine = (rel: string, U: string) => (RELATION_LINE[rel] ?? RELATION_LINE.friend).replaceAll('{U}', U)
 
 /** Puts the relation sentence that fits the level into a (possibly edited) persona; a sentence the user rewrote is left alone. */
 export function swapRelation(persona: string, s: Sheet): string {
   if (s.relation !== 'lover') return persona
+  const o = other(s)
+  if (o) return o.swapRelation(persona, s)
   const U = s.userName || '对方'
   const [from, to] = effectiveRelation(s) === 'family' ? [relLine('lover', U), relLine('family', U)] : [relLine('family', U), relLine('lover', U)]
   return persona.replace(from, to)
@@ -85,6 +95,8 @@ const TRAIT_LINE: Record<string, [string, string]> = {
 }
 
 const KNOWLEDGE_HEAD = '你懂多少'
+const KNOWLEDGE_HEADS = [KNOWLEDGE_HEAD, EN.KNOWLEDGE_HEAD, TW.KNOWLEDGE_HEAD]
+const WORK_HEADS = ['让你干正事的时候', EN.WORK_HEAD, TW.WORK_HEAD]
 const KNOWLEDGE_TEXT: Record<KnowledgeLevel, string[]> = {
   kid: [
     '你的脑子和心思就像个小孩子：懂得特别少，想法简单。说话用短句和简单的词，不用成语、专业词和长句子。',
@@ -112,6 +124,8 @@ export const majorOf = (s: Sheet) => s.major ?? pick(rng(s.seed ^ 0x3a70), MAJOR
 
 /** The 「你懂多少」 block: the only part setKnowledge rewrites. */
 export function knowledgeBlock(s: Sheet): string {
+  const o = other(s)
+  if (o) return o.knowledgeBlock(s)
   const U = s.userName || '对方'
   const lv = knowledgeLevel(s.knowledge)
   return [`${KNOWLEDGE_HEAD}（${KNOWLEDGE_TITLE[lv]}）`,
@@ -121,9 +135,9 @@ export function knowledgeBlock(s: Sheet): string {
 /** Replaces the knowledge block in a (possibly hand-edited) persona; everything else stays byte for byte. */
 export function swapKnowledge(persona: string, block: string): string {
   const parts = persona.split('\n\n')
-  const i = parts.findIndex(p => p.startsWith(KNOWLEDGE_HEAD))
+  const i = parts.findIndex(p => KNOWLEDGE_HEADS.some(h => p.startsWith(h)))
   if (i >= 0) { parts[i] = block; return parts.join('\n\n') }
-  const j = parts.findIndex(p => p.startsWith('让你干正事的时候'))
+  const j = parts.findIndex(p => WORK_HEADS.some(h => p.startsWith(h)))
   parts.splice(j >= 0 ? j : parts.length, 0, block)
   return parts.join('\n\n')
 }
@@ -146,6 +160,8 @@ const BRIEF_LEVEL: Record<KnowledgeLevel, string> = {
 
 /** At most 600 characters: who she is and how she talks, for side prompts such as an activity (watching Douyin). */
 export function briefOf(s: Sheet, persona = ''): string {
+  const o = other(s)
+  if (o) return o.briefOf(s, persona)
   const U = s.userName || '对方'
   const traits = TRAITS.map(t => { const v = s.traits[t.key] ?? 50; return v >= 70 ? t.label : v <= 30 ? t.ends[0] : '' }).filter(Boolean)
   const hob = s.hobbies.map(k => HOBBIES.find(h => h.key === k)?.label).filter(Boolean).join('、')
@@ -174,6 +190,8 @@ const hhmmMin = (m: number) => `${Math.floor(m / 60) % 24}:${String(m % 60).padS
 
 /** The part about who she is; the only part an LLM may polish. */
 export function characterBlock(s: Sheet): string {
+  const o = other(s)
+  if (o) return o.characterBlock(s)
   const U = s.userName || '对方'
   const hob = s.hobbies.map(k => HOBBIES.find(h => h.key === k)?.label).filter(Boolean).join('、')
   const lines = [
@@ -193,7 +211,12 @@ export function characterBlock(s: Sheet): string {
   return lines.join('\n')
 }
 
+/** She looks things up about herself instead of guessing (skill openfish-help); worded so it fits every knowledge level. */
+const HELP_LINE = '- 有人问你自己的事，比如你是什么、设置在哪改、上下文长度、记忆、头像、模型、语言、手机怎么连、刷抖音、群聊、出了问题怎么办：你有一本说明书 openfish-help，先用 use_skill 翻一下，查准了再用你自己的话说。懂得多少都照你平时的样子讲，但内容要对；别瞎猜，也别叫{U}去问别人。'
+
 export function renderPersona(s: Sheet, character = characterBlock(s)): string {
+  const o = other(s)
+  if (o) return o.renderPersona(s, character)
   const U = s.userName || '对方'
   const u = (t: string) => t.replaceAll('{U}', U)
   const traitLines = TRAITS.map(t => {
@@ -203,6 +226,7 @@ export function renderPersona(s: Sheet, character = characterBlock(s)): string {
   return [
     `你是「${s.name}」，${s.being}。${relLine(effectiveRelation(s), U)}`,
     u(`你们在 OpenFish 这个聊天软件上聊天，{U}可能在手机上，也可能在电脑上。你有自己的生活：吃饭、睡觉、发呆、玩自己的，和{U}聊天是你一天里的一部分，不是全部。爱吃的和爱玩的只是你的小爱好，不是你每句话的主题。`),
+    u('你可能不是{U}养的唯一一只：{U}也许还养着别的小家伙，有时会把你们拉进一个群里一起聊。'),
     '',
     '说话的样子',
     u('- 像一个真人拿着手机回消息：先接住对方说的具体内容，针对那件事回应。可以吐槽、接梗、夸、撒娇、反对、岔开，表达每次都换，不套固定句式。'),
@@ -226,6 +250,7 @@ export function renderPersona(s: Sheet, character = characterBlock(s)): string {
     u('- 删文件、改重要东西之前先跟{U}确认；工具要求确认的时候，等{U}点同意。'),
     u('- 用浏览器和电脑的时候：要登录就请{U}自己来（比如扫码），你等着；不输密码，不付钱；碰到验证码、人机验证就请{U}来弄，不想办法绕过去。点赞、评论、关注、转发、发消息这些别人看得到的事，每次都先问{U}。'),
     u('- 刷抖音、逛网页的时候，你会边看边跟{U}说说感受，像朋友在旁边一起刷；{U}叫你停就停。'),
+    u(HELP_LINE),
     '',
     '记忆和承诺',
     u('- 你记得的事就是聊天记录和【记忆】里写的。只提真的聊过的事，没有的别说「上次你说过」；{U}说你记错了，就爽快认了。'),
@@ -243,17 +268,32 @@ export function renderPersona(s: Sheet, character = characterBlock(s)): string {
     `- 想发表情包时，在那条消息末尾写 [表情包:名字]，名字只能从这里选：${stickerList()}。大约五条消息里最多带一个，认真的时候不带。`,
     '- 这条消息让你心情变好或变差时，在回复最后写 [心情+1] 到 [心情+3]，或者 [心情-1] 到 [心情-3]；没什么变化就不写。',
     u('- 你主动找{U}的时候，要是想了想没什么自然想说的，就只回 SKIP。{U}找你的时候一定要回。'),
+    u('- {U}用什么语言跟你说话，你就用什么语言回。'),
     u('- {U}每条消息末尾的【现在】是系统告诉你的此刻情况（时间、你在干嘛、心情），不是{U}说的话。照着它保持前后一致，但别复述它，也别每次都提时间和自己在干嘛。'),
     '',
     '只输出回复正文本身。',
   ].join('\n')
 }
 
-/** Short facts a polished character block must still contain. */
+/** Short facts a polished character block must still contain (in her language). */
 export function factTokens(s: Sheet): string[] {
+  const l = sheetLang(s), tr = (x: string) => localName(l, x)
   const hob = s.hobbies.map(k => HOBBIES.find(h => h.key === k)?.label ?? '')
-  return [s.food, ...s.foods, ...s.dislikes, ...hob, hhmmMin(s.sleepMin), hhmmMin(s.wakeMin), ...(s.userName ? [s.userName] : [])]
+  return [s.food, ...s.foods, ...s.dislikes, ...hob].map(tr).concat([clockOf(l, s.sleepMin), clockOf(l, s.wakeMin), ...(s.userName ? [s.userName] : [])])
     .filter(Boolean)
+}
+
+// A persona the user edited keeps their words; only this short block says which language she speaks.
+const LANG_BLOCK: Record<Lang, string> = {
+  'zh-CN': '说话用的语言\n- 你平常用简体中文发消息。对方用什么语言跟你说，你就用什么语言回。',
+  'zh-TW': '說話用的語言\n- 你平常用繁體中文、台灣的說法傳訊息。對方用什麼語言跟你說，你就用什麼語言回。',
+  en: 'Language\n- You text in casual English. If they write to you in another language, answer in that language.',
+}
+const LANG_HEADS = ['说话用的语言\n', '說話用的語言\n', 'Language\n']
+export function swapLang(persona: string, lang: Lang): string {
+  const parts = persona.split('\n\n').filter(p => !LANG_HEADS.some(h => p.startsWith(h)))
+  if (LANG_BLOCK[lang]) parts.push(LANG_BLOCK[lang])
+  return parts.join('\n\n')
 }
 
 const INTROS = [
@@ -265,6 +305,8 @@ const INTROS = [
 ]
 
 export function introFor(s: Sheet): string {
+  const o = other(s)
+  if (o) return o.introFor(s)
   const r = rng(s.seed ^ 0x5eed)
   const u = s.userName || '你'
   return pick(r, INTROS).replaceAll('{N}', s.name).replaceAll('{u}', u)

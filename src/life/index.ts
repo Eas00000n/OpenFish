@@ -1,13 +1,16 @@
 // Her life: persona, onboarding, day, mood, sleep, proactive messages, reply shaping.
-import type { Activity, App, LifeApi, LifeEvent, MemoryItem, PetProfile, PetStatus } from '../types.ts'
-import { CRISIS_NOTE, LOW_NOTE, RECENT_NOTE, crisis, low, optIn, optOut } from './care.ts'
+import type { Activity, App, Lang, LifeApi, LifeEvent, MemoryItem, PetProfile, PetStatus } from '../types.ts'
+import { LANGS, resolveLang, t, tFor } from '../i18n/index.ts'
+import { careNote, crisis, low, optIn, optOut, urgent } from './care.ts'
 import { type Block, type DayPlan, planDay } from './day.ts'
-import { KID_LOVER_NOTE, type Sheet, briefOf, buildSheet, characterBlock, effectiveRelation, factTokens, hasOldKnowledge, introFor, knowledgeBlock, renderPersona, swapKnowledge, swapRelation } from './persona.ts'
+import { type Sheet, briefOf, buildSheet, characterBlock, effectiveRelation, factTokens, hasOldKnowledge, introFor, knowledgeBlock, renderPersona, sheetLang, swapKnowledge, swapLang, swapRelation } from './persona.ts'
 import { HOBBIES } from './presets/index.ts'
 import { type Level, type ProRecord, chooseReason, gate } from './proactive.ts'
 import { type KnowledgeLevel, knowledgeLevel, questions } from './questions.ts'
 import { shape } from './shape.ts'
-import { DAY, HOUR, MIN, WEEK, at, clamp, dayKey, gapText, hash, hhmm, prevKey } from './util.ts'
+import { DAY, HOUR, MIN, at, clamp, dayKey, gapPhrase, hash, hhmm, noteDate, prevKey } from './util.ts'
+import { NOTE, POLISH, localName, polishHead } from './lang/index.ts'
+import { lc } from './persona-en.ts'
 
 export interface LifeOpts { now?: () => number; random?: () => number }
 /** Who she is in at most 600 characters, for side prompts (the activity's own context). Reads the saved pet; works before createLife too. */
@@ -32,6 +35,8 @@ export interface Life extends LifeApi {
   setAvatar(urlOrEmoji: string): PetProfile
   knowledge(): KnowledgeLevel
   setKnowledge(level: KnowledgeLevel): string
+  lang(): Lang
+  setLang(lang: Lang): string
 }
 
 interface State {
@@ -43,7 +48,7 @@ const FRESH: State = { affection: 55, mood: 0, moodAt: 0, wokeAt: 0, drowsyUntil
   crisisAt: 0, lowAt: 0, optedOut: false, affDay: '', affToday: 0, nextProAt: 0, bornAt: 0 }
 const AFFECTION_START: Record<string, number> = { friend: 58, roommate: 55, childhood: 65, pet: 62, lover: 72 }
 const DEFAULT_SEED = 20261217
-const URGENT_RE = /帮我|帮忙|急|救命|快点|马上|查一下|搜一下|看一下|文件|出事|怎么办/
+const PERSONA_VERSION = 3 // 3: the help line, other pets and group chats, answering in the user's language
 const CHAT_SHOW = 3 * MIN
 const STAY_AWAKE = 40 * MIN
 
@@ -66,7 +71,20 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   migratePersona()
   let S: State = { ...FRESH, ...getKv<Partial<State>>('state', {}) }
   const save = () => setKv('state', S)
-  const U = () => sheet.userName || '你'
+  /** Her language: the pet's config, else the sheet; a pet from before round 3 speaks zh-CN, an unhatched egg the UI language. */
+  function lang(): Lang {
+    const c = app.config.get() as { lang?: string; ui?: { language?: string } }
+    if (c.lang && (LANGS as string[]).includes(c.lang)) return c.lang as Lang
+    if (getKv('profile', null)) return sheetLang(sheet)
+    return resolveLang(c.ui?.language)
+  }
+  const tl = (zh: string, vars?: Record<string, string | number>) => tFor(lang(), zh, vars)
+  // A pet hatched before languages existed speaks zh-CN, whatever language a fresh config guessed for it (once).
+  if (getKv('profile', null) && !sheet.lang && !getKv('langChecked', false)) {
+    try { if ((app.config.get() as { lang?: string }).lang !== 'zh-CN') app.config.patch({ lang: 'zh-CN' }) } catch { /* core may own this */ }
+    setKv('langChecked', true)
+  }
+  const U = () => sheet.userName || tl('你')
   const busy = new Map<string, string>()
   let typing = false
   let timer: ReturnType<typeof setInterval> | undefined
@@ -76,12 +94,19 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
 
   /** Round-1 personas: an untouched one gets the new template around its own character block; an edited one only a new knowledge block, if that block is still the old template. */
   function migratePersona() {
-    if (getKv('personaVersion', 1) >= 2) return
+    const v = getKv<number>('personaVersion', 1)
+    if (v >= PERSONA_VERSION) return
+    if (v === 2) {
+      // an untouched persona is rendered again; one the user edited is theirs and stays as it is
+      if (getKv('persona', null) && !getKv('personaEdited', false)) setKv('persona', renderPersona(sheet, characterFor(sheet) ?? undefined))
+      setKv('personaVersion', PERSONA_VERSION)
+      return
+    }
     const old = getKv<string | null>('persona', null)
     if (old) {
       const parts = old.split('\n\n')
-      const ci = parts.findIndex(p => p.startsWith('关于你自己'))
-      const ki = parts.findIndex(p => p.startsWith('你懂多少'))
+      const ci = parts.findIndex(p => p.startsWith('关于你自己')) // i18n-ok: reads the old zh-CN persona
+      const ki = parts.findIndex(p => p.startsWith('你懂多少')) // i18n-ok
       if (!getKv('personaEdited', false) && ci >= 0 && ki > ci) {
         const character = parts.slice(ci, ki).join('\n\n')
         setKv('character', character)
@@ -89,22 +114,54 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       } else setKv('persona', swapRelation(hasOldKnowledge(old) ? swapKnowledge(old, knowledgeBlock(sheet)) : old, sheet))
     }
     setKv('sheet', sheet)
-    setKv('personaVersion', 2)
+    setKv('personaVersion', PERSONA_VERSION)
+  }
+
+  /** The (maybe polished) character block, if it was written in the sheet's language. */
+  function characterFor(s: Sheet): string | null {
+    const c = getKv<string | null>('character', null)
+    return c && getKv('characterLang', 'zh-CN') === sheetLang(s) ? c : null
+  }
+
+  /** Brings sheet and persona to her current language. Called when the persona is read, i.e. when a segment starts. */
+  function syncLang() {
+    const l = lang()
+    if (sheetLang(sheet) === l || !getKv('profile', null)) return
+    const was = sheetLang(sheet)
+    const { lang: _, ...rest } = sheet
+    sheet = l === 'zh-CN' ? rest : { ...rest, lang: l }
+    setKv('sheet', sheet)
+    plans.clear()
+    const p = getKv<string | null>('persona', null)
+    if (p && getKv('personaEdited', false)) setKv('persona', swapLang(p, l))
+    else if (p) setKv('persona', renderPersona(sheet, characterFor(sheet) ?? undefined))
+    const prof = getKv<PetProfile | null>('profile', null)
+    // a name the user picked stays; the default one follows her language
+    const swap = (cur: string, zh: string) => (cur === localName(was, zh) ? localName(l, zh) : cur)
+    if (prof) setKv('profile', { ...prof, name: swap(prof.name, sheet.name), species: swap(prof.species, sheet.species), tagline: taglineFor(sheet) })
+  }
+
+  function taglineFor(s: Sheet): string {
+    const l = sheetLang(s)
+    const hob = s.hobbies.slice(0, 2).map(k => HOBBIES.find(h => h.key === k)?.label).filter(Boolean).map(x => l === 'en' ? lc(tFor(l, x!)) : tFor(l, x!))
+    const base = tFor(l, '爱吃{food}的{species}', { food: localName(l, s.food), species: localName(l, s.species) })
+    return hob.length ? tFor(l, '{base}，喜欢{hobbies}', { base, hobbies: hob.join(tFor(l, '和')) }) : base
   }
 
   // ---------- the day ----------
   // 「到点就睡觉」 off: she keeps no sleeping hours; her sleep blocks become ordinary awake time
   const respectSleep = () => app.config.get().human?.respectSleep !== false
-  const stayUp = (b: Block): Block => b.asleep ? { start: b.start, end: b.end, scene: 'phone', text: b.end - b.start >= 3 * HOUR ? '熬夜刷手机' : '躺着刷手机' } : b
+  const stayUp = (b: Block): Block => b.asleep ? { start: b.start, end: b.end, scene: 'phone', text: b.end - b.start >= 3 * HOUR ? tl('熬夜刷手机') : tl('躺着刷手机') } : b
   const plans = new Map<string, DayPlan>()
   const planFor = (key: string) => {
     const up = !respectSleep()
-    let p = plans.get(key + (up ? ':up' : ''))
+    const id = key + (up ? ':up' : '') + ':' + lang()
+    let p = plans.get(id)
     if (!p) {
       if (plans.size > 20) plans.clear()
       p = planDay(sheet, key)
       if (up) p = { ...p, blocks: p.blocks.map(stayUp) }
-      plans.set(key + (up ? ':up' : ''), p)
+      plans.set(id, p)
     }
     return p
   }
@@ -126,7 +183,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       if (b.asleep && b.end - b.start < 3 * HOUR) { e = Math.min(92, e + hrs * 20); h += hrs * 2 }
       else if (b.asleep) { e += (95 - e) * ((end - b.start) / (b.end - b.start)); h += hrs * 2 }
       else { e -= hrs * drain; h += hrs * 7 }
-      if (end === b.end && b.meal) h = b.meal === '夜宵' ? h - 25 : 12
+      if (end === b.end && b.meal) h = b.meal === '夜宵' ? h - 25 : 12 // i18n-ok: meal id
       if (end === b.end && b.scene === 'snack' && !b.meal) h -= 20
     }
     if (block.asleep && S.wokeAt >= block.start) e -= 12
@@ -145,13 +202,13 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   const isAsleep = (t: number) => { const { block } = where(t); return !!block.asleep && !awakeOverride(t, block) }
 
   function moodWord(v: ReturnType<typeof vitals>): [string, string] {
-    if (v.plan.sick && !v.block.asleep) return ['生病了，蔫蔫的', '🤒']
-    if (v.block.asleep && S.wokeAt >= v.block.start && v.mood < 60) return ['被吵醒，有点起床气', '😤']
-    if (S.crisisAt && now() - S.crisisAt < DAY) return ['担心你', '🥺']
-    if (v.energy < 22) return ['困', '😪']
-    if (v.hunger > 80) return ['饿了', '🤤']
-    return v.mood >= 80 ? ['特别开心', '😆'] : v.mood >= 65 ? ['心情不错', '😊'] : v.mood >= 50 ? ['还行', '🙂']
-      : v.mood >= 38 ? ['有点蔫', '😑'] : v.mood >= 25 ? ['不太开心', '😕'] : ['很低落', '😞']
+    if (v.plan.sick && !v.block.asleep) return [tl('生病了，蔫蔫的'), '🤒']
+    if (v.block.asleep && S.wokeAt >= v.block.start && v.mood < 60) return [tl('被吵醒，有点起床气'), '😤']
+    if (S.crisisAt && now() - S.crisisAt < DAY) return [tl('担心你'), '🥺']
+    if (v.energy < 22) return [tl('困'), '😪']
+    if (v.hunger > 80) return [tl('饿了'), '🤤']
+    return v.mood >= 80 ? [tl('特别开心'), '😆'] : v.mood >= 65 ? [tl('心情不错'), '😊'] : v.mood >= 50 ? [tl('还行'), '🙂']
+      : v.mood >= 38 ? [tl('有点蔫'), '😑'] : v.mood >= 25 ? [tl('不太开心'), '😕'] : [tl('很低落'), '😞']
   }
 
   function status(): PetStatus {
@@ -168,22 +225,23 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     if (doingAct) {
       activity = doingAct.kind === 'douyin' ? 'phone' : 'game_pc'; since = doingAct.startedAt
       text = actText(doingAct)
-    } else if (busyWith) { activity = 'game_pc'; text = `在电脑前帮${U()}干活`; since = t }
-    else if (asleep) { activity = 'sleep'; text = nap ? '在睡午觉' : '在睡觉' }
+    } else if (busyWith) { activity = 'game_pc'; text = tl('在电脑前帮{U}干活', { U: U() }); since = t }
+    else if (asleep) { activity = 'sleep'; text = nap ? tl('在睡午觉') : tl('在睡觉') }
     else if (block.asleep) {
       const night = new Date(t).getHours() < 7 || new Date(t).getHours() >= 22
-      activity = night && !nap ? 'grumpy' : 'wake'; text = night && !nap ? '被吵醒了，迷迷糊糊的' : '刚被叫醒'; since = S.wokeAt
-    } else if (chatting) { activity = 'phone'; text = `在跟${U()}聊天`; since = Math.max(S.lastUserTs, S.lastPetTs) }
+      activity = night && !nap ? 'grumpy' : 'wake'; text = night && !nap ? tl('被吵醒了，迷迷糊糊的') : tl('刚被叫醒'); since = S.wokeAt
+    } else if (chatting) { activity = 'phone'; text = tl('在跟{U}聊天', { U: U() }); since = Math.max(S.lastUserTs, S.lastPetTs) }
     return { activity, text, mood, moodEmoji, energy: v.energy, hunger: v.hunger, affection: Math.round(S.affection),
       asleep: asleep && !busyWith && !doingAct, since, until: doingAct ? undefined : asleep || !busyWith ? block.end : undefined,
       ...(busyWith ? { busyWith } : {}) }
   }
 
   function actText(a: Activity): string {
-    const what = a.kind === 'douyin' ? '刷抖音' : a.kind === 'browse' ? '上网' : `用${U()}的电脑`
-    if (a.state === 'waiting_user') return a.kind === 'douyin' ? `在等${U()}扫码登录抖音` : `${what}，在等${U()}帮一下忙`
-    if (a.state === 'starting') return a.kind === 'douyin' ? '打开抖音，准备刷一会儿' : `准备${what}`
-    return a.kind === 'douyin' ? '在刷抖音，边看边跟你说' : a.kind === 'browse' ? '在电脑上逛网页' : `在${U()}的电脑上帮忙`
+    const u = { U: U() }
+    const what = a.kind === 'douyin' ? tl('刷抖音') : a.kind === 'browse' ? tl('上网') : tl('用{U}的电脑', u)
+    if (a.state === 'waiting_user') return a.kind === 'douyin' ? tl('在等{U}扫码登录抖音', u) : tl('{what}，在等{U}帮一下忙', { ...u, what })
+    if (a.state === 'starting') return a.kind === 'douyin' ? tl('打开抖音，准备刷一会儿') : tl('准备{what}', { what })
+    return a.kind === 'douyin' ? tl('在刷抖音，边看边跟你说') : a.kind === 'browse' ? tl('在电脑上逛网页') : tl('在{U}的电脑上帮忙', u)
   }
 
   function emitStatus(force = false) {
@@ -201,7 +259,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const { plan } = where(t)
     const planned = plan.blocks.filter(b => b.start <= t && !(b.asleep && b === plan.blocks.at(-1) && t < b.start))
       .flatMap(b => {
-        const e = [{ ts: b.start, text: b.asleep ? (b.end - b.start < 3 * HOUR ? '睡了个午觉' : '睡觉了') : b.text, activity: b.scene }]
+        const e = [{ ts: b.start, text: b.asleep ? (b.end - b.start < 3 * HOUR ? tl('睡了个午觉') : tl('睡觉了')) : b.text, activity: b.scene }]
         const evAt = b.start + Math.round((b.end - b.start) * 0.4)
         if (b.event && evAt <= t) e.push({ ts: evAt, text: b.event, activity: b.scene })
         return e
@@ -213,29 +271,30 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   // ---------- notes and shaping ----------
   function nowNote(): string {
     const t = now()
-    const d = new Date(t)
+    const l = lang()
+    const N = NOTE[l]
     const v = vitals(t)
     // answering a message: the gap before it; speaking first: the gap since anyone last said something
     const from = t - S.lastUserTs < 5 * MIN ? S.gapFrom : Math.max(S.lastUserTs, S.lastPetTs)
-    const gap = from ? `，距上次聊天${gapText(t - from)}` : '，你们第一次聊天'
+    const gap = from ? gapPhrase(l, t - from) : tl('，你们第一次聊天')
     const woken = v.block.asleep && S.wokeAt >= v.block.start
-    const doing = act && act.state !== 'paused' ? `你${actText(act).replace(/^在/, '正在').replace('跟你说', '跟' + U() + '说')}`
-      : woken ? (v.block.end - v.block.start < 3 * HOUR ? '你在睡午觉，被消息叫醒了' : '你本来在睡觉，被消息吵醒了') : `你在${v.block.text.replace(/^在/, '')}`
+    const doing = act && act.state !== 'paused' ? N.acting(actText(act), U())
+      : woken ? (v.block.end - v.block.start < 3 * HOUR ? tl('你在睡午觉，被消息叫醒了') : tl('你本来在睡觉，被消息吵醒了')) : N.doing(v.block.text)
     const [mood] = moodWord(v)
-    const extras = [v.energy < 25 && !woken ? '有点困' : '', v.hunger > 75 ? '有点饿' : ''].filter(Boolean)
-    const lines = [`【现在】${d.getMonth() + 1}月${d.getDate()}日 周${WEEK[d.getDay()]} ${hhmm(t)}${gap}。${doing}，心情：${mood.replace(/^心情/, '')}${extras.length ? '，' + extras.join('、') : ''}。`]
+    const extras = [v.energy < 25 && !woken ? tl('有点困') : '', v.hunger > 75 ? tl('有点饿') : ''].filter(Boolean)
+    const lines = [N.now(noteDate(l, t), hhmm(t), gap, doing, mood, extras)]
     if (from && t - from > 2 * HOUR) {
       const lat = v.plan.lately
-      const into = [sheet.hobbies.some(h => h === 'anime' || h === 'drama') ? `在追《${lat.anime}》` : '',
-        sheet.hobbies.some(h => h === 'game' || h === 'pcgame') ? `在玩《${lat.game}》` : `常听${lat.music}`].filter(Boolean)
+      const into = [sheet.hobbies.some(h => h === 'anime' || h === 'drama') ? N.watching(tl(lat.anime)) : '',
+        sheet.hobbies.some(h => h === 'game' || h === 'pcgame') ? N.playing(tl(lat.game)) : N.listening(tl(lat.music))].filter(Boolean)
       const ev = v.plan.blocks.filter(b => b.event && b.end <= t).at(-1)
-      lines.push(`这阵子${into.join('，')}。${ev ? `今天早些时候：${ev.event}。` : ''}`)
+      lines.push(N.lately(into, ev?.event))
     }
-    if (t < S.drowsyUntil) lines.push('你还迷迷糊糊的：回得短一点，可以有点起床气；但对方真有急事、让你干活或者情绪不好时，马上清醒过来好好回。')
+    if (t < S.drowsyUntil) lines.push(N.drowsy)
     const said = S.lastUserText
-    if (crisis(said) && t - S.crisisAt < 10 * MIN) lines.push(CRISIS_NOTE)
-    else if (S.crisisAt && t - S.crisisAt < DAY) lines.push(RECENT_NOTE)
-    else if (low(said) && t - S.lowAt < 10 * MIN) lines.push(LOW_NOTE)
+    if (crisis(said) && t - S.crisisAt < 10 * MIN) lines.push(careNote(l, 'crisis'))
+    else if (S.crisisAt && t - S.crisisAt < DAY) lines.push(careNote(l, 'recent'))
+    else if (low(said) && t - S.lowAt < 10 * MIN) lines.push(careNote(l, 'low'))
     return lines.join('\n')
   }
 
@@ -244,7 +303,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const t = now()
     const prev = Math.max(S.lastUserTs, S.lastPetTs)
     if (t - prev > 90_000 || !S.gapFrom) S.gapFrom = prev // a burst of messages keeps the gap from before it
-    if (prev && t - prev > HOUR) diary(`和${U()}聊天`, 'phone', t)
+    if (prev && t - prev > HOUR) diary(tl('和{U}聊天', { U: U() }), 'phone', t)
     if (crisis(text)) S.crisisAt = t
     else if (low(text)) S.lowAt = t
     if (optOut(text)) S.optedOut = true
@@ -252,11 +311,11 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const { block } = where(t)
     if (block.asleep && !awakeOverride(t, block)) {
       // a message wakes her: drowsy and slow, unless it is urgent
-      const urgent = crisis(text) || low(text) || URGENT_RE.test(text)
+      const hurry = crisis(text) || low(text) || urgent(text)
       S.wokeAt = t
-      S.drowsyUntil = urgent ? 0 : t + 10 * MIN
-      if (block.end - block.start >= 3 * HOUR) diary(`睡着的时候被${U()}的消息叫醒了`, 'grumpy', t)
-    } else if (URGENT_RE.test(text) || crisis(text)) S.drowsyUntil = 0
+      S.drowsyUntil = hurry ? 0 : t + 10 * MIN
+      if (block.end - block.start >= 3 * HOUR) diary(tl('睡着的时候被{U}的消息叫醒了', { U: U() }), 'grumpy', t)
+    } else if (urgent(text) || crisis(text)) S.drowsyUntil = 0
     const day = dayKey(t)
     if (S.affDay !== day) { S.affDay = day; S.affToday = 0 }
     if (S.affToday < 4) { S.affection = clamp(S.affection + 0.4); S.affToday += 0.4 }
@@ -270,7 +329,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const t = now()
     const out = shape(raw, {
       typingSpeed: app.config.get().human?.typingSpeed ?? 9, rand,
-      serious: !!S.crisisAt && t - S.crisisAt < DAY, drowsy: t < S.drowsyUntil,
+      serious: !!S.crisisAt && t - S.crisisAt < DAY, drowsy: t < S.drowsyUntil, lang: lang(),
     })
     if (out.moodDelta) {
       const decay = S.moodAt ? 0.5 ** ((t - S.moodAt) / (4 * HOUR)) : 0
@@ -302,7 +361,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const later = (a: number, b: number) => { S.nextProAt = t + (a + rand() * (b - a)) * MIN; save() }
     if (why) return later(20, 45)
     if (rand() < 0.5) return later(10, 30) // so she doesn't write the minute the gate opens
-    const reason = chooseReason({ now: t, rand, U: sheet.userName || '对方', lastTalk: Math.max(S.lastUserTs, S.lastPetTs), crisisAt: S.crisisAt,
+    const reason = chooseReason({ now: t, rand, lang: lang(), U: sheet.userName || tl('对方'), lastTalk: Math.max(S.lastUserTs, S.lastPetTs), crisisAt: S.crisisAt,
       history, memories: memories(), todayEvents: plan.blocks.filter(b => b.event && b.end <= t).map(b => b.event!), doing: block.text })
     proRunning = true
     let status: ProRecord['status'] = 'fail', text = ''
@@ -314,7 +373,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       app.log('life', '主动消息没发出去', String(e))
     } finally { proRunning = false }
     db.prepare('insert into life_proactive(ts, status, reason, ref, text) values(?, ?, ?, ?, ?)').run(t, status, reason.kind, reason.ref ?? null, text)
-    if (status === 'sent') { diary(`主动找${U()}说话`, 'phone', t); S.lastPetTs = Math.max(S.lastPetTs, t) }
+    if (status === 'sent') { diary(tl('主动找{U}说话', { U: U() }), 'phone', t); S.lastPetTs = Math.max(S.lastPetTs, t) }
     later(30, 60)
   }
 
@@ -328,14 +387,14 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       if (e.run.state === 'running') busy.set(e.run.id, e.run.label)
       else {
         busy.delete(e.run.id)
-        if (e.run.state === 'ok') diary(`帮${U()}${e.run.label}`, 'game_pc', e.run.endedAt ?? now())
+        if (e.run.state === 'ok') diary(tl('帮{U}{what}', { U: U(), what: e.run.label }), 'game_pc', e.run.endedAt ?? now())
       }
       emitStatus()
     } else if (e.type === 'activity') {
       const a = e.activity
       if (ACTIVE.includes(a.state)) act = a
       else if (!act || act.id === a.id) {
-        if (act && a.state !== 'error') diary(a.kind === 'douyin' ? '刷了一会儿抖音' : a.kind === 'browse' ? '在电脑上逛了一会儿网页' : `用${U()}的电脑帮了个忙`,
+        if (act && a.state !== 'error') diary(a.kind === 'douyin' ? tl('刷了一会儿抖音') : a.kind === 'browse' ? tl('在电脑上逛了一会儿网页') : tl('用{U}的电脑帮了个忙', { U: U() }),
           a.kind === 'douyin' ? 'phone' : 'game_pc', a.endedAt ?? now())
         act = null
       }
@@ -352,7 +411,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     try {
       const r = await app.llm.chat({
         purpose: 'life.persona', thinking: 'off', maxTokens: 1500, signal: ctl.signal,
-        messages: [{ role: 'system', content: POLISH }, { role: 'user', content: `她是${s.species}，名字叫${s.name}。\n\n${orig}` }],
+        messages: [{ role: 'system', content: POLISH[sheetLang(s)] }, { role: 'user', content: tFor(sheetLang(s), '她是{species}，名字叫{name}。', { species: localName(sheetLang(s), s.species), name: localName(sheetLang(s), s.name) }) + `\n\n${orig}` }],
       })
       const out = typeof r.message.content === 'string' ? r.message.content : ''
       return validPolish(orig, out, s)
@@ -364,19 +423,20 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
 
   async function hatch(answers: Record<string, unknown>) {
     const seed = Math.floor(rand() * 2 ** 32) >>> 0
-    const s = buildSheet(answers ?? {}, seed)
+    const want = String(answers?.lang ?? '')
+    const l: Lang = (LANGS as string[]).includes(want) ? want as Lang : lang()
+    const s = buildSheet(answers ?? {}, seed, l)
     const character = (await polish(s)) ?? characterBlock(s)
     sheet = s
     plans.clear()
     const t = now()
     S = { ...FRESH, affection: AFFECTION_START[effectiveRelation(s)] ?? 60, bornAt: t, nextProAt: t + 3 * HOUR }
-    const hob = s.hobbies.slice(0, 2).map(k => HOBBIES.find(h => h.key === k)?.label).filter(Boolean)
-    const profile: PetProfile = { name: s.name, species: s.species, avatar: s.presetKey === 'dafeifish' ? '/art/avatar.webp' : s.emoji, userName: s.userName, bornAt: t,
-      tagline: `爱吃${s.food}的${s.species}${hob.length ? '，喜欢' + hob.join('和') : ''}` }
+    const profile: PetProfile = { name: localName(l, s.name), species: localName(l, s.species), avatar: s.presetKey === 'dafeifish' ? '/art/avatar.webp' : s.emoji, userName: s.userName, bornAt: t,
+      tagline: taglineFor(s) }
     setKv('sheet', s); setKv('answers', answers ?? {}); setKv('persona', renderPersona(s, character)); setKv('personaEdited', false)
-    setKv('character', character)
+    setKv('character', character); setKv('characterLang', l); setKv('personaVersion', PERSONA_VERSION); setKv('langChecked', true)
     setKv('profile', profile); save()
-    try { app.config.patch({ onboarded: true }) } catch { /* core may own this */ }
+    try { app.config.patch({ onboarded: true, lang: l }) } catch { /* core may own this */ }
     emitStatus(true)
     return { profile, intro: introFor(s) }
   }
@@ -385,10 +445,10 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     questions,
     hatch,
     profile: () => getKv<PetProfile | null>('profile', null),
-    persona: () => getKv<string | null>('persona', null) ?? renderPersona(sheet),
+    persona: () => { syncLang(); return getKv<string | null>('persona', null) ?? renderPersona(sheet) },
     editPersona(text: string) {
       const v = (text ?? '').trim()
-      setKv('persona', v || renderPersona(sheet, getKv<string | null>('character', null) ?? undefined))
+      setKv('persona', v || renderPersona(sheet, characterFor(sheet) ?? undefined))
       setKv('personaEdited', !!v)
     },
     knowledge: () => sheet.knowledge,
@@ -397,16 +457,24 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       setKv('sheet', sheet)
       const p = getKv<string | null>('persona', null)
       if (p) setKv('persona', swapRelation(swapKnowledge(p, knowledgeBlock(sheet)), sheet))
-      const note = effectiveRelation(sheet) === 'family' ? KID_LOVER_NOTE : ''
+      const note = effectiveRelation(sheet) === 'family' ? t('小孩档位下，她只当你的家人') : ''
       if (note) app.log('life', note)
       return note
     },
+    lang,
+    setLang(l: Lang) {
+      if (!(LANGS as string[]).includes(l)) throw new Error(t('不认识这种语言'))
+      if (l === lang() && sheetLang(sheet) === l) return ''
+      try { app.config.patch({ lang: l }) } catch { /* core may own this */ }
+      if (!getKv('profile', null)) return ''
+      return getKv('personaEdited', false) ? t('她以后用这种语言说话；你改过的人设留着，只加了一段说明说话语言') : t('她以后用这种语言说话，下一段聊天开始时生效')
+    },
     setAvatar(urlOrEmoji: string) {
       const p = getKv<PetProfile | null>('profile', null)
-      if (!p) throw new Error('她还没孵出来，先完成孵化再换头像')
+      if (!p) throw new Error(t('她还没孵出来，先完成孵化再换头像'))
       const v = String(urlOrEmoji ?? '').trim()
       const ok = /^\/(art|files)\/[\w./-]{1,200}$/.test(v) && !v.includes('..') || (v.length > 0 && v.length <= 16 && !/[<>"'\s/]/.test(v))
-      if (!ok) throw new Error('这个头像用不了，换一张试试')
+      if (!ok) throw new Error(t('这个头像用不了，换一张试试'))
       const next = { ...p, avatar: v }
       setKv('profile', next)
       return next
@@ -429,24 +497,16 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   }
 }
 
-const POLISH = `你在帮人整理一个聊天角色的设定。下面是这个角色「关于你自己」那一段，是用模板拼出来的，读起来有点生硬，个别地方可能互相矛盾（比如最后「还特别交代了」那条和前面冲突）。
-请把它改写得像在描述同一个活生生的人：
-- 保留每一条事实：吃的、不吃的、爱好、作息的具体时间、小毛病、喜好、看法、旧事、长相、家人，一个都不能丢，名字和具体的词原样保留（作息时间写成一样的数字）。
-- 「还特别交代了」的内容最重要：和前面冲突时以它为准，把它自然地融进相应的条目里。
-- 保持原来的格式：第一行是「关于你自己（别人问起或者话题刚好聊到时才说，平时不用主动提）」，后面每条以「- 」开头。保留每条里「偶尔提」「被问到才说」这类限制。
-- 只描述她，不要写她会说的台词或例句，不要加新的规则，不要加引号里的话，长度和原来差不多。
-只输出改写后的这一段。`
-
 /** The polished block, or null if it lost facts, changed shape or grew placeholders. */
 export function validPolish(orig: string, out: string, s: Sheet): string | null {
   const text = out.replace(/^```\w*\n?|```$/g, '').trim()
-  if (!text.startsWith('关于你自己')) return null
+  if (!text.startsWith(polishHead(sheetLang(s)))) return null
   const items = (x: string) => x.split('\n').filter(l => l.startsWith('- ')).length
   if (items(text) < items(orig) - 1) return null
   if (text.length < orig.length * 0.75 || text.length > orig.length * 1.5) return null
   if (factTokens(s).filter(f => orig.includes(f)).some(f => !text.includes(f))) return null
-  if (/[{}<>]|TODO|示例|例如|比如说|\bAI\b/.test(text)) return null
-  const quotes = (x: string) => (x.match(/「/g) ?? []).length
+  if (/[{}<>]|TODO|示例|例如|比如说|範例|\bAI\b|for example|e\.g\./i.test(text)) return null
+  const quotes = (x: string) => (x.match(/[「"“]/g) ?? []).length
   if (quotes(text) > quotes(orig) + 1) return null
   return text
 }

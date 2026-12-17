@@ -1,4 +1,6 @@
 // Small shared helpers: a seeded random generator and local-time arithmetic.
+import type { Lang } from '../types.ts'
+import { tFor } from '../i18n/index.ts'
 
 export function hash(s: string): number {
   let h = 2166136261
@@ -36,7 +38,7 @@ export const clamp = (x: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, 
 export const MIN = 60_000
 export const HOUR = 3_600_000
 export const DAY = 86_400_000
-export const WEEK = '日一二三四五六'
+export const WEEK = '日一二三四五六' // i18n-ok: weekday digits for the zh note
 
 /** Her day starts at 05:00 local: up past midnight still belongs to the previous day. */
 export const DAY_START_H = 5
@@ -65,9 +67,28 @@ export function prevKey(key: string): string {
 export const pad = (n: number) => String(n).padStart(2, '0')
 export const hhmm = (ts: number) => { const d = new Date(ts); return `${pad(d.getHours())}:${pad(d.getMinutes())}` }
 
-export function gapText(ms: number): string {
-  if (ms < 3 * MIN) return '刚刚还在聊'
-  if (ms < HOUR) return `${Math.round(ms / MIN)} 分钟`
-  if (ms < DAY) return `${Math.round(ms / HOUR)} 小时`
-  return `${Math.round(ms / DAY)} 天`
+export function gapText(ms: number, lang: Lang = 'zh-CN'): string {
+  if (ms < 3 * MIN) return tFor(lang, '刚刚还在聊')
+  if (ms < HOUR) return tFor(lang, '{n} 分钟', { n: Math.round(ms / MIN) })
+  if (ms < DAY) return tFor(lang, '{n} 小时', { n: Math.round(ms / HOUR) })
+  return tFor(lang, '{n} 天', { n: Math.round(ms / DAY) })
+}
+
+/** 「，距上次聊天5 小时」 for the 【现在】 note. */
+export function gapPhrase(lang: Lang, ms: number): string {
+  return ms < 3 * MIN ? tFor(lang, '，刚刚还在聊') : tFor(lang, '，距上次聊天{gap}', { gap: gapText(ms, lang) })
+}
+
+/** 12月17日 周三 / Wed, Dec 17 */
+export function noteDate(lang: Lang, ts: number): string {
+  const d = new Date(ts)
+  if (lang === 'en') return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+  return tFor(lang, '{m}月{d}日 周{w}', { m: d.getMonth() + 1, d: d.getDate(), w: WEEK[d.getDay()] })
+}
+
+/** Minute of day (may pass 1440) as a clock time: 0:15 / 12:15am */
+export function clockOf(lang: Lang, m: number): string {
+  const h = Math.floor(m / 60) % 24, mm = String(m % 60).padStart(2, '0')
+  if (lang !== 'en') return `${h}:${mm}`
+  return `${h % 12 || 12}${mm === '00' ? '' : ':' + mm}${h < 12 ? 'am' : 'pm'}`
 }

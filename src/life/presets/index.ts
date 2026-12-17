@@ -163,3 +163,31 @@ export const STICKERS: Record<string, string> = {
   meh: '无语', sleepy: '困', hungry: '饿', cold: '好冷', sick: '不舒服', please: '拜托', thanks: '谢谢', thumbsup: '点赞',
   roger: '收到', cheer: '加油', peek: '偷看', runaway: '溜了', slack: '摸鱼', missyou: '想你',
 }
+
+// her day (day.ts). Like every pool here these are zh-CN keys; ../lang/ holds the zh-TW and English texts.
+export const DAY_TEXT = {
+  GENERIC: {
+    phone: ['躺着刷手机', '刷短视频，刷得停不下来', '在网上逛来逛去，最后什么也没买', '窝在被子里玩手机'],
+    tidy: ['收拾房间', '洗衣服、晾衣服', '把桌子收拾了一下', '拖了一遍地'],
+    window: ['坐在窗边发呆', '趴在窗边看外面'],
+  } as Record<string, string[]>,
+  BREAKFAST: ['煎了个蛋配吐司', '喝了碗粥', '啃了个面包', '吃了{foods}', '煮了碗面', '吃了个饭团'],
+  LUNCH: ['吃了{food}', '点了外卖，吃的盖浇饭', '煮了碗面', '吃了{foods}', '做了番茄炒蛋盖饭', '吃了碗馄饨'],
+  DINNER: ['吃了{food}', '一个人煮了小火锅', '炒了两个家常菜', '点了麻辣烫', '吃了咖喱饭', '煮了饺子'],
+  sickLying: ['裹着被子躺着', '鼻子堵着，抱着纸巾盒', '迷迷糊糊地躺着'],
+  sickPhone: '躺着刷手机，没什么精神',
+  lyingPhone: '躺着刷手机',
+  cooking: ['在厨房做{meal}', '在做{meal}，锅里滋滋响'],
+  sickMeal: '{meal}只喝了点粥',
+  wakeSick: '醒了，嗓子疼，头也有点晕',
+  cantGetUp: '起不来', // a quirk that makes her mornings slow
+  wakeLate: ['闹钟响了好几遍才爬起来', '醒了又赖了一会儿床'],
+  wake: ['刚醒，在床上伸懒腰', '醒了，坐在床上发呆'],
+  breakfast: '早饭', brunch: '早午饭', lunch: '午饭', dinner: '晚饭', late: '夜宵', // also the ids in Block.meal
+  sickNap: '睡了一大觉', nap: '睡午觉',
+  sickSnack: '喝了杯热水', snack: '吃了点{snack}',
+  lateSnack: '饿了，偷偷吃了点{snack}当夜宵',
+  bedPhone: ['洗漱完躺在床上刷手机', '关了灯，抱着枕头玩一会儿手机'],
+  sleeping: '在睡觉',
+  moods: ['生病了，没什么精神', '有点蔫，说不上为什么', '心情特别好', '平平常常', '心情不错'],
+}

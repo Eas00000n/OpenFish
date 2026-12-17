@@ -22,6 +22,14 @@ function merge(base: Dict, lang: 'en' | 'zh-TW'): Dict {
   return out
 }
 const dicts: Record<'en' | 'zh-TW', Dict> = { en: merge(en, 'en'), 'zh-TW': merge(zhTW, 'zh-TW') }
+/** Dictionaries only the server needs (her own texts), added when their module loads, so the web bundle stays small. */
+export const serverAreas: [string, AreaDict][] = []
+export function addArea(name: string, a: AreaDict): void {
+  if (serverAreas.some(x => x[0] === name)) return
+  serverAreas.push([name, a])
+  Object.assign(dicts.en, a.en)
+  Object.assign(dicts['zh-TW'], a['zh-TW'])
+}
 
 /** 'zh-HK', 'zh-Hant-TW' -> zh-TW; other zh -> zh-CN; everything else -> en. */
 export function resolveLang(pref?: string | null): Lang {

@@ -1,19 +1,25 @@
 // Raw model reply -> chat bubbles. Tolerant of whatever the model actually writes.
+import type { Lang } from '../types.ts'
+import { tFor } from '../i18n/index.ts'
 import { STICKERS } from './presets/index.ts'
+import './lang/index.ts'
 
-export interface ShapeOpts { typingSpeed: number; rand: () => number; serious: boolean; drowsy: boolean }
+export interface ShapeOpts { typingSpeed: number; rand: () => number; serious: boolean; drowsy: boolean; lang?: Lang }
 export interface Shaped { bubbles: { text: string; sticker?: string; delayMs: number }[]; moodDelta: number }
 
-const BY_LABEL = Object.fromEntries(Object.entries(STICKERS).map(([id, label]) => [label, id]))
+// a sticker may be named by id or by its label in any of the three languages
+const BY_LABEL: Record<string, string> = {}
+for (const [id, label] of Object.entries(STICKERS)) for (const l of ['zh-CN', 'zh-TW', 'en'] as Lang[]) BY_LABEL[tFor(l, label).toLowerCase()] ??= id
 const MAX_BUBBLES = 4
 
 const MOOD_RE = /[\[【(（]\s*(?:心情|mood)\s*[:：]?\s*([+＋\-－]?\s*\d)\s*[\]】)）]/gi
-const STICKER_RE = /[\[【]\s*(?:表情包|表情|sticker)\s*[:：]\s*([^\]】\s]{1,12})\s*[\]】]/gi
+const STICKER_RE = /[\[【]\s*(?:表情包|表情|貼圖|贴图|sticker)\s*[:：]\s*([^\]】]{1,16}?)\s*[\]】]/gi
 const SPLIT_RE = /\n[ \t]*(?:\/\/|／／)[ \t]*(?:\n|$)|^[ \t]*(?:\/\/|／／)[ \t]*\n|[ \t]+\/\/[ \t]+/g
 
 // stock openers and service-desk closers; only removed when something real is left
-const OPENERS = /^(?:好的[呀呢]?[！!，,。~～]\s*|当然(?:可以|啦)?[！!，,。]\s*|没问题[！!，,。]\s*|说真的[，,]\s*|话说回来[，,]\s*|行吧行吧[，,。]?\s*|作为一个(?:AI|人工智能)(?:助手|语言模型)?[，,]\s*)/i
-const CLOSERS = /(?:[，,]?\s*(?:希望(?:这些|这个|以上|能|对你)[^。！!\n]{0,20}(?:帮助|有用|帮到你)[^。！!\n]{0,6}|如果(?:你)?还有(?:其他|什么)?[^。！!\n]{0,10}(?:问题|需要)[^。！!\n]{0,16}|有(?:什么|任何)(?:需要|问题)[^。！!\n]{0,6}(?:随时|尽管)[^。！!\n]{0,12})[。！!～~]*\s*)$/
+// zh-CN, zh-TW and English in one pattern; [简繁] where the scripts differ
+const OPENERS = /^(?:好的[呀呢]?[！!，,。~～]\s*|[当當]然(?:可以|啦)?[！!，,。]\s*|[没沒][问問][题題][！!，,。]\s*|[说說]真的[，,]\s*|[话話][说說]回[来來][，,]\s*|行吧行吧[，,。]?\s*|作[为為]一[个個](?:AI|人工智[能慧])(?:助手|[语語]言模型)?[，,]\s*|(?:sure|of course|absolutely|certainly)!+\s*|(?:what a |that'?s a )?(?:great|good) question[!.,]*\s*|as an ai(?: language model| assistant)?,\s*)/i
+const CLOSERS = /(?:[，,]?\s*(?:希望(?:[这這]些|[这這][个個]|以上|能|[对對]你)[^。！!\n]{0,20}(?:[帮幫]助|有用|[帮幫]到你)[^。！!\n]{0,6}|如果(?:你)?[还還]有(?:其他|什[么麼])?[^。！!\n]{0,10}(?:[问問][题題]|需要)[^。！!\n]{0,16}|有(?:什[么麼]|任何)(?:需要|[问問][题題])[^。！!\n]{0,6}(?:[随隨][时時]|[尽儘]管)[^。！!\n]{0,12})[。！!～~]*\s*)$|\s*(?:(?:i )?hope (?:this|that) helps|let me know if (?:you )?(?:need|have|want)[^.!?\n]{0,40}|feel free to (?:ask|reach out)[^.!?\n]{0,40}|(?:i'?m )?(?:always )?here (?:for you|if you need (?:me|anything))[^.!?\n]{0,20})[.!~]*\s*$/i
 
 /** Code blocks, inline code, links and paths are swapped out while the text is cleaned, then put back. */
 function protect(text: string): { text: string; restore: (s: string) => string } {
@@ -65,7 +71,7 @@ export function shape(raw: string, o: ShapeOpts): Shaped {
   if (/^SKIP\b/i.test(text) || /^\s*SKIP\s*[:：]/i.test(text)) return { bubbles: [], moodDelta: 0 }
 
   let mood = 0
-  text = text.replace(MOOD_RE, (_, n: string) => { mood += Number(n.replace(/\s/g, '').replace('＋', '+').replace('－', '-')) || 0; return '' })
+  text = text.replace(MOOD_RE, (_, n: string) => { mood += Number(n.replace(/\s/g, '').replace('＋', '+').replace('－', '-')) || 0; return '' }) // i18n-ok: full-width signs
   const moodDelta = Math.max(-3, Math.min(3, mood))
 
   const p = protect(text)
@@ -74,7 +80,7 @@ export function shape(raw: string, o: ShapeOpts): Shaped {
   for (const part of parts) {
     let sticker: string | undefined
     let t = part.replace(STICKER_RE, (_, id: string) => {
-      const k = STICKERS[id] ? id : BY_LABEL[id]
+      const k = STICKERS[id] ? id : BY_LABEL[id.trim().toLowerCase()]
       if (k && !sticker) sticker = k
       return ''
     })

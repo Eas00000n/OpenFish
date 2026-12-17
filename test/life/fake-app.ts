@@ -13,7 +13,7 @@ export function fakeApp(o: { start?: number; seed?: number; llm?: (r: LlmRequest
     context: { maxTokens: 256000, reserveTokens: 24000, keepRecentTokens: 32000 },
     human: { typingSpeed: 9, debounceMs: 1500, proactive: 'normal', respectSleep: true },
     tools: { workspace: '', approval: 'ask', disabled: [], searchProvider: '', searchKey: '' },
-    ui: { fontScale: 1, sound: true, notifications: true, theme: 'system', showThinking: true },
+    ui: { fontScale: 1, sound: true, notifications: true, theme: 'system', showThinking: true, language: 'zh-CN' },
     computer: { enabled: true, desktop: false, maxMinutes: 30 }, server: { port: 0, lan: false }, onboarded: false,
   } as Config
   const proactiveCalls: string[] = []

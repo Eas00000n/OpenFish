@@ -5,7 +5,7 @@ import { join, relative } from 'node:path'
 
 export const ROOTS = ['src', 'web/src', 'desktop/src']
 const CJK = /[㐀-鿿！-～、-】]/
-const T_FUNCS = new Set(['t', 'tk']) // key = first argument
+const T_FUNCS = new Set(['t', 'tk', 'tl']) // key = first argument; tl: a module's own shorthand for tFor(herLanguage, …)
 const TFOR = 'tFor' // key = second argument
 const LOG = /(^|\.)(log|warn|debug|info|error|trace)$|^console\./ // app.log(...), console.warn(...)
 /** Literals under these properties are model-facing (tool schemas). */
