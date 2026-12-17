@@ -32,7 +32,9 @@ export interface Config {
   computer: { enabled: boolean; desktop: boolean; maxMinutes: number; selfStart?: boolean } // her own browser window / also the real desktop / session limit / may scroll Douyin by herself when idle (default false)
   server: { port: number; lan: boolean }
   onboarded: boolean
+  lang?: Lang; petProvider?: PetProvider | null // round 3, per pet: the language she speaks (set at hatch from the UI language); her own provider/model/thinking instead of the shared one
 }
+export interface PetProvider { id: string; model: string; thinking?: ThinkingLevel } // the key stays the shared one of that provider
 export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high'
 export type ThemeId = 'system' | 'light' | 'dark' | 'navy' // default 'system' (light or dark)
 export interface ProviderPreset {
@@ -240,6 +242,7 @@ export interface PetSummary {
   id: string // 'main' = the first pet, whose data dir is the home itself; others live in <home>/pets/<id>/
   profile: PetProfile | null; status: PetStatus | null; onboarded: boolean; createdAt: number; order: number
   muted: boolean; unread: number; lastMessage?: { text: string; ts: number; role: 'user' | 'pet' }
+  lang?: Lang; provider?: PetProvider | null; awake?: boolean; broken?: string // awake: loaded right now (sleeping pets cost nothing); broken: plain-text reason her data could not be opened
 }
 export interface PetsApi {
   list(): PetSummary[]; get(id: string): App | null; ids(): string[]
