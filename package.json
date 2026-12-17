@@ -4,8 +4,12 @@
   "private": true,
   "description": "养一条像人的大肥鱼（或者别的生物）的 personal agent harness",
   "type": "module",
-  "engines": { "node": ">=22.18" },
-  "workspaces": ["web"],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "workspaces": [
+    "web"
+  ],
   "scripts": {
     "start": "npm run build -w web && node --disable-warning=ExperimentalWarning src/main.ts",
     "dev": "node --disable-warning=ExperimentalWarning --watch src/main.ts",
@@ -14,5 +18,11 @@
     "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --test 'test/**/*.test.ts'"
   },
-  "devDependencies": { "typescript": "^5.9.0", "@types/node": "^22.0.0" }
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4"
+  }
 }

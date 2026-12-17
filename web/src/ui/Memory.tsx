@@ -1,0 +1,239 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { api } from '../api.ts'
+import type { ArchiveHit, MemoryItem, MemoryKind } from '../api.ts'
+import { errText, toast, useStore } from '../store.ts'
+import { Icon } from '../icons.tsx'
+import { dayLabel, hm, petName } from '../util.ts'
+import { Dialog } from './Viewer.tsx'
+
+const KINDS: [MemoryKind, string][] = [
+  ['profile', '关于你'], ['preference', '你的喜好'], ['relationship', '你们之间'], ['promise', '说好的事'],
+  ['event', '发生过的事'], ['self', '她自己'], ['skill', '她学会的'],
+]
+const kindName = (k: MemoryKind) => KINDS.find(x => x[0] === k)?.[1] ?? k
+
+function useDebounced<T>(v: T, ms: number) {
+  const [d, setD] = useState(v)
+  useEffect(() => { const t = setTimeout(() => setD(v), ms); return () => clearTimeout(t) }, [v, ms])
+  return d
+}
+
+export function Memory() {
+  const [tab, setTab] = useState<'mem' | 'archive'>('mem')
+  const profile = useStore(s => s.profile)
+  return (
+    <section className="page" aria-labelledby="mem-title">
+      <header className="page-head">
+        <h1 id="mem-title">{petName(profile)}的记忆</h1>
+        <div className="seg" role="tablist" aria-label="看什么">
+          <button type="button" role="tab" aria-selected={tab === 'mem'} onClick={() => setTab('mem')}>她记得的事</button>
+          <button type="button" role="tab" aria-selected={tab === 'archive'} onClick={() => setTab('archive')}>翻聊天记录</button>
+        </div>
+      </header>
+      {tab === 'mem' ? <MemoryList /> : <Archive />}
+    </section>
+  )
+}
+
+function MemoryList() {
+  const profile = useStore(s => s.profile)
+  const [q, setQ] = useState('')
+  const dq = useDebounced(q, 250)
+  const [items, setItems] = useState<MemoryItem[] | null>(null)
+  const [err, setErr] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [forget, setForget] = useState<MemoryItem | null>(null)
+  const seq = useRef(0)
+
+  const load = async () => {
+    const n = ++seq.current
+    try {
+      const list = await api.memories(dq.trim() || undefined)
+      if (n === seq.current) { setItems(list.filter(m => !m.supersededBy)); setErr('') }
+    } catch (e) { if (n === seq.current) setErr(errText(e)) }
+  }
+  useEffect(() => { void load() }, [dq])
+  useEffect(() => {
+    const f = () => void load()
+    window.addEventListener('openfish:memory', f)
+    return () => window.removeEventListener('openfish:memory', f)
+  }, [dq])
+
+  const groups = useMemo(() => {
+    if (!items) return []
+    const pinned = items.filter(m => m.pinned)
+    const out: { title: string; list: MemoryItem[] }[] = pinned.length ? [{ title: '钉住的', list: pinned }] : []
+    for (const [k, name] of KINDS) {
+      const list = items.filter(m => !m.pinned && m.kind === k).sort((a, b) => b.importance - a.importance || b.updatedAt - a.updatedAt)
+      if (list.length) out.push({ title: name, list })
+    }
+    return out
+  }, [items])
+
+  const patch = async (m: MemoryItem, p: Partial<MemoryItem>) => {
+    try {
+      const saved = await api.patchMemory(m.id, p)
+      setItems(list => list?.map(x => x.id === m.id ? saved : x) ?? null)
+      return true
+    } catch (e) { toast(errText(e), 'error'); return false }
+  }
+
+  const doForget = async (m: MemoryItem) => {
+    setForget(null)
+    try {
+      await api.deleteMemory(m.id)
+      setItems(list => list?.filter(x => x.id !== m.id) ?? null)
+      toast('她已经忘掉这件事了')
+    } catch (e) { toast(errText(e), 'error') }
+  }
+
+  return (
+    <div className="mem">
+      <div className="toolbar">
+        <label className="search">
+          <Icon name="search" size={24} />
+          <span className="sr-only">在记忆里找</span>
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="在记忆里找，比如：生日" />
+        </label>
+        <button type="button" className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={22} />告诉她一件事</button>
+      </div>
+      {adding && <AddMemory onDone={m => { setAdding(false); if (m) setItems(list => [m, ...(list ?? [])]) }} />}
+      {err && <div className="state error" role="alert"><p>{err}</p><button type="button" className="btn" onClick={() => void load()}>再试一次</button></div>}
+      {!err && items === null && <div className="state" role="status"><span className="spinner" />正在翻她的小本子…</div>}
+      {!err && items && items.length === 0 && (
+        <div className="state empty">
+          <img src="/art/stickers/huh.webp" alt="" width={140} height={140} />
+          <p>{dq ? `没找到和「${dq}」有关的记忆。` : `${petName(profile)}还没记住什么。多聊聊天，她会自己记下重要的事。`}</p>
+        </div>
+      )}
+      {groups.map(g => (
+        <section key={g.title} className="mem-group">
+          <h2>{g.title}<span className="count">{g.list.length}</span></h2>
+          <ul>{g.list.map(m => <MemoryRow key={m.id} m={m} onPatch={p => patch(m, p)} onForget={() => setForget(m)} />)}</ul>
+        </section>
+      ))}
+      {forget && (
+        <Dialog title="让她忘掉这件事？" onClose={() => setForget(null)} actions={<>
+          <button type="button" className="btn danger" onClick={() => void doForget(forget)}><Icon name="trash" size={22} />忘掉</button>
+          <button type="button" className="btn" data-autofocus onClick={() => setForget(null)}>算了</button>
+        </>}>
+          <blockquote>{forget.text}</blockquote>
+          <p>忘掉以后她就再也想不起来了，没法撤回。聊天记录里的原话还会留着。</p>
+        </Dialog>
+      )}
+    </div>
+  )
+}
+
+function MemoryRow({ m, onPatch, onForget }: { m: MemoryItem; onPatch: (p: Partial<MemoryItem>) => Promise<boolean>; onForget: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(m.text)
+  const [kind, setKind] = useState(m.kind)
+  const [saving, setSaving] = useState(false)
+  const save = async () => {
+    if (!text.trim()) return
+    setSaving(true)
+    if (await onPatch({ text: text.trim(), kind })) setEditing(false)
+    setSaving(false)
+  }
+  if (editing) return (
+    <li className="mem-item editing">
+      <label className="sr-only" htmlFor={'mt-' + m.id}>记忆内容</label>
+      <textarea id={'mt-' + m.id} value={text} onChange={e => setText(e.target.value)} rows={3} autoFocus />
+      <div className="mem-edit-row">
+        <label>类别 <select value={kind} onChange={e => setKind(e.target.value as MemoryKind)}>{KINDS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+        <span className="grow" />
+        <button type="button" className="btn primary" disabled={saving || !text.trim()} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</button>
+        <button type="button" className="btn" onClick={() => { setEditing(false); setText(m.text); setKind(m.kind) }}>取消</button>
+      </div>
+    </li>
+  )
+  return (
+    <li className={'mem-item' + (m.pinned ? ' pinned' : '')}>
+      <p className="mem-text">{m.text}</p>
+      <div className="mem-meta">
+        <span>{kindName(m.kind)}</span>
+        <span>{dayLabel(m.eventAt ?? m.updatedAt)}记下</span>
+        <span className="imp" aria-label={`重要程度 ${m.importance} 分（满分 10）`}>
+          {Array.from({ length: 5 }, (_, i) => <i key={i} className={i < Math.round(m.importance / 2) ? 'on' : ''} />)}
+        </span>
+        <span className="grow" />
+        <button type="button" className={'mini' + (m.pinned ? ' on' : '')} aria-pressed={m.pinned} onClick={() => void onPatch({ pinned: !m.pinned })}>
+          <Icon name="pin" size={20} />{m.pinned ? '已钉住' : '钉住'}
+        </button>
+        <button type="button" className="mini" onClick={() => setEditing(true)}><Icon name="edit" size={20} />改</button>
+        <button type="button" className="mini danger" onClick={onForget}><Icon name="trash" size={20} />忘掉</button>
+      </div>
+    </li>
+  )
+}
+
+function AddMemory({ onDone }: { onDone: (m: MemoryItem | null) => void }) {
+  const [text, setText] = useState('')
+  const [kind, setKind] = useState<MemoryKind>('profile')
+  const [saving, setSaving] = useState(false)
+  const save = async () => {
+    setSaving(true)
+    try { onDone(await api.addMemory({ text: text.trim(), kind, importance: 6, pinned: false })) } catch (e) { toast(errText(e), 'error'); setSaving(false) }
+  }
+  return (
+    <form className="mem-item editing add" onSubmit={e => { e.preventDefault(); if (text.trim()) void save() }}>
+      <label htmlFor="add-mem" className="field-label">想让她记住什么？</label>
+      <textarea id="add-mem" value={text} onChange={e => setText(e.target.value)} rows={2} autoFocus placeholder="比如：我对芒果过敏" />
+      <div className="mem-edit-row">
+        <label>类别 <select value={kind} onChange={e => setKind(e.target.value as MemoryKind)}>{KINDS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+        <span className="grow" />
+        <button type="submit" className="btn primary" disabled={saving || !text.trim()}>{saving ? '记下中…' : '让她记住'}</button>
+        <button type="button" className="btn" onClick={() => onDone(null)}>取消</button>
+      </div>
+    </form>
+  )
+}
+
+function Highlight({ text, q }: { text: string; q: string }) {
+  if (!q) return <>{text}</>
+  const parts = text.split(new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'))
+  return <>{parts.map((p, i) => i % 2 ? <mark key={i}>{p}</mark> : p)}</>
+}
+
+function Archive() {
+  const profile = useStore(s => s.profile)
+  const [q, setQ] = useState('')
+  const dq = useDebounced(q.trim(), 300)
+  const [hits, setHits] = useState<ArchiveHit[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    if (!dq) { setHits(null); return }
+    let alive = true
+    setLoading(true)
+    api.archive(dq).then(h => { if (alive) { setHits(h); setErr('') } }).catch(e => alive && setErr(errText(e))).finally(() => alive && setLoading(false))
+    return () => { alive = false }
+  }, [dq])
+  return (
+    <div className="mem">
+      <div className="toolbar">
+        <label className="search wide">
+          <Icon name="search" size={24} />
+          <span className="sr-only">在所有聊天记录里找</span>
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="在你们说过的所有话里找" autoFocus />
+        </label>
+      </div>
+      {loading && <div className="state" role="status"><span className="spinner" />在找…</div>}
+      {err && <div className="state error" role="alert"><p>{err}</p></div>}
+      {!dq && <div className="state empty"><p>输入几个字，比如一部番的名字，就能找到你们以前聊过它的地方。删掉的记忆在这里也找得到原话。</p></div>}
+      {hits && !loading && hits.length === 0 && <div className="state empty"><p>你们没聊过「{dq}」。</p></div>}
+      {hits && hits.length > 0 && (
+        <ul className="hits">
+          {hits.map(h => (
+            <li key={h.seq}>
+              <div className="hit-meta"><span className={'who ' + h.role}>{h.role === 'user' ? '你' : petName(profile)}</span><span>{dayLabel(h.ts)} {hm(h.ts)}</span></div>
+              <p className="hit-text"><Highlight text={h.text} q={dq} /></p>
+              {h.context && h.context !== h.text && <p className="hit-ctx">{h.context}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}

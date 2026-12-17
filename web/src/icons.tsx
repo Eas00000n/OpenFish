@@ -1,0 +1,43 @@
+import type { ReactNode } from 'react'
+// Line icons drawn for OpenFish (24px grid, stroke = currentColor).
+const P: Record<string, ReactNode> = {
+  chat: <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5z" />,
+  whale: <><path d="M3 13.5c0-3.6 3.4-6 8-6 4.2 0 6.6 2 7.6 4.6l2.4-2.1c.3 2-.2 3.7-1.6 4.9.4 1.3.2 2.4-.5 3.1-1.6-.4-2.6-1.2-3-2.2-1.4.9-3.2 1.2-5 1.2-4.6 0-7.9-1.2-7.9-3.5z" /><path d="M10 7.5c-.6-1.6 0-3 1.4-3.6M10 7.5c.9-1.3 2.4-1.9 3.8-1.6" /><circle cx="7.4" cy="12" r=".9" fill="currentColor" stroke="none" /></>,
+  shell: <><path d="M12 20c-4.4 0-8-2.2-8-5.6C4 9.2 7.6 4 12 4s8 5.2 8 10.4C20 17.8 16.4 20 12 20z" /><path d="M12 20V8M8.5 19.2 10 9M15.5 19.2 14 9M5.4 17 8 10.5M18.6 17 16 10.5" /></>,
+  gear: <><circle cx="12" cy="12" r="3" /><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5" /><circle cx="12" cy="12" r="6.6" /></>,
+  image: <><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><circle cx="9" cy="10" r="1.7" /><path d="m4 17 4.6-4.2 3.6 3.2 3-2.6L20 17.6" /></>,
+  camera: <><path d="M4 8.5A2 2 0 0 1 6 6.5h2l1.4-2h5.2l1.4 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" /><circle cx="12" cy="13" r="3.6" /></>,
+  smile: <><circle cx="12" cy="12" r="8.5" /><path d="M8.6 14.2c.9 1.3 2 1.9 3.4 1.9s2.5-.6 3.4-1.9" /><circle cx="9.2" cy="10" r=".9" fill="currentColor" stroke="none" /><circle cx="14.8" cy="10" r=".9" fill="currentColor" stroke="none" /></>,
+  send: <path d="M12 19.5V5M6 10.5 12 4.5l6 6" />,
+  stop: <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" />,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  pin: <path d="M9 4h6l-1 5 3.5 3.5H6.5L10 9zM12 12.5V20" />,
+  trash: <><path d="M5 7h14M10 4h4M7 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h5.4a1.5 1.5 0 0 0 1.5-1.4L17 7" /><path d="M10.2 10.5v6M13.8 10.5v6" /></>,
+  edit: <path d="M5 19l1-4.2L15.6 5.2a1.8 1.8 0 0 1 2.6 0l.6.6a1.8 1.8 0 0 1 0 2.6L9.2 18zM13.6 7.2l3.2 3.2" />,
+  search: <><circle cx="10.5" cy="10.5" r="6" /><path d="m15 15 5 5" /></>,
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  chevron: <path d="m9 6 6 6-6 6" />,
+  down: <path d="M12 5v14M6 13l6 6 6-6" />,
+  retry: <><path d="M19 12a7 7 0 1 1-2.1-5" /><path d="M19.5 4.5v4h-4" /></>,
+  plus: <path d="M12 5v14M5 12h14" />,
+  file: <><path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z" /><path d="M13.5 3.5V8h4.5" /></>,
+  globe: <><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.4 2.4 3.5 5.2 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.2-3.5-8.5S9.6 5.9 12 3.5z" /></>,
+  terminal: <><rect x="3.5" y="5" width="17" height="14" rx="2.5" /><path d="m7.5 10 2.5 2.2-2.5 2.3M12.5 15h4" /></>,
+  spark: <path d="M12 4v4M12 16v4M4 12h4M16 12h4M6.6 6.6l2.2 2.2M15.2 15.2l2.2 2.2M17.4 6.6l-2.2 2.2M8.8 15.2l-2.2 2.2" />,
+  moon: <path d="M18.5 14.6A7 7 0 0 1 9.4 5.5 7 7 0 1 0 18.5 14.6z" />,
+  phone: <><rect x="7" y="3" width="10" height="18" rx="2.5" /><path d="M11 17.5h2" /></>,
+  key: <><circle cx="8" cy="15" r="3.8" /><path d="m10.8 12.4 8.2-8.2M15.5 7.6l2.2 2.2M13.5 9.6l1.6 1.6" /></>,
+  alert: <><path d="M12 4 21 19.5H3z" /><path d="M12 10v4.2M12 16.8v.2" /></>,
+  wave: <path d="M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />,
+}
+
+export type IconName = keyof typeof P
+
+export function Icon({ name, size = 24, label }: { name: IconName; size?: number; label?: string }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden={label ? undefined : true} role={label ? 'img' : undefined} aria-label={label}>
+      {P[name]}
+    </svg>
+  )
+}
