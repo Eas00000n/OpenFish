@@ -11,6 +11,7 @@ const TOOL_TEXT_LIMIT = 20_000
 const TYPING_TTL = 6000
 // How often to look for a quiet moment to compact (env override for tests).
 const IDLE_CHECK_MS = Number(process.env.OPENFISH_IDLE_CHECK_MS) || 60_000
+const REMARK_FLUSH_MS = Number(process.env.OPENFISH_REMARK_FLUSH_MS) || 90_000
 
 type Phase = 'thinking' | 'tools' | 'speaking'
 interface Turn {
@@ -20,6 +21,8 @@ interface Turn {
   call: AbortController | null // the LLM call in flight
   newInput: boolean // the owner wrote while this turn was running
   proactive: boolean
+  thinking: string[] // raw reasoning of each model call in this turn, for display only
+  firstBubble: ChatMessage | null
 }
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -47,6 +50,8 @@ export type CoreAgent = AgentApi & {
   personaChanged(): void
   /** Settings changed (e.g. a key was added): answer what is still waiting. */
   kick(): void
+  /** Provider, model or context size changed: adapt the context at the next quiet moment. */
+  settingsChanged(): void
   /** Resolves when nothing is waiting or running (tests, shutdown). */
   idle(): Promise<void>
 }
@@ -68,16 +73,29 @@ export function createAgent(app: App): CoreAgent {
   let stalled = false // the last turn failed; what is left waits for the next message
 
   // ---- bubbles (what the chat UI shows) ----
-  const insBubble = app.db.prepare('INSERT INTO bubbles(id, role, text, images, sticker, ts, turn_id, proactive, client_id, consumed) VALUES(?,?,?,?,?,?,?,?,?,?)')
+  const insBubble = app.db.prepare('INSERT INTO bubbles(id, role, text, images, sticker, ts, turn_id, proactive, client_id, consumed, thinking, activity_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
   const toChat = (r: any): ChatMessage => {
     const m: ChatMessage = { id: r.id, role: r.role, text: r.text, images: JSON.parse(r.images || '[]'), ts: r.ts, turnId: r.turn_id ?? '' }
     if (r.sticker) m.sticker = r.sticker
     if (r.proactive) m.proactive = true
     if (r.client_id) m.clientId = r.client_id
+    if (r.thinking) m.thinking = r.thinking
+    if (r.activity_id) m.activityId = r.activity_id
     return m
   }
+  // For pet bubbles `consumed` = already part of the model context (0 only for activity remarks not yet recorded).
   const saveBubble = (m: ChatMessage, consumed: boolean) =>
-    insBubble.run(m.id, m.role, m.text, JSON.stringify(m.images), m.sticker ?? null, m.ts, m.turnId, m.proactive ? 1 : 0, m.clientId ?? null, consumed ? 1 : 0)
+    insBubble.run(m.id, m.role, m.text, JSON.stringify(m.images), m.sticker ?? null, m.ts, m.turnId, m.proactive ? 1 : 0, m.clientId ?? null, consumed ? 1 : 0, m.thinking ?? null, m.activityId ?? null)
+  const thinkingOf = (t: Turn) => t.thinking.map((x) => x.trim()).filter(Boolean).join('\n\n')
+  /** The thinking grew after the first bubble was shown (tool steps): update it in place. */
+  function updateThinking(t: Turn) {
+    const b = t.firstBubble
+    const text = thinkingOf(t)
+    if (!b || !text || b.thinking === text) return
+    b.thinking = text
+    app.db.prepare('UPDATE bubbles SET thinking = ? WHERE id = ?').run(text, b.id)
+    app.bus.emit({ type: 'message', message: { ...b } })
+  }
 
   /** Serializes turns and compactions. */
   function exclusive<T>(fn: () => Promise<T>): Promise<T> {
@@ -137,6 +155,12 @@ export function createAgent(app: App): CoreAgent {
       app.log('agent', 'nowNote 出错', e)
     }
     try {
+      const brief = app.activity?.brief?.()
+      if (brief) note.push(brief)
+    } catch (e) {
+      app.log('agent', 'activity.brief 出错', e)
+    }
+    try {
       const recall = await Promise.race([
         app.memory.recall(text, String(ctx.segment().id), 1500),
         new Promise<string>((r) => setTimeout(() => r(''), 8000)),
@@ -164,7 +188,8 @@ export function createAgent(app: App): CoreAgent {
   // ---- one turn: model call -> tools -> ... -> bubbles ----
   async function runTurn(proactive: string | null): Promise<ChatMessage[] | 'error' | 'requeue'> {
     if (ctx.needsRebase()) await tryCompact('rebase')
-    const t: Turn = { id: randomUUID(), phase: 'thinking', stop: new AbortController(), call: null, newInput: false, proactive: !!proactive }
+    await recordRemarks()
+    const t: Turn = { id: randomUUID(), phase: 'thinking', stop: new AbortController(), call: null, newInput: false, proactive: !!proactive, thinking: [], firstBubble: null }
     turn = t
     let held: ChatMessage[] = [] // bubbles whose user message is not archived yet
     let unarchived: AppendItem[] = []
@@ -232,6 +257,7 @@ export function createAgent(app: App): CoreAgent {
           t.call = null
         }
         const msg = res.message
+        if (typeof res.thinking === 'string') t.thinking.push(res.thinking)
         if (msg.tool_calls?.length) {
           const said = String(msg.content ?? '').trim()
           if (said && !proactive) await speak(t, said, false)
@@ -248,6 +274,7 @@ export function createAgent(app: App): CoreAgent {
         const raw = String(msg.content ?? '')
         if (proactive && (isSkip(raw) || t.newInput || pending.length)) return []
         const out = await speak(t, raw, !!proactive)
+        updateThinking(t)
         const final: LlmMessage = out.all ? msg : { ...msg, content: out.raw }
         archive([...unarchived, { msg: final, text: out.raw, turnId: t.id }])
         try {
@@ -301,6 +328,11 @@ export function createAgent(app: App): CoreAgent {
       const m: ChatMessage = { id: randomUUID(), role: 'pet', text: b.text, images: [], ts: Date.now(), turnId: t.id }
       if (b.sticker) m.sticker = b.sticker
       if (proactive) m.proactive = true
+      if (!t.firstBubble) {
+        const th = thinkingOf(t)
+        if (th) m.thinking = th
+        t.firstBubble = m
+      }
       saveBubble(m, true)
       sent.push(m)
       app.bus.emit({ type: 'typing', active: false })
@@ -338,7 +370,7 @@ export function createAgent(app: App): CoreAgent {
         const end = (state: ToolRun['state'], summary?: string) => app.bus.emit({ type: 'tool', run: { ...run, state, summary, endedAt: Date.now() } })
         try {
           const ask = conf.approval === 'ask' ? tool.approval?.(args, app) : null
-          if (ask && (await askApproval(t, tool.name, ask)) === 'deny') {
+          if (ask && (await askApproval({ tool: tool.name, ...ask }, t.id, t.stop.signal)) === 'deny') {
             end('denied', '主人没同意')
             return reply('主人没有同意（或者太久没回应），这个操作没有执行。')
           }
@@ -358,23 +390,80 @@ export function createAgent(app: App): CoreAgent {
     )
   }
 
-  function askApproval(t: Turn, tool: string, a: Omit<Approval, 'id' | 'turnId' | 'tool'>): Promise<'allow' | 'deny'> {
+  function askApproval(a: Omit<Approval, 'id' | 'turnId'>, turnId: string, signal?: AbortSignal): Promise<'allow' | 'deny'> {
     return new Promise((resolve) => {
-      const approval: Approval = { id: randomUUID(), turnId: t.id, tool, ...a }
+      if (signal?.aborted) return resolve('deny')
+      const approval: Approval = { id: randomUUID(), turnId, ...a }
       const finish = (d: 'allow' | 'deny') => {
         if (!approvals.has(approval.id)) return
         approvals.delete(approval.id)
         clearTimeout(timeout)
-        t.stop.signal.removeEventListener('abort', onStop)
+        signal?.removeEventListener('abort', onStop)
         app.bus.emit({ type: 'approval_done', id: approval.id, decision: d })
         resolve(d)
       }
       const timeout = setTimeout(() => finish('deny'), APPROVAL_TIMEOUT)
       const onStop = () => finish('deny')
-      t.stop.signal.addEventListener('abort', onStop, { once: true })
+      signal?.addEventListener('abort', onStop, { once: true })
       approvals.set(approval.id, { approval, finish })
       app.bus.emit({ type: 'approval', approval })
     })
+  }
+
+  // ---- remarks she makes during an activity ----
+  // Shown at once; recorded in the main context (append-only, as a hidden note + her words) at the next turn boundary.
+  let remarkTimer: NodeJS.Timeout | null = null
+  async function recordRemarks() {
+    const rows = app.db.prepare("SELECT * FROM bubbles WHERE role = 'pet' AND consumed = 0 ORDER BY ts, rowid").all() as any[]
+    if (!rows.length) return
+    const said = rows.map((r) => String(r.text) + (JSON.parse(r.images || '[]').length ? '（配了一张截图）' : '')).join('\n//\n')
+    const ids = [...new Set(rows.map((r) => r.activity_id).filter(Boolean))]
+    const titles = ids.map((id) => app.activity?.recent?.(20).find((a) => a.id === id)?.title ?? (app.activity?.current()?.id === id ? app.activity!.current()!.title : '')).filter(Boolean)
+    const turnId = String(rows[0].turn_id || randomUUID())
+    const note = `${NOTE_OPEN}\n（系统记录，不是${userName(app)}发的）你${titles.length ? `在「${titles.join('、')}」的时候` : '刚才'}自己发给${userName(app)}的话：\n${NOTE_CLOSE}`
+    ctx.append([
+      { turnId, hidden: true, text: '', msg: { role: 'user', content: note } },
+      { turnId, text: said, msg: { role: 'assistant', content: said } },
+    ])
+    app.db.prepare(`UPDATE bubbles SET consumed = 1 WHERE id IN (${rows.map(() => '?').join(',')})`).run(...rows.map((r) => r.id))
+  }
+  function scheduleRemarks() {
+    if (remarkTimer || closed) return
+    remarkTimer = setTimeout(() => {
+      remarkTimer = null
+      if (busy || turn) return scheduleRemarks()
+      exclusive(recordRemarks).catch((e) => app.log('agent', '记录活动里说的话失败', e))
+    }, REMARK_FLUSH_MS)
+    remarkTimer.unref?.()
+  }
+  async function say(text: string, o: { activityId: string; images?: string[] }): Promise<ChatMessage[]> {
+    let shaped: ReturnType<App['life']['shapeReply']>
+    try {
+      shaped = app.life.shapeReply(text)
+    } catch {
+      shaped = { bubbles: text.split(/\n\s*\/\/\s*\n?/).map((s) => s.trim()).filter(Boolean).map((t) => ({ text: t, delayMs: 600 })), moodDelta: 0 }
+    }
+    const refs: ImageRef[] = []
+    for (const id of o.images ?? []) {
+      const f = fileInfo(app, id)
+      if (f) refs.push({ id: f.id, url: f.url, ...(f.width ? { width: f.width } : {}), ...(f.height ? { height: f.height } : {}) })
+    }
+    const turnId = 'act_' + o.activityId
+    const sent: ChatMessage[] = []
+    for (let i = 0; i < shaped.bubbles.length && !closed; i++) {
+      const b = shaped.bubbles[i]
+      app.bus.emit({ type: 'typing', active: true })
+      await sleep(Math.min(b.delayMs, 6000))
+      const m: ChatMessage = { id: randomUUID(), role: 'pet', text: b.text, images: i === shaped.bubbles.length - 1 ? refs : [], ts: Date.now(), turnId, activityId: o.activityId }
+      if (b.sticker) m.sticker = b.sticker
+      saveBubble(m, false)
+      sent.push(m)
+      if (!turn) app.bus.emit({ type: 'typing', active: false })
+      app.bus.emit({ type: 'message', message: m })
+    }
+    if (!turn) app.bus.emit({ type: 'typing', active: false })
+    if (sent.length) scheduleRemarks()
+    return sent
   }
 
   // ---- compaction ----
@@ -419,6 +508,12 @@ export function createAgent(app: App): CoreAgent {
       } catch (e) {
         app.log('agent', 'onUserMessage 出错', e)
       }
+      try {
+        const cur = app.activity?.current()
+        if (cur && (cur.state === 'starting' || cur.state === 'running' || cur.state === 'waiting_user')) app.activity!.onUserMessage(m.text)
+      } catch (e) {
+        app.log('agent', 'activity.onUserMessage 出错', e)
+      }
       pending.push(m)
       stalled = false
       lastInputAt = Date.now()
@@ -459,6 +554,8 @@ export function createAgent(app: App): CoreAgent {
       })
     },
     context: () => ctx.stats(),
+    say,
+    requestApproval: (a, signal) => askApproval(a, '', signal),
     start() {
       ctx.segment()
       ctx.repair()
@@ -468,12 +565,14 @@ export function createAgent(app: App): CoreAgent {
         lastInputAt = Date.now()
         if (llm.hasKey()) schedule()
       }
+      if (app.db.prepare("SELECT 1 FROM bubbles WHERE role = 'pet' AND consumed = 0 LIMIT 1").get()) scheduleRemarks()
       scheduleIdle()
     },
     async shutdown() {
       closed = true
       if (timer) clearTimeout(timer)
       if (idleTimer) clearTimeout(idleTimer)
+      if (remarkTimer) clearTimeout(remarkTimer)
       agent.stop()
       await Promise.race([chain, sleep(5000)])
     },
@@ -483,7 +582,7 @@ export function createAgent(app: App): CoreAgent {
     },
     async greet(text) {
       return exclusive(async () => {
-        const t: Turn = { id: randomUUID(), phase: 'speaking', stop: new AbortController(), call: null, newInput: false, proactive: true }
+        const t: Turn = { id: randomUUID(), phase: 'speaking', stop: new AbortController(), call: null, newInput: false, proactive: true, thinking: [], firstBubble: null }
         const out = await speak(t, text, true)
         ctx.append([
           { turnId: t.id, hidden: true, text: '', msg: { role: 'user', content: `${NOTE_OPEN}\n（这条不是${userName(app)}发的）你刚刚来到${userName(app)}身边，这是你们第一次见面，先打个招呼吧。\n${NOTE_CLOSE}` } },
@@ -497,6 +596,10 @@ export function createAgent(app: App): CoreAgent {
     },
     kick() {
       if (pending.length) schedule()
+    },
+    settingsChanged() {
+      if (ctx.tokens().total > budget(app)) exclusive(() => tryCompact('manual')).catch(() => {})
+      app.bus.emit({ type: 'context', context: ctx.stats() })
     },
     async idle() {
       while (busy || timer || turn || (pending.length && !stalled && llm.hasKey())) await sleep(20)

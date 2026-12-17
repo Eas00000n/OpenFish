@@ -1,4 +1,5 @@
-import type { App, Llm, LlmMessage, LlmPart, LlmRequest, LlmResult, LlmUsage } from '../types.ts'
+import type { App, Llm, LlmMessage, LlmPart, LlmRequest, LlmResult, LlmUsage, ModelInfo, ThinkingLevel } from '../types.ts'
+import { PROVIDERS } from './providers.ts'
 import { dataUrl, fileInfo } from './files.ts'
 import { kvGet, kvSet } from './db.ts'
 
@@ -31,12 +32,17 @@ export class LlmError extends Error {
 }
 
 /** Core-only extras on top of the shared LlmRequest. */
-export type CoreLlmRequest = LlmRequest & { toolChoice?: 'auto' | 'none'; temperature?: number; timeoutMs?: number }
-export type CoreLlm = Llm & {
-  chat(r: CoreLlmRequest): Promise<LlmResult>
+export type CoreLlmRequest = Omit<LlmRequest, 'thinking'> & { thinking?: ThinkingLevel; toolChoice?: 'auto' | 'none'; temperature?: number; timeoutMs?: number }
+/** thinking: the model's raw reasoning text of this call, for display only ('' or missing when none). */
+export type CoreLlmResult = LlmResult & { thinking?: string }
+export type CoreLlm = Omit<Llm, 'chat'> & {
+  chat(r: CoreLlmRequest): Promise<CoreLlmResult>
   /** The exact JSON body that would be sent (images expanded): used by tests and the context builder. */
   body(r: CoreLlmRequest): string
-  testKey(p: { apiKey: string; baseUrl: string; model: string }): Promise<{ ok: boolean; message: string }>
+  testKey(p: { providerId?: string; apiKey: string; baseUrl: string; model: string; thinking?: ThinkingLevel }): Promise<{ ok: boolean; message: string }>
+  listModels(p: { providerId: string; apiKey: string; baseUrl: string }): Promise<{ models: ModelInfo[]; source: 'live' | 'preset' }>
+  /** reserve and keepRecent for a context size */
+  contextShape(maxTokens: number): { reserveTokens: number; keepRecentTokens: number }
   stats(): { cacheHitRate: number; tokensTotal: number }
   hasKey(): boolean
 }
@@ -192,7 +198,8 @@ export function createLlm(app: LlmApp): CoreLlm {
             calib = Math.min(2, Math.max(0.5, calib * 0.8 + (prompt / est) * 0.2))
             kvSet(app.db, 'llm.calib', calib.toFixed(4))
           }
-          return { message: normalize(choice.message), usage, finish: choice.finish_reason ?? 'stop' }
+          const message = normalize(choice.message)
+          return { message, usage, finish: choice.finish_reason ?? 'stop', thinking: message.reasoning_content || undefined }
         } catch (e) {
           const err = e as LlmError & { waitMs?: number }
           if (!(err instanceof LlmError) || !err.retryable || attempt >= waits.length) {
@@ -217,6 +224,10 @@ export function createLlm(app: LlmApp): CoreLlm {
         return { ok: false, message: err.code === 'bad_request' && /model/i.test(err.detail ?? '') ? `模型名可能不对：${err.detail?.slice(0, 120)}` : err.message }
       }
     },
+    async listModels(p) {
+      return { models: PROVIDERS[p.providerId]?.models ?? [], source: 'preset' }
+    },
+    contextShape,
     stats() {
       const rows = app.db.prepare("SELECT prompt, hit FROM usage WHERE purpose = 'chat' ORDER BY id DESC LIMIT 20").all() as { prompt: number; hit: number }[]
       const p = rows.reduce((a, r) => a + r.prompt, 0)
@@ -225,6 +236,14 @@ export function createLlm(app: LlmApp): CoreLlm {
     },
   }
   return llm
+}
+
+/** Reserve (reply + compaction room) and the verbatim tail kept by compaction scale with the window, within sane bounds. */
+export function contextShape(max: number) {
+  return {
+    reserveTokens: Math.round(Math.min(24_000, Math.max(3_000, max * 0.094))),
+    keepRecentTokens: Math.round(Math.min(32_000, Math.max(2_500, max * 0.125))),
+  }
 }
 
 /** The assistant message exactly as we will send it back later. */

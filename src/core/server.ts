@@ -10,8 +10,12 @@ import type { CoreAgent } from './agent.ts'
 import type { CoreLlm } from './llm.ts'
 import { defaultConfig, isMasked, maskedConfig } from './config.ts'
 import { FileError, MAX_IMAGE_BYTES, readFileRef, saveFile } from './files.ts'
+import { PROVIDERS, keySlot, presetList, findModel } from './providers.ts'
 
 const WEB_DIST = resolve(fileURLToPath(new URL('../../web/dist', import.meta.url)))
+const WEB_PUBLIC = resolve(fileURLToPath(new URL('../../web/public', import.meta.url)))
+const THINKING = ['off', 'low', 'medium', 'high']
+const THEMES = ['system', 'light', 'dark', 'navy']
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
@@ -158,7 +162,7 @@ export async function startServer(app: App, opts: { port?: number; host?: string
     if (!p || typeof p !== 'object' || Array.isArray(p)) return undefined
     const out: any = {}
     for (const [k, v] of Object.entries(p)) {
-      if (!(k in def)) continue
+      if (!(k in def) || k === 'keys') continue
       const d = def[k]
       if (d && typeof d === 'object' && !Array.isArray(d)) {
         const sub = cleanSettings(v, d)
@@ -166,11 +170,81 @@ export async function startServer(app: App, opts: { port?: number; host?: string
       } else if (Array.isArray(d) ? Array.isArray(v) && v.every((x) => typeof x === 'string') : typeof v === typeof d) {
         if ((k === 'apiKey' || k === 'searchKey') && (v === '' || isMasked(v))) continue
         if (typeof v === 'number' && !Number.isFinite(v)) continue
-        if (k === 'thinking' && v !== 'off' && v !== 'low') continue
+        if (k === 'thinking' && !THINKING.includes(v as string)) continue
+        if (k === 'theme' && !THEMES.includes(v as string)) continue
+        if (k === 'fontScale') {
+          out[k] = Math.min(1.6, Math.max(0.7, v as number))
+          continue
+        }
         out[k] = typeof v === 'string' ? v.trim() : v
       }
     }
     return out
+  }
+
+  function needActivity() {
+    if (!app.activity) throw new HttpError(503, '电脑操作功能还没装好')
+    return app.activity
+  }
+
+  /** {providerId, baseUrl?, apiKey?} -> where to ask and with which key. A stored key is only used for its own host. */
+  function target(b: any) {
+    const c = app.config.get().provider
+    const providerId = typeof b.providerId === 'string' && (PROVIDERS[b.providerId] || b.providerId === 'custom') ? b.providerId : c.id
+    const baseUrl = String((typeof b.baseUrl === 'string' && b.baseUrl.trim()) || (providerId === c.id ? c.baseUrl : PROVIDERS[providerId]?.baseUrl) || '').trim()
+    const typed = typeof b.apiKey === 'string' && b.apiKey.trim() && !isMasked(b.apiKey) ? b.apiKey.trim() : ''
+    const apiKey = typed || storedKey(c, providerId, baseUrl)
+    return { providerId, baseUrl, apiKey }
+  }
+  function storedKey(c: Config['provider'], id: string, baseUrl: string) {
+    const slot = keySlot(id, baseUrl)
+    if (c.keys?.[slot]) return c.keys[slot]
+    // a key set only by env var or by an old config: valid for exactly the current provider and URL
+    return id === c.id && baseUrl === c.baseUrl ? c.apiKey : ''
+  }
+
+  /**
+   * Provider changes: the key follows the provider (and its host); model, vision and context limit follow the model.
+   * A typed key is stored under its own slot.
+   */
+  function settingsPatch(before: Config, p: any) {
+    const pv = p.provider
+    if (pv) {
+      const id = typeof pv.id === 'string' && (PROVIDERS[pv.id] || pv.id === 'custom') ? pv.id : before.provider.id
+      if (id !== before.provider.id && pv.baseUrl === undefined) pv.baseUrl = PROVIDERS[id]?.baseUrl ?? ''
+      pv.id = id
+      const baseUrl = pv.baseUrl ?? before.provider.baseUrl
+      const slot = keySlot(id, baseUrl)
+      if (pv.apiKey) pv.keys = { [slot]: pv.apiKey }
+      else if (id !== before.provider.id || baseUrl !== before.provider.baseUrl) pv.apiKey = storedKey(before.provider, id, baseUrl)
+      if (id !== before.provider.id && pv.model === undefined) pv.model = PROVIDERS[id]?.models[0]?.id ?? ''
+      if (pv.model !== undefined && pv.model !== before.provider.model) {
+        if (pv.utilityModel === undefined) pv.utilityModel = pv.model
+        const info = findModel({ id, model: pv.model })
+        if (pv.vision === undefined && info?.vision !== undefined) pv.vision = info.vision
+        const max = info?.contextTokens
+        const cur = p.context?.maxTokens ?? before.context.maxTokens
+        if (max && cur > max) p.context = { ...p.context, maxTokens: max }
+      }
+    }
+    if (p.context?.maxTokens !== undefined) p.context = { ...p.context, ...contextSizes(p.context.maxTokens, app.config.get().provider) }
+    return p
+  }
+  function contextSizes(max: number, prov: Config['provider']) {
+    const limit = findModel(prov)?.contextTokens ?? 2_000_000
+    const m = Math.round(Math.min(limit, Math.max(16_000, max)))
+    return { maxTokens: m, ...llm.contextShape(m) }
+  }
+
+  async function avatars(): Promise<{ id: string; url: string; name: string }[]> {
+    for (const dir of [WEB_DIST, WEB_PUBLIC]) {
+      try {
+        const list = JSON.parse(await readFile(join(dir, 'art', 'avatars', 'index.json'), 'utf8'))
+        if (Array.isArray(list))
+          return list.filter((x) => x && typeof x.id === 'string' && /^[\w-]+$/.test(x.id)).map((x) => ({ id: x.id, name: String(x.name ?? x.id), url: `/art/avatars/${x.id}.webp` }))
+      } catch {}
+    }
+    return []
   }
 
   function boot(a: { local: boolean }) {
@@ -230,15 +304,70 @@ export async function startServer(app: App, opts: { port?: number; host?: string
         return send(res, 200, maskedConfig(app.config.get()))
       case 'PATCH /api/settings': {
         const before = app.config.get()
-        const next = app.config.patch(cleanSettings(await json(req)) ?? {})
+        const next = app.config.patch(settingsPatch(before, cleanSettings(await json(req)) ?? {}))
         if (next.provider.apiKey !== before.provider.apiKey || next.provider.baseUrl !== before.provider.baseUrl) agent.kick()
+        if (next.provider.id !== before.provider.id || next.provider.model !== before.provider.model || next.context.maxTokens !== before.context.maxTokens) agent.settingsChanged?.()
         return send(res, 200, maskedConfig(next))
+      }
+      case 'GET /api/providers':
+        return send(res, 200, presetList())
+      case 'POST /api/models': {
+        const t = target(await json(req))
+        return send(res, 200, await llm.listModels(t))
       }
       case 'POST /api/settings/test-key': {
         const b = await json(req)
+        const t = target(b)
         const c = app.config.get().provider
-        const key = typeof b.apiKey === 'string' && b.apiKey && !isMasked(b.apiKey) ? b.apiKey.trim() : c.apiKey
-        return send(res, 200, await llm.testKey({ apiKey: key, baseUrl: String(b.baseUrl || c.baseUrl), model: String(b.model || c.model) }))
+        const thinking = THINKING.includes(b.thinking) ? b.thinking : app.config.get().human.thinking
+        return send(res, 200, await llm.testKey({ ...t, model: String(b.model || (t.providerId === c.id ? c.model : PROVIDERS[t.providerId]?.models[0]?.id) || ''), thinking }))
+      }
+      case 'GET /api/avatars':
+        return send(res, 200, await avatars())
+      case 'PUT /api/avatar': {
+        const b = await json(req)
+        let url = ''
+        if (typeof b.id === 'string') {
+          if (!(await avatars()).some((x) => x.id === b.id)) throw new HttpError(404, '没有这个头像')
+          url = `/art/avatars/${b.id}.webp`
+        } else if (typeof b.fileId === 'string') {
+          const f = readFileRef(app, b.fileId)
+          if (!f || !f.mime.startsWith('image/')) throw new HttpError(400, '头像只能用图片')
+          url = `/files/${b.fileId}`
+        } else throw new HttpError(400, '要选一个头像，或者先上传一张图片')
+        const life = app.life as typeof app.life & { setAvatar?: (u: string) => unknown }
+        if (!life.setAvatar) throw new HttpError(503, '这个版本还不能换头像')
+        await life.setAvatar(url)
+        return send(res, 200, app.life.profile())
+      }
+      case 'GET /api/computer': {
+        const act = needActivity()
+        return send(res, 200, act.computerStatus ? await act.computerStatus() : { browser: { ok: false, why: '还没准备好' }, desktop: { ok: false, why: '还没准备好' } })
+      }
+      case 'GET /api/activity': {
+        const act = app.activity
+        return send(res, 200, { current: act?.current() ?? null, recent: act?.recent?.(10) ?? [] })
+      }
+      case 'POST /api/activity': {
+        const b = await json(req)
+        const kinds = ['douyin', 'browse', 'desktop']
+        if (!kinds.includes(b.kind)) throw new HttpError(400, '不知道要做什么')
+        const goal = typeof b.goal === 'string' ? b.goal.slice(0, 500) : ''
+        return send(res, 200, await needActivity().start({ kind: b.kind, goal, ...(typeof b.url === 'string' && b.url ? { url: b.url } : {}) }))
+      }
+      case 'POST /api/activity/:id': {
+        const act = needActivity()
+        if (seg[3] === 'stop') await act.stop(id)
+        else if (seg[3] === 'resume') await act.resume(id)
+        else throw new HttpError(404, '没有这个接口')
+        return send(res, 200, { current: act.current() })
+      }
+      case 'GET /api/activity/:id': {
+        if (id !== 'frame') break
+        const f = app.activity?.frame?.()
+        if (!f) throw new HttpError(404, '现在没有画面')
+        res.writeHead(200, { 'content-type': f.mime, 'cache-control': 'no-store', 'content-length': f.data.length })
+        return res.end(f.data)
       }
       case 'GET /api/onboarding':
         return send(res, 200, app.life.questions())

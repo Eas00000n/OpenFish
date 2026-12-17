@@ -25,6 +25,10 @@ export function openDb(home: string, file = 'openfish.db'): DatabaseSync {
     CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS devices (token_hash TEXT PRIMARY KEY, name TEXT, created_at INTEGER, last_seen INTEGER);
   `)
+  // round 2: her chain of thought and activity remarks on bubbles
+  const cols = new Set((db.prepare('PRAGMA table_info(bubbles)').all() as { name: string }[]).map((c) => c.name))
+  if (!cols.has('thinking')) db.exec('ALTER TABLE bubbles ADD COLUMN thinking TEXT')
+  if (!cols.has('activity_id')) db.exec('ALTER TABLE bubbles ADD COLUMN activity_id TEXT')
   return db
 }
 

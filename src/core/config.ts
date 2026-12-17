@@ -2,18 +2,20 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import type { Config, ConfigStore, DeepPartial } from '../types.ts'
+import { keySlot } from './providers.ts'
 
 // DeepSeek (checked against api-docs.deepseek.com, 2026-12): `deepseek-flash` has a 1M context, vision,
 // tool calls, JSON output and prefix caching on by default. We keep the context at 256k by default anyway:
 // cheaper, faster, and the owner asked for it.
 export function defaultConfig(home: string): Config {
   return {
-    provider: { baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-flash', utilityModel: 'deepseek-flash', vision: true },
+    provider: { id: 'deepseek', baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-flash', utilityModel: 'deepseek-flash', vision: true, keys: {} },
     context: { maxTokens: 256_000, reserveTokens: 24_000, keepRecentTokens: 32_000 },
     human: { typingSpeed: 9, debounceMs: 2500, proactive: 'normal', respectSleep: true, thinking: 'low' },
     // The workspace sits in the user's home, outside the data dir (the tools refuse to touch the data dir).
     tools: { workspace: process.env.OPENFISH_WORKSPACE || join(homedir(), 'OpenFish-files'), approval: 'ask', disabled: [], searchProvider: 'auto', searchKey: '' },
-    ui: { fontScale: 1.15, sound: true, notifications: true },
+    ui: { fontScale: 1, sound: true, notifications: true, theme: 'system', showThinking: true },
+    computer: { enabled: true, desktop: false, maxMinutes: 30 },
     server: { port: 5210, lan: true },
     onboarded: false,
   }
@@ -22,19 +24,36 @@ export function defaultConfig(home: string): Config {
 export function deepMerge<T>(base: T, patch: unknown): T {
   if (!isObj(base) || !isObj(patch)) return (patch === undefined ? base : patch) as T
   const out: Record<string, unknown> = { ...(base as Record<string, unknown>) }
+  const open = Object.keys(out).length === 0 // e.g. provider.keys: a free-form map
   for (const [k, v] of Object.entries(patch)) {
-    if (v === undefined || !(k in out)) continue // unknown keys are dropped
+    if (v === undefined || (!open && !(k in out))) continue // unknown keys are dropped
     out[k] = isObj(out[k]) && isObj(v) ? deepMerge(out[k], v) : v
   }
   return out as T
 }
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
+/** Old config files (round 1) have no provider.id/keys, no theme, no computer section, and a bigger font. */
+export function migrateConfig(raw: any): any {
+  if (!isObj(raw)) return raw
+  const p: any = isObj(raw.provider) ? raw.provider : null
+  if (p && typeof p.id !== 'string') {
+    const url = String(p.baseUrl ?? '')
+    p.id = !url || /(^|\.|\/\/)deepseek\.com/i.test(url) ? 'deepseek' : 'custom'
+  }
+  if (p && !isObj(p.keys)) p.keys = p.apiKey ? { [keySlot(p.id, String(p.baseUrl ?? ''))]: p.apiKey } : {}
+  const ui: any = isObj(raw.ui) ? raw.ui : null
+  if (ui && !('theme' in ui) && ui.fontScale === 1.15) ui.fontScale = 1 // the old default was too big
+  const h: any = isObj(raw.human) ? raw.human : null
+  if (h && h.thinking !== undefined && !['off', 'low', 'medium', 'high'].includes(h.thinking)) h.thinking = 'low'
+  return raw
+}
+
 export function createConfig(home: string): ConfigStore {
   const file = join(home, 'config.json')
   let stored: Config = defaultConfig(home)
   try {
-    stored = deepMerge(stored, JSON.parse(readFileSync(file, 'utf8')))
+    stored = deepMerge(stored, migrateConfig(JSON.parse(readFileSync(file, 'utf8'))))
   } catch {}
   const save = () => {
     mkdirSync(home, { recursive: true })
@@ -46,6 +65,7 @@ export function createConfig(home: string): ConfigStore {
   const env = (): DeepPartial<Config> => {
     const e = process.env
     const p: DeepPartial<Config['provider']> = {}
+    if (e.OPENFISH_PROVIDER) p.id = e.OPENFISH_PROVIDER
     if (e.OPENFISH_BASE_URL) p.baseUrl = e.OPENFISH_BASE_URL
     if (e.OPENFISH_API_KEY) p.apiKey = e.OPENFISH_API_KEY
     if (e.OPENFISH_MODEL) p.model = p.utilityModel = e.OPENFISH_MODEL
@@ -70,5 +90,6 @@ export function maskKey(k: string): string {
 export const isMasked = (k: unknown) => typeof k === 'string' && k.includes('•')
 
 export function maskedConfig(c: Config): Config {
-  return { ...c, provider: { ...c.provider, apiKey: maskKey(c.provider.apiKey) }, tools: { ...c.tools, searchKey: maskKey(c.tools.searchKey) } }
+  const keys = Object.fromEntries(Object.entries(c.provider.keys ?? {}).map(([id, k]) => [id, maskKey(k)]))
+  return { ...c, provider: { ...c.provider, apiKey: maskKey(c.provider.apiKey), keys }, tools: { ...c.tools, searchKey: maskKey(c.tools.searchKey) } }
 }

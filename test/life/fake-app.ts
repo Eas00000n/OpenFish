@@ -9,11 +9,12 @@ export function fakeApp(o: { start?: number; seed?: number; llm?: (r: LlmRequest
   const events: AppEvent[] = []
   const listeners: ((e: AppEvent) => void)[] = []
   const config = {
-    provider: { baseUrl: '', apiKey: '', model: 'm', utilityModel: 'm', vision: false },
+    provider: { id: 'custom', baseUrl: '', apiKey: '', model: 'm', utilityModel: 'm', vision: false, keys: {} },
     context: { maxTokens: 256000, reserveTokens: 24000, keepRecentTokens: 32000 },
     human: { typingSpeed: 9, debounceMs: 1500, proactive: 'normal', respectSleep: true },
     tools: { workspace: '', approval: 'ask', disabled: [], searchProvider: '', searchKey: '' },
-    ui: { fontScale: 1, sound: true, notifications: true }, server: { port: 0, lan: false }, onboarded: false,
+    ui: { fontScale: 1, sound: true, notifications: true, theme: 'system', showThinking: true },
+    computer: { enabled: true, desktop: false, maxMinutes: 30 }, server: { port: 0, lan: false }, onboarded: false,
   } as Config
   const proactiveCalls: string[] = []
   let reply: (instruction: string) => string = () => '刚想到你 // 在干嘛'

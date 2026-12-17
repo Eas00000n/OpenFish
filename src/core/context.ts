@@ -133,7 +133,7 @@ export function createContext(app: App) {
       const tools = ctx.tools()
       return {
         purpose: 'chat',
-        thinking: app.config.get().human.thinking === 'off' ? 'off' : 'low',
+        thinking: app.config.get().human.thinking ?? 'low',
         maxTokens: chatMaxTokens(),
         ...o,
         messages: [{ role: 'system', content: s.persona }, { role: 'system', content: s.misc }, ...ctx.messages(), ...extra],
