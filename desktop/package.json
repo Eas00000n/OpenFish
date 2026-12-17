@@ -15,7 +15,8 @@
     "dist:x64": "node scripts/build.mjs --web && electron-builder --mac --x64",
     "dist:win": "node scripts/build.mjs --web && electron-builder --win --x64",
     "e2e": "node test/e2e.mjs",
-    "smoke": "node test/smoke-packaged.mjs"
+    "smoke": "node test/smoke-packaged.mjs",
+    "upgrade": "node test/upgrade-packaged.mjs"
   },
   "devDependencies": {
     "electron": "^45.8.1",

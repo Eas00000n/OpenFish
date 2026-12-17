@@ -10,6 +10,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Activity, AppEvent, PetStatus } from '../../src/types.ts'
 import { createBrowserDriver, type BrowserDriver } from './browser-driver.ts'
+import { SERVER_VERSION } from '../../src/core/version.ts'
 
 const mac = process.platform === 'darwin'
 const win32 = process.platform === 'win32'
@@ -102,27 +103,37 @@ async function boot() {
   })
   createWindow()
   createTray()
-  const other = await findOtherInstance(HOME)
-  if (other) {
-    log(`同一个数据文件夹已经有 OpenFish 在运行（pid ${other.pid ?? '?'}，端口 ${other.port ?? '?'}）`)
-    const preset = process.env.OPENFISH_SHELL_DIALOG_ANSWER // automated tests answer the question without a modal box
-    const { response } = preset ? { response: Number(preset) } : await dialog.showMessageBox({
-      type: 'info',
-      message: '她已经在别的地方醒着了',
-      detail:
-        '同一份数据（' + HOME + '）已经有一个 OpenFish 在运行，可能是你用终端或者另一个窗口打开的。\n\n' +
-        '同时开两个会把她的记忆搞乱，所以这里不会再启动一个。' +
-        (other.port ? '\n\n要直接打开正在运行的那个吗？' : '\n\n请先关掉那一个，再打开这里。'),
-      buttons: other.port ? ['打开那个', '退出'] : ['退出'],
-      defaultId: 0,
-      cancelId: other.port ? 1 : 0,
-    })
-    if (!other.port || response !== 0) return app.quit()
-    attached = true
-    serverUrl = `http://localhost:${other.port}`
-    void win!.loadURL(serverUrl)
-    updateTray()
-    return
+  // Another OpenFish on the same data: open it if it is this version, otherwise ask to close it (an old terminal copy
+  // would show the old UI in this window) and try again.
+  for (;;) {
+    const other = await findOtherInstance(HOME)
+    if (!other) break
+    const version = other.port ? await serverVersion(other.port) : undefined
+    const same = version === SERVER_VERSION
+    log(`同一个数据文件夹已经有 OpenFish 在运行（pid ${other.pid ?? '?'}，端口 ${other.port ?? '?'}，版本 ${version ?? '旧'}，这里是 ${SERVER_VERSION}）`)
+    const preset = process.env.OPENFISH_SHELL_DIALOG_ANSWER // automated tests answer without a modal box
+    if (preset) await sleep(1500)
+    const { response } = preset
+      ? { response: Number(preset) }
+      : await dialog.showMessageBox({
+          type: same ? 'info' : 'warning',
+          message: same ? '她已经在别的地方醒着了' : '她还在另一个版本的 OpenFish 里',
+          detail: same
+            ? `同一份数据（${HOME}）已经有一个 OpenFish 在运行，可能是你用终端或者另一个窗口打开的。\n\n同时开两个会把她的记忆搞乱，所以这里不会再启动一个。要直接打开正在运行的那个吗？`
+            : `同一份数据（${HOME}）正被${version === undefined ? '一个旧版本的' : '另一个版本的'} OpenFish 用着，多半是以前用终端打开的那个。\n\n` +
+              '请先关掉运行它的那个终端窗口（或者在那个窗口里按 Ctrl+C），然后点「重试」。\n她的记忆和聊天都在，不会丢。',
+          buttons: same ? ['打开那个', '退出'] : ['重试', '退出'],
+          defaultId: 0,
+          cancelId: 1,
+        })
+    if (response !== 0) return app.quit()
+    if (same && other.port) {
+      attached = true
+      serverUrl = `http://localhost:${other.port}`
+      void win!.loadURL(serverUrl)
+      updateTray()
+      return
+    }
   }
   startServer()
 }
@@ -578,6 +589,17 @@ function buildMenu() {
 function run(cmd: string, args: string[]): Promise<string> {
   return new Promise((ok) => execFile(cmd, args, { timeout: 4000 }, (_e, out) => ok(String(out ?? ''))))
 }
+async function serverVersion(port: number): Promise<number | undefined> {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/api/boot`, { signal: AbortSignal.timeout(2000) })
+    const v = r.ok ? ((await r.json()) as { version?: unknown }).version : undefined
+    return typeof v === 'number' ? v : undefined
+  } catch {
+    return undefined
+  }
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
 async function findOtherInstance(home: string): Promise<{ pid?: number; port?: number } | null> {
   const db = join(home, 'openfish.db')
   if (!existsSync(db)) return null
