@@ -1,30 +1,149 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.ts'
 import type { OnboardingQuestion, PetProfile } from '../api.ts'
-import { applyBoot, boot, errText, useStore } from '../store.ts'
+import { applyBoot, boot, errText, toast, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { Avatar } from './Avatar.tsx'
 import { SwimFish } from './Live.tsx'
-import { KeyFields } from './Settings.tsx'
+import { ModelSetup } from './ModelSetup.tsx'
+import { SizePicker, ThemePicker } from './Look.tsx'
+import { applyAvatar, AvatarChooser, type AvatarChoice } from './AvatarPicker.tsx'
 
+const refresh = async () => { try { applyBoot(await api.boot()) } catch { /* boot() shows offline */ } }
+
+/** Hatched already, but the key is gone (or was never set): only the model block. */
 export function KeyStep() {
   const config = useStore(s => s.config)
-  const refresh = async () => { try { applyBoot(await api.boot()) } catch { /* boot() shows offline */ } }
+  return (
+    <main className="onb">
+      <div className="setup">
+        <header className="setup-top">
+          <img src="/art/avatar.webp" alt="" />
+          <div><h1>先给她接上脑子</h1><p>她要用一个 AI 模型来思考和说话。选一家服务商，填上 key 就行。</p></div>
+        </header>
+        <section className="setup-card">{config ? <ModelSetup setup onDone={() => void boot()} /> : <div className="state"><span className="spinner" /></div>}</section>
+      </div>
+    </main>
+  )
+}
+
+type Step = 'look' | 'model' | 'ask' | 'avatar'
+const STEPS: [Step, string][] = [['look', '外观'], ['model', '模型'], ['ask', '认识她'], ['avatar', '头像']]
+
+/** First run: look, model, the questions, her avatar, then she hatches. */
+export function Setup() {
+  const config = useStore(s => s.config)
+  const [step, setStep] = useState<Step>('look')
+  const [answers, setAnswers] = useState<Answers>({})
+  const [qs, setQs] = useState<OnboardingQuestion[] | null>(null)
+  const [qi, setQi] = useState(0)
+  const [avatar, setAvatar] = useState<AvatarChoice | null>(null)
+  const [born, setBorn] = useState<{ profile: PetProfile; intro: string } | null>(null)
+  const [hatching, setHatching] = useState(false)
+  const [err, setErr] = useState('')
+  const at = STEPS.findIndex(s => s[0] === step)
+
+  const loadQs = () => {
+    setErr('')
+    api.questions().then(list => {
+      setQs(list)
+      setAnswers(a => ({ ...Object.fromEntries(list.filter(q => q.default !== undefined && q.type !== 'slider').map(q => [q.id, q.default])), ...a }))
+    }).catch(e => setErr(errText(e)))
+  }
+  useEffect(loadQs, [])
+
+  const hatch = async () => {
+    setHatching(true); setErr('')
+    const started = Date.now()
+    try {
+      const a = { ...answers }
+      if (a.species !== 'custom') delete a.speciesCustom
+      let r = await api.hatch(a)
+      if (avatar) {
+        try { await applyAvatar(avatar); r = { ...r, profile: { ...r.profile, avatar: avatar.url || ('emoji' in avatar ? avatar.emoji : r.profile.avatar) } } }
+        catch (e) { toast('头像没换成：' + errText(e), 'error') }
+      }
+      await new Promise(res => setTimeout(res, Math.max(0, 2200 - (Date.now() - started))))
+      setBorn(r)
+    } catch (e) { setErr(errText(e)); setHatching(false) }
+  }
+
+  if (hatching) return <Hatching born={born} />
+
+  const whale = !answers.species || answers.species === 'dafeifish'
   return (
     <main className="onb">
       <SwimFish />
-      <div className="onb-banner" aria-hidden="true"><img src="/art/banner.webp" alt="" /></div>
-      <div className="onb-card">
-        <h1>先给她接上脑子</h1>
-        <p className="onb-lead">她用 DeepSeek 的模型来思考和说话。你需要一个 DeepSeek 的 API key，就像一把钥匙。</p>
-        <ol className="steps">
-          <li>用浏览器打开 <a href="https://platform.deepseek.com" target="_blank" rel="noopener noreferrer">platform.deepseek.com</a>，用手机号注册并登录。</li>
-          <li>在「充值」里充一点钱。聊天很省，几块钱能用挺久。</li>
-          <li>点左边的「API keys」，再点「创建 API key」，名字随便写。</li>
-          <li>复制那串 sk- 开头的字，贴到下面。它只会保存在你自己的电脑上。</li>
+      <div className="setup">
+        {step === 'look' && <div className="onb-banner" aria-hidden="true"><img src="/art/banner.webp" alt="" /></div>}
+        <header className="setup-top">
+          {step !== 'look' && <img src="/art/avatar.webp" alt="" />}
+          <div><h1>{step === 'ask' ? '她还在蛋里' : '先把她的小窝准备好'}</h1><p>{step === 'look' ? '她马上就要从蛋里出来了。四步就好，之后都能在设置里改。' : '四步就好，之后都能在设置里改。'}</p></div>
+        </header>
+        <ol className="steps-bar" aria-label={`第 ${at + 1} 步，一共 ${STEPS.length} 步`}>
+          {STEPS.map(([id, label], k) => <li key={id} className={k < at ? 'done' : k === at ? 'cur' : ''} aria-current={k === at ? 'step' : undefined}><span>{label}</span></li>)}
         </ol>
-        {config ? <KeyFields initial={config.provider} onSaved={() => void refresh()} compact /> : <div className="state"><span className="spinner" /></div>}
+
+        {step === 'look' && (
+          <section className="setup-card" aria-labelledby="st-look">
+            <h2 id="st-look">挑一个看着舒服的样子</h2>
+            <p className="set-desc">颜色和字的大小只记在这台设备上，手机和电脑可以不一样。</p>
+            <ThemePicker />
+            <div className="setup-sub"><h3>字的大小</h3><SizePicker /></div>
+          </section>
+        )}
+        {step === 'model' && (
+          <section className="setup-card" aria-labelledby="st-model">
+            <h2 id="st-model">给她接上脑子</h2>
+            <p className="set-desc">她要用一个 AI 模型来思考和说话。选一家服务商，填上 key 就行；不知道选哪个，就用 DeepSeek。</p>
+            {config ? <ModelSetup setup onBack={() => setStep('look')} onDone={() => { void refresh(); setStep('ask') }} /> : <div className="state"><span className="spinner" /></div>}
+          </section>
+        )}
+        {step === 'ask' && (qs ? (
+          <Questions qs={qs} i={qi} setI={setQi} answers={answers} setAnswers={setAnswers} onBack={() => setStep('model')} onDone={() => setStep('avatar')} />
+        ) : err ? <div className="state error" role="alert"><p>{err}</p><button className="btn" type="button" onClick={loadQs}>再试一次</button></div>
+          : <div className="state" role="status"><span className="spinner" />准备中…</div>)}
+        {step === 'avatar' && (
+          <section className="setup-card" aria-labelledby="st-av">
+            <h2 id="st-av">她长什么样</h2>
+            <p className="set-desc">{whale ? '选一个头像，或者用你自己的图。以后点她的头像还能再换。' : '选一个 emoji 或者图片当她的头像。以后点她的头像还能再换。'}</p>
+            <AvatarChooser value={avatar ? (avatar.url || ('emoji' in avatar ? avatar.emoji : '')) : ''} emoji={!whale} onPick={setAvatar} />
+            {err && <p className="state error" role="alert">{err}</p>}
+          </section>
+        )}
+
+        {step !== 'model' && step !== 'ask' && (
+          <div className="setup-actions">
+            {at > 0 && <button type="button" className="btn" onClick={() => setStep(STEPS[at - 1][0])}>上一步</button>}
+            <span className="grow" />
+            {step === 'avatar' && !avatar && <button type="button" className="btn ghost" onClick={() => void hatch()}>先用默认的</button>}
+            {step === 'look'
+              ? <button type="button" className="btn primary" onClick={() => setStep('model')}>下一步</button>
+              : <button type="button" className="btn primary big" disabled={!avatar} onClick={() => void hatch()}>让她孵出来</button>}
+          </div>
+        )}
       </div>
+    </main>
+  )
+}
+
+function Hatching({ born }: { born: { profile: PetProfile; intro: string } | null }) {
+  return (
+    <main className="onb center hatch">
+      <div className={'hatch-stage' + (born ? ' born' : '')}>
+        <div className="hatch-glow" aria-hidden="true" />
+        <Egg progress={1} hatching={!born} hatched={!!born} />
+        {born && <Avatar profile={born.profile} size={168} className="hatch-avatar" />}
+      </div>
+      {!born && <p className="hatch-wait" role="status">蛋在动了，她马上就出来……</p>}
+      {born && (
+        <div className="born" role="status">
+          <h1 className="born-name">{born.profile.name}</h1>
+          {born.profile.tagline && <p className="born-tag">{born.profile.tagline}</p>}
+          <p className="born-intro">{born.intro}</p>
+          <button type="button" className="btn primary big" onClick={() => void boot()}>去跟她说话</button>
+        </div>
+      )}
     </main>
   )
 }
@@ -41,7 +160,7 @@ function Egg({ progress, hatching, hatched }: { progress: number; hatching?: boo
     <svg className={'egg' + (hatching ? ' wobble' : '') + (hatched ? ' open' : '')} viewBox="0 0 160 200" aria-hidden="true">
       <defs>
         <radialGradient id="eggfill" cx="40%" cy="35%" r="70%">
-          <stop offset="0" stopColor="#f6f1e6" /><stop offset=".7" stopColor="#dfe7f7" /><stop offset="1" stopColor="#a9bde6" />
+          <stop offset="0" style={{ stopColor: 'var(--egg-1)' }} /><stop offset=".7" style={{ stopColor: 'var(--egg-2)' }} /><stop offset="1" style={{ stopColor: 'var(--egg-3)' }} />
         </radialGradient>
       </defs>
       <g className="egg-bottom">
@@ -49,10 +168,10 @@ function Egg({ progress, hatching, hatched }: { progress: number; hatching?: boo
       </g>
       <g className="egg-top">
         <path d="M14 112 C14 56 44 8 80 8 S146 56 146 112 L128 104 112 116 96 104 80 118 64 104 48 116 32 104z" fill="url(#eggfill)" />
-        <circle cx="52" cy="62" r="9" fill="#7ea4e6" opacity=".55" /><circle cx="104" cy="46" r="6" fill="#7ea4e6" opacity=".55" />
-        <circle cx="112" cy="82" r="11" fill="#7ea4e6" opacity=".45" /><circle cx="70" cy="92" r="5" fill="#7ea4e6" opacity=".5" />
+        <circle cx="52" cy="62" r="9" style={{ fill: 'var(--egg-spot)' }} opacity=".55" /><circle cx="104" cy="46" r="6" style={{ fill: 'var(--egg-spot)' }} opacity=".55" />
+        <circle cx="112" cy="82" r="11" style={{ fill: 'var(--egg-spot)' }} opacity=".45" /><circle cx="70" cy="92" r="5" style={{ fill: 'var(--egg-spot)' }} opacity=".5" />
       </g>
-      <g className="cracks" stroke="#4a5f8f" strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <g className="cracks" style={{ stroke: 'var(--egg-crack)' }} strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round">
         {CRACKS.map((d, i) => <path key={i} d={d} className={i < shown ? 'on' : ''} />)}
       </g>
     </svg>
@@ -61,61 +180,10 @@ function Egg({ progress, hatching, hatched }: { progress: number; hatching?: boo
 
 type Answers = Record<string, unknown>
 
-export function Hatchery() {
-  const [qs, setQs] = useState<OnboardingQuestion[] | null>(null)
-  const [err, setErr] = useState('')
-  const [i, setI] = useState(0)
-  const [answers, setAnswers] = useState<Answers>({})
-  const [stage, setStage] = useState<'ask' | 'hatching' | 'born'>('ask')
-  const [born, setBorn] = useState<{ profile: PetProfile; intro: string } | null>(null)
-
-  const load = () => {
-    setErr('')
-    api.questions().then(list => {
-      setQs(list)
-      setAnswers(Object.fromEntries(list.filter(q => q.default !== undefined && q.type !== 'slider').map(q => [q.id, q.default])))
-    }).catch(e => setErr(errText(e)))
-  }
-  useEffect(load, [])
-
-  const hatch = async () => {
-    setStage('hatching'); setErr('')
-    const started = Date.now()
-    try {
-      const a = { ...answers }
-      if (a.species !== 'custom') delete a.speciesCustom
-      const r = await api.hatch(a)
-      await new Promise(res => setTimeout(res, Math.max(0, 2200 - (Date.now() - started))))
-      setBorn(r); setStage('born')
-    } catch (e) { setErr(errText(e)); setStage('ask') }
-  }
-
-  if (!qs) return (
-    <main className="onb center">
-      {err ? <div className="state error" role="alert"><p>{err}</p><button className="btn" type="button" onClick={load}>再试一次</button></div>
-        : <div className="state" role="status"><span className="spinner" />准备中…</div>}
-    </main>
-  )
-
-  if (stage !== 'ask') return (
-    <main className="onb center hatch">
-      <div className={'hatch-stage' + (stage === 'born' ? ' born' : '')}>
-        <div className="hatch-glow" aria-hidden="true" />
-        <Egg progress={1} hatching={stage === 'hatching'} hatched={stage === 'born'} />
-        {born && <Avatar profile={born.profile} size={200} className="hatch-avatar" />}
-      </div>
-      {stage === 'hatching' && <p className="hatch-wait" role="status">蛋在动了，她马上就出来……</p>}
-      {born && (
-        <div className="born" role="status">
-          <h1 className="born-name">{born.profile.name}</h1>
-          {born.profile.tagline && <p className="born-tag">{born.profile.tagline}</p>}
-          <p className="born-intro">{born.intro}</p>
-          <button type="button" className="btn primary big" onClick={() => void boot()}>去跟她说话</button>
-        </div>
-      )}
-    </main>
-  )
-
+function Questions({ qs, i, setI, answers, setAnswers, onBack, onDone }: {
+  qs: OnboardingQuestion[]; i: number; setI: (n: number) => void; answers: Answers; setAnswers: (f: (a: Answers) => Answers) => void
+  onBack: () => void; onDone: () => void
+}) {
   const q = qs[i]
   const last = i === qs.length - 1
   const val = answers[q.id]
@@ -123,23 +191,21 @@ export function Hatchery() {
   const customMissing = q.id === 'species' && val === 'custom' && !String(answers.speciesCustom ?? '').trim()
   const blocked = customMissing || (val === undefined || val === '') && !q.optional
   const empty = val === undefined || val === '' || (Array.isArray(val) && !val.length)
-  const next = () => { if (last) void hatch(); else setI(i + 1) }
-
+  const next = () => { if (last) onDone(); else setI(i + 1) }
   return (
-    <main className="onb ask">
-      <SwimFish />
+    <div className="ask">
       <aside className="egg-side">
         <Egg progress={i / qs.length} />
-        <p className="egg-note" aria-live="polite">{i === 0 ? '她还在蛋里，回答几个问题，她就会长成你想要的样子' : i < qs.length / 2 ? '蛋壳裂开一点了' : '快出来了'}</p>
-        <div className="dots" aria-label={`第 ${i + 1} 题，一共 ${qs.length} 题`}>
+        <p className="egg-note" aria-live="polite">{i === 0 ? '回答几个问题，她就会长成你想要的样子' : i < qs.length / 2 ? '蛋壳裂开一点了' : '快出来了'}</p>
+        <div className="dots" aria-hidden="true">
           {qs.map((_, k) => <i key={k} className={k < i ? 'done' : k === i ? 'cur' : ''} />)}
         </div>
       </aside>
       <form className="question" onSubmit={e => { e.preventDefault(); if (!blocked) next() }}>
-        <p className="q-step">第 {i + 1} 题 / 共 {qs.length} 题</p>
+        <p className="q-step">第 {i + 1} 题，共 {qs.length} 题</p>
         <h1 id="q-title">{q.title}</h1>
         {q.hint && <p className="q-hint">{q.hint}</p>}
-        <QuestionInput q={q} value={val} onChange={setVal} />
+        <QuestionInput q={q} value={val} onChange={setVal} answers={answers} qs={qs} />
         {q.id === 'species' && val === 'custom' && (
           <label className="field custom-species">
             <span className="field-label">她是什么生物？</span>
@@ -147,21 +213,33 @@ export function Hatchery() {
               onChange={e => setAnswers(a => ({ ...a, speciesCustom: e.target.value }))} />
           </label>
         )}
-        {err && <p className="state error" role="alert">{err}</p>}
         <div className="q-actions">
-          {i > 0 && <button type="button" className="btn" onClick={() => setI(i - 1)}>上一题</button>}
+          <button type="button" className="btn" onClick={() => i > 0 ? setI(i - 1) : onBack()}>{i > 0 ? '上一题' : '上一步'}</button>
           <span className="grow" />
           {q.optional && empty && !last && <button type="button" className="btn ghost" onClick={next}>跳过</button>}
-          <button type="submit" className={'btn primary' + (last ? ' big' : '')} disabled={blocked}>
-            {last ? '让她孵出来' : '下一题'}
-          </button>
+          {!last && <button type="button" className="btn ghost" onClick={onDone}>后面的都随她</button>}
+          <button type="submit" className="btn primary" disabled={blocked}>{last ? '下一步：选头像' : '下一题'}</button>
         </div>
       </form>
-    </main>
+    </div>
   )
 }
 
-function QuestionInput({ q, value, onChange }: { q: OnboardingQuestion; value: unknown; onChange: (v: unknown) => void }) {
+type Opt = NonNullable<OnboardingQuestion['options']>[number]
+/** An option some other answer rules out (options carry `excludes: {questionId: [values]}`, either side): the short reason, or ''. */
+function ruledOut(q: OnboardingQuestion, o: Opt, answers: Answers, qs: OnboardingQuestion[]): string {
+  for (const other of qs) {
+    if (other.id === q.id) continue
+    const ans = answers[other.id]
+    const picked = other.options?.find(x => x.value === ans)
+    if (!picked) continue
+    if (o.excludes?.[other.id]?.includes(String(ans)) || picked.excludes?.[q.id]?.includes(o.value))
+      return `你已经选了「${picked.label}」，这两个不能一起选`
+  }
+  return ''
+}
+
+function QuestionInput({ q, value, onChange, answers, qs }: { q: OnboardingQuestion; value: unknown; onChange: (v: unknown) => void; answers: Answers; qs: OnboardingQuestion[] }) {
   switch (q.type) {
     case 'text':
       return <input className="q-text" aria-labelledby="q-title" value={(value as string) ?? ''} placeholder={q.placeholder} onChange={e => onChange(e.target.value)} autoFocus maxLength={200} />
@@ -170,13 +248,16 @@ function QuestionInput({ q, value, onChange }: { q: OnboardingQuestion; value: u
     case 'single':
       return (
         <div className="choice-grid" role="radiogroup" aria-labelledby="q-title">
-          {q.options!.map(o => (
-            <label key={o.value} className={'choice' + (value === o.value ? ' on' : '')}>
-              <input type="radio" name={q.id} checked={value === o.value} onChange={() => onChange(o.value)} />
-              <span className="choice-title">{o.label}</span>
-              {o.desc && <span className="choice-desc">{o.desc}</span>}
-            </label>
-          ))}
+          {q.options!.map(o => {
+            const no = ruledOut(q, o, answers, qs)
+            return (
+              <label key={o.value} className={'choice' + (value === o.value ? ' on' : '') + (no ? ' off' : '')}>
+                <input type="radio" name={q.id} checked={value === o.value} disabled={!!no} onChange={() => onChange(o.value)} />
+                <span className="choice-title">{o.label}</span>
+                {(no || o.desc) && <span className="choice-desc">{no || o.desc}</span>}
+              </label>
+            )
+          })}
         </div>
       )
     case 'multi': {
