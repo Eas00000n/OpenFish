@@ -1,6 +1,6 @@
 {
   "name": "openfish",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "养一条像人的大肥鱼（或者别的生物）的 personal agent harness",
   "type": "module",

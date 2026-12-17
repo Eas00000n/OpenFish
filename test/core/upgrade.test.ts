@@ -12,17 +12,18 @@ import { startMock, type MockServer } from '../mock-llm.ts'
 import { startOpenFish } from '../../src/main.ts'
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)))
-const ROUND2 = '7aff436'
+// Round-2 builds people may have installed: before the version field (c310bba), and two with it (ecd9d7b, 7aff436).
+const ROUND2 = ['c310bba', 'ecd9d7b', '7aff436']
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-function oldBuild(): string | null {
+function oldBuild(rev: string): string | null {
   try {
-    execFileSync('git', ['cat-file', '-e', `${ROUND2}^{commit}`], { cwd: ROOT, stdio: 'ignore' })
+    execFileSync('git', ['cat-file', '-e', `${rev}^{commit}`], { cwd: ROOT, stdio: 'ignore' })
   } catch {
     return null
   }
   const dir = mkdtempSync(join(tmpdir(), 'of-round2-src-'))
-  const tar = execFileSync('git', ['archive', ROUND2, 'src', 'package.json'], { cwd: ROOT, maxBuffer: 64 << 20 })
+  const tar = execFileSync('git', ['archive', rev, 'src', 'package.json'], { cwd: ROOT, maxBuffer: 64 << 20 })
   execFileSync('tar', ['-x', '-C', dir], { input: tar })
   symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'))
   return dir
@@ -90,19 +91,21 @@ async function settled(api: ReturnType<typeof client>, mock: MockServer) {
 }
 const freePort = () => 20_000 + Math.floor(Math.random() * 20_000)
 
-test('a round-2 data folder: everything survives the upgrade, the prefix stays, the old build still opens it', { timeout: 120_000 }, async (t) => {
-  const src = oldBuild()
+for (const rev of ROUND2) test(`a round-2 data folder (${rev}): everything survives the upgrade, the prefix stays, the old build still opens it`, { timeout: 120_000 }, async (t) => {
+  const src = oldBuild(rev)
   if (!src) return t.skip('round-2 commit not available')
   const mock = await startMock({ quiet: true })
   const home = mkdtempSync(join(tmpdir(), 'of-round2-home-'))
   const KEY = 'sk-roundtwo-0123456789abcdef'
+  // themes came with ecd9d7b; the oldest build has none and keeps the default
+  const theme = rev === 'c310bba' ? 'system' : 'dark'
   try {
     // ---- round 2 ----
     const port = freePort()
     let old = await runOld(src, home, port)
     let api = client(`http://localhost:${port}`)
     assert.equal((await api('PATCH', '/api/settings', {
-      provider: { baseUrl: mock.url, apiKey: KEY }, ui: { fontScale: 1.2, theme: 'dark' }, context: { maxTokens: 128_000 },
+      provider: { baseUrl: mock.url, apiKey: KEY }, ui: { fontScale: 1.2, ...(theme === 'dark' ? { theme } : {}) }, context: { maxTokens: 128_000 },
       human: { proactive: 'off', respectSleep: false, debounceMs: 50, typingSpeed: 100 },
     })).status, 200)
     const hatched = await api('POST', '/api/onboarding', { answers: { name: '老鱼', userName: '阿明' } })
@@ -139,7 +142,7 @@ test('a round-2 data folder: everything survives the upgrade, the prefix stays, 
       assert.equal(boot.onboarded, true)
       assert.equal(boot.hasKey, true)
       assert.equal(boot.config.ui.fontScale, 1.2)
-      assert.equal(boot.config.ui.theme, 'dark')
+      assert.equal(boot.config.ui.theme, theme)
       assert.equal(boot.config.context.maxTokens, 128_000)
       assert.deepEqual(boot.pets.map((p: any) => p.id), ['main'])
       assert.equal(boot.pets[0].lang, 'zh-CN', 'a pet from round 2 keeps speaking Chinese whatever the OS language')
@@ -152,7 +155,12 @@ test('a round-2 data folder: everything survives the upgrade, the prefix stays, 
       assert.deepEqual((await api('GET', '/api/memory')).json.map((m: any) => m.text).sort(), oldMemory.map((m: any) => m.text).sort())
       // an edited persona keeps every word of the owner (a new build may only add its own short blocks)
       const persona = (await api('GET', '/api/persona')).json.text as string
-      for (const line of oldPersona.split('\n').filter((l: string) => l.trim())) assert.ok(persona.includes(line), 'persona line kept: ' + line.slice(0, 40))
+      // (the oldest build's 「你懂多少」 block is a template the upgrade replaces on purpose: knowledge levels came later)
+      const block = (p: string, head: string) => p.split('\n\n').find((x) => x.startsWith(head)) ?? ''
+      const replaced = rev === 'c310bba' ? block(oldPersona, '你懂多少') : ''
+      for (const line of oldPersona.split('\n').filter((l: string) => l.trim() && !(replaced && replaced.includes(l))))
+        assert.ok(persona.includes(line), 'persona line kept: ' + line.slice(0, 40))
+      assert.ok(persona.includes('她特别怕打雷，一打雷就钻进被子里。'))
       // the key is still there (masked) and still bound to the mock's address
       assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).provider.apiKey, KEY)
       // the paired phone still works from the LAN side
