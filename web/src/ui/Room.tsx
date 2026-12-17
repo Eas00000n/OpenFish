@@ -236,6 +236,8 @@ function Windows({ room }: { room: Room }) {
     </ul>
   )
 }
+/** What she is doing, as one short line: the same under her window and in the member list. */
+const doing = (status: PetStatus | null | undefined) => status?.asleep ? t('睡着了') : status?.text || t('在屋里')
 function Window({ id, now, typing, tone }: { id: string; now: number; typing: boolean; tone: number }) {
   const profile = useStore(() => profileOf(id))
   const status: PetStatus | null = useStore(s => s.per[id]?.status ?? s.pets.find(p => p.id === id)?.status ?? null)
@@ -253,7 +255,7 @@ function Window({ id, now, typing, tone }: { id: string; now: number; typing: bo
         </span>
         <span className="window-cap">
           <b>{name}</b>
-          <span>{status?.asleep ? t('睡着了') : status?.text || t('在屋里')}</span>
+          <span>{doing(status)}</span>
         </span>
       </button>
     </li>
@@ -271,6 +273,7 @@ export function RoomSide({ id, side, onClose }: { id: string; side: boolean; onC
   const room = useStore(s => s.rooms.find(r => r.id === id))
   const title = useStore(s => roomName(room, s))
   const pets = useStore(s => s.pets)
+  const per = useStore(s => s.per)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [confirm, setConfirm] = useState<{ kind: 'kick'; pet: string } | { kind: 'delete' } | null>(null)
@@ -300,7 +303,7 @@ export function RoomSide({ id, side, onClose }: { id: string; side: boolean; onC
               return (
                 <li key={m} className={'member tone-' + tones(room)[m]}>
                   <Avatar profile={profileOf(m)} size={32} />
-                  <span className="member-name">{name}{p?.status?.asleep && <small>{t('睡着了')}</small>}</span>
+                  <span className="member-name"><b>{name}</b><small>{doing(per[m]?.status ?? p?.status)}</small></span>
                   <button type="button" className="mini" onClick={() => openPet(m)}>{t('单独聊')}</button>
                   <button type="button" className="mini danger" onClick={() => setConfirm({ kind: 'kick', pet: m })} aria-label={t('让{name}退出这个群', { name })}>{t('移出')}</button>
                 </li>

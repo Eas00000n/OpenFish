@@ -1031,13 +1031,10 @@ details.adv[open] summary { margin-bottom: 8px; }
 .live.full .windows { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .window-btn { display: flex; flex-direction: column; gap: 7px; width: 100%; padding: 0; border: 0; background: none; text-align: left; color: var(--text); border-radius: 12px; }
 .window-pane {
-  position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 10px 10px 3px 3px; background: var(--sunken);
+  position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 12px; background: var(--sunken);
   box-shadow: 0 0 0 3px var(--raised), 0 0 0 4px var(--line-strong), 0 10px 22px -10px var(--glow); transition: box-shadow .3s;
 }
 .window-pane img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: filter 1s; }
-.window-pane::before, .window-pane::after { content: ""; position: absolute; z-index: 2; background: var(--raised); opacity: .6; pointer-events: none; }
-.window-pane::before { left: calc(50% - 1px); top: 0; bottom: 0; width: 2px; }
-.window-pane::after { left: 0; right: 0; top: calc(40% - 1px); height: 2px; }
 .window-tint { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .window-pane.dusk .window-tint { background: linear-gradient(180deg, rgba(255, 140, 90, .14), rgba(40, 40, 120, .28)); mix-blend-mode: multiply; }
 .window-pane.night .window-tint { background: linear-gradient(180deg, rgba(10, 24, 80, .5), rgba(8, 18, 60, .4)); mix-blend-mode: multiply; }
@@ -1057,8 +1054,9 @@ details.adv[open] summary { margin-bottom: 8px; }
 .members { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .member { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 0; }
 .member .avatar, .member .emoji-avatar { width: 32px; height: 32px; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--mc); }
-.member-name { flex: 1 1 6em; min-width: 0; font-weight: 600; font-size: .9375rem; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
-.member-name small { font-weight: 400; color: var(--text-2); font-size: .8125rem; }
+.member-name { flex: 1 1 6em; min-width: 0; font-weight: 600; font-size: .9375rem; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 1px; }
+/* what she is doing, under the name for every member (the same line as under her window) */
+.member-name small { font-weight: 400; color: var(--text-2); font-size: .8125rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .add-members { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .member-add { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 3px 10px 3px 4px; border-radius: 99px; border: 1px solid var(--line-strong); background: var(--raised); color: var(--text); font-size: .875rem; max-width: 100%; }
 .member-add span { overflow-wrap: anywhere; min-width: 0; }
