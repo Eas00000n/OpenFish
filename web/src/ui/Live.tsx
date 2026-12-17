@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
+import type { PetStatus } from '../api.ts'
 import { set, setLiveOpen, useStore } from '../store.ts'
 import { ActivityCard } from './Activity.tsx'
 import { Icon } from '../icons.tsx'
 import { ago, hm, isWhale, petName, sceneFor } from '../util.ts'
 import { Avatar } from './Avatar.tsx'
+import { t } from '../i18n.ts'
 
 function phaseOf(d = new Date()) {
   const h = d.getHours() + d.getMinutes() / 60
@@ -14,6 +16,13 @@ function useClock(ms = 60_000) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t) }, [ms])
   return now
+}
+
+/** 「大肥鱼现在在吃饭」, for screen readers and the group's windows. */
+export function statusLine(name: string, status: PetStatus | null) {
+  if (status?.asleep) return t('{name}现在在睡觉', { name })
+  if (status?.text) return t('{name}现在：{what}', { name, what: status.text })
+  return t('{name}现在在屋里', { name })
 }
 
 // Two stacked layers: the new scene fades in over the old one once it has loaded.
@@ -32,7 +41,7 @@ function Stage() {
     img.src = src
   }, [src])
   const phase = status?.asleep ? 'night' : phaseOf(new Date(now))
-  const label = `${petName(profile)}现在${status?.asleep ? '在睡觉' : status?.text ? '在' + status.text.replace(/^在/, '') : '在屋里'}`
+  const label = statusLine(petName(profile), status)
   return (
     <figure className={'stage ' + phase + (status?.asleep ? ' asleep' : '')} aria-label={label}>
       {(['a', 'b'] as const).map(k => layers[k] && (
@@ -80,55 +89,55 @@ export function Live({ side }: { side: boolean }) {
   const activity = useStore(s => s.activity)
   const now = useClock(30_000)
   const name = petName(profile)
-  const recent = tools.filter(t => t.state === 'running' || (t.endedAt && now - t.endedAt < 10 * 60_000)).slice(-4).reverse()
+  const recent = tools.filter(x => x.state === 'running' || (x.endedAt && now - x.endedAt < 10 * 60_000)).slice(-4).reverse()
 
   return (
-    <section className={'live' + (side ? ' side' : ' full')} aria-label={`${name}的房间`}>
+    <section className={'live' + (side ? ' side' : ' full')} aria-label={t('{name}的房间', { name })}>
       <div className="live-inner">
         <div className="live-head">
-          <button type="button" className="avatar-btn" onClick={() => set({ avatarPicker: true })} title="换头像" aria-label="换头像">
+          <button type="button" className="avatar-btn" onClick={() => set({ avatarPicker: true })} title={t('换头像')} aria-label={t('给{name}换头像', { name })}>
             <Avatar profile={profile} size={28} className="avatar live-avatar" />
           </button>
-          <h2>{name}的房间</h2>
-          {side && <button type="button" className="icon-btn" onClick={() => setLiveOpen(false)} title="收起这一栏" aria-label="收起她的房间"><Icon name="panel" size={20} /></button>}
+          <h2>{t('{name}的房间', { name })}</h2>
+          {side && <button type="button" className="icon-btn" onClick={() => setLiveOpen(false)} title={t('收起这一栏')} aria-label={t('收起她的房间')}><Icon name="panel" size={20} /></button>}
         </div>
         {activity && <ActivityCard a={activity} />}
         <Stage />
         <div className="now" aria-live="polite">
           {status ? (
             <>
-              <p className="now-text">{status.asleep ? `${name}睡着了` : status.text || `${name}在屋里待着`}</p>
+              <p className="now-text">{status.asleep ? t('{name}睡着了', { name }) : status.text || t('{name}在屋里待着', { name })}</p>
               <p className="now-sub">
-                {status.asleep && status.until ? `大概 ${hm(status.until)} 醒` : `从 ${hm(status.since)} 开始`}
-                {status.mood ? `，${status.mood.startsWith('心情') ? '' : '心情'}${status.mood}` : ''}
+                {status.asleep && status.until ? t('大概 {time} 醒', { time: hm(status.until) }) : t('从 {time} 开始', { time: hm(status.since) })}
+                {status.mood ? t('，心情{mood}', { mood: status.mood.replace(/^心情/, '') }) : ''}
               </p>
             </>
-          ) : <p className="now-sub">还不知道她在干嘛，等一下就好</p>}
+          ) : <p className="now-sub">{t('还不知道她在干嘛，等一下就好')}</p>}
         </div>
         {status && (
           <div className="meters">
-            <Meter label="精力" value={status.energy} tone="kelp" />
-            <Meter label="饿了" value={status.hunger} tone="food" />
-            <Meter label="亲近" value={status.affection} tone="coral" />
+            <Meter label={t('精力')} value={status.energy} tone="kelp" />
+            <Meter label={t('饿了')} value={status.hunger} tone="food" />
+            <Meter label={t('亲近')} value={status.affection} tone="coral" />
           </div>
         )}
         {recent.length > 0 && (
           <div className="live-block">
-            <h3>她手上在忙</h3>
+            <h3>{t('她手上在忙')}</h3>
             <ul className="work">
-              {recent.map(t => (
-                <li key={t.id} className={t.state}>
-                  {t.state === 'running' ? <span className="spinner" aria-hidden="true" /> : <Icon name={t.state === "denied" || t.state === "error" ? "alert" : "check"} size={16} />}
-                  <span>{t.label}</span>
-                  <span className="when">{t.state === 'running' ? '进行中' : ago(t.endedAt!, now)}</span>
+              {recent.map(r => (
+                <li key={r.id} className={r.state}>
+                  {r.state === 'running' ? <span className="spinner" aria-hidden="true" /> : <Icon name={r.state === 'denied' || r.state === 'error' ? 'alert' : 'check'} size={16} />}
+                  <span>{r.label}</span>
+                  <span className="when">{r.state === 'running' ? t('进行中') : ago(r.endedAt!, now)}</span>
                 </li>
               ))}
             </ul>
           </div>
         )}
         <div className="live-block">
-          <h3>今天</h3>
-          {today.length === 0 ? <p className="muted">今天还没发生什么事。</p> : (
+          <h3>{t('今天')}</h3>
+          {today.length === 0 ? <p className="muted">{t('今天还没发生什么事。')}</p> : (
             <ol className="day">
               {[...today].reverse().slice(0, side ? 8 : 40).map((e, i) => (
                 <li key={e.ts + '-' + i} className={i === 0 ? 'latest' : ''}>

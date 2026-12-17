@@ -1,22 +1,29 @@
 import { useSyncExternalStore } from 'react'
-import { api, ApiError } from './api.ts'
-import type { Activity, AppEvent, Approval, Boot, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, LifeEvent, PetProfile, PetStatus, ToolRun } from './api.ts'
-import { adoptServerUi, setTabIcon } from './theme.ts'
+import { api, ApiError, apiPet, setApiPet, type PetPatch } from './api.ts'
+import type {
+  Activity, AppEvent, Approval, Boot, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, LifeEvent, PetProfile, PetStatus, PetSummary,
+  Room, RoomMessage, ToolRun, WireEvent,
+} from './api.ts'
+import { adoptServerUi, setScale, setTabIcon, setTheme } from './theme.ts'
 import { onBack } from './back.ts'
+import { setLangPref, t } from './i18n.ts'
 
 // A message as the browser knows it: sending/failed ones exist only here until the server confirms them.
 export interface Msg extends ChatMessage { local?: 'sending' | 'failed'; error?: string; files?: Blob[] }
+export interface RMsg extends RoomMessage { local?: 'sending' | 'failed'; error?: string; files?: Blob[] }
 export interface Toast { id: number; text: string; kind: 'info' | 'error' | 'pet'; onClick?: () => void }
 export type Tab = 'chat' | 'live' | 'memory' | 'settings'
+/** The open conversation. null only on a phone, where the list itself is the home screen. */
+export type View = { kind: 'pet' | 'room'; id: string } | null
+export type Sheet = { kind: 'pet' | 'room' | 'newGroup' | 'new' | 'members'; id?: string } | null
 
-export interface State {
-  phase: 'loading' | 'offline' | 'pair' | 'key' | 'onboard' | 'ready'
-  local: boolean
-  bootError: string
+/** Everything the page knows about one pet. Switching pets only changes which one is mirrored to the top level. */
+export interface PetState {
   config: Config | null
   profile: PetProfile | null
   status: PetStatus | null
   context: ContextStats | null
+  knowledge: string // 'kid' | 'normal' | 'ai', '' when the server does not say
   messages: Msg[]
   hasMore: boolean
   loadingOlder: boolean
@@ -25,41 +32,110 @@ export interface State {
   decided: Record<string, 'allow' | 'deny'>
   typing: boolean
   waiting: number // ts the last message was sent and no answer has come yet, 0 if none
-  conn: 'ok' | 'reconnecting'
   compaction: 'idle' | 'start' | 'error'
   today: LifeEvent[]
-  unread: number
-  unseen: number // pet messages that arrived while the chat was not on screen
-  newBelow: number
-  tab: Tab
-  toasts: Toast[]
   activity: Activity | null // the running one, if any
   activities: Record<string, Activity> // every activity seen, to label her remarks
+  newBelow: number
+  loaded: boolean // messages fetched at least once
+}
+const PET_KEYS = ['config', 'profile', 'status', 'context', 'knowledge', 'messages', 'hasMore', 'loadingOlder', 'tools', 'approvals', 'decided',
+  'typing', 'waiting', 'compaction', 'today', 'activity', 'activities', 'newBelow', 'loaded'] as const
+const emptyPet = (): PetState => ({
+  config: null, profile: null, status: null, context: null, knowledge: '', messages: [], hasMore: true, loadingOlder: false, tools: [],
+  approvals: [], decided: {}, typing: false, waiting: 0, compaction: 'idle', today: [], activity: null, activities: {}, newBelow: 0, loaded: false,
+})
+
+export interface RoomState {
+  messages: RMsg[]
+  hasMore: boolean
+  loadingOlder: boolean
+  typing: Record<string, number> // petId -> since when
+  newBelow: number
+  loaded: boolean
+  replyTo: string // id of the message the user answers, '' if none
+}
+const emptyRoom = (): RoomState => ({ messages: [], hasMore: true, loadingOlder: false, typing: {}, newBelow: 0, loaded: false, replyTo: '' })
+
+export interface State extends PetState {
+  phase: 'loading' | 'offline' | 'pair' | 'key' | 'onboard' | 'ready'
+  local: boolean
+  bootError: string
+  conn: 'ok' | 'reconnecting'
+  unread: number // pet messages that came while the page was hidden (title)
+  unseen: number // kept for older callers; the nav badge counts the list's unread
+  tab: Tab
+  toasts: Toast[]
   avatarPicker: boolean
-  knowledge: string // 'kid' | 'normal' | 'ai', '' when the server does not say
   liveOpen: boolean // desktop: the side panel with her room
+  listOpen: boolean // desktop: the conversation column
+  pets: PetSummary[]
+  rooms: Room[]
+  petId: string // the pet that chat, live, memory and settings are about
+  view: View
+  per: Record<string, PetState>
+  roomState: Record<string, RoomState>
+  order: string[] // own order of the list: 'p:<id>' / 'r:<id>'
+  hatching: string // id of the egg being hatched, '' if none
+  sheet: Sheet
 }
 
-const liveOpenSaved = (() => { try { return localStorage.getItem('openfish:live') !== '0' } catch { return true } })()
+const saved = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
+const save = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }
+const savedOrder = (() => { try { const v = JSON.parse(saved('openfish:order') ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : [] } catch { return [] } })()
 
 let state: State = {
-  phase: 'loading', local: true, bootError: '', config: null, profile: null, status: null, context: null,
-  messages: [], hasMore: true, loadingOlder: false, tools: [], approvals: [], decided: {},
-  typing: false, waiting: 0, conn: 'ok', compaction: 'idle', today: [], unread: 0, unseen: 0, newBelow: 0, tab: 'chat', toasts: [],
-  activity: null, activities: {}, avatarPicker: false, knowledge: '', liveOpen: liveOpenSaved,
+  ...emptyPet(),
+  phase: 'loading', local: true, bootError: '', conn: 'ok', unread: 0, unseen: 0, tab: 'chat', toasts: [],
+  avatarPicker: false, liveOpen: saved('openfish:live') !== '0', listOpen: saved('openfish:list') !== '0',
+  pets: [], rooms: [], petId: 'main', view: { kind: 'pet', id: 'main' }, per: { main: emptyPet() }, roomState: {}, order: savedOrder,
+  hatching: '', sheet: null,
 }
 const subs = new Set<() => void>()
 export const get = () => state
+
+function mirror(s: State): State {
+  const p = s.per[s.petId] ?? emptyPet()
+  const out = { ...s } as Record<string, unknown>
+  for (const k of PET_KEYS) out[k] = p[k]
+  return out as unknown as State
+}
+
+/** Pet-level keys (messages, config, profile…) go to the current pet; the rest to the page. */
 export function set(p: Partial<State> | ((s: State) => Partial<State>)) {
   const tab = state.tab
-  state = { ...state, ...(typeof p === 'function' ? p(state) : p) }
+  const patch = typeof p === 'function' ? p(state) : p
+  const petPart: Partial<PetState> = {}, rest: Partial<State> = {}
+  for (const [k, v] of Object.entries(patch)) {
+    if ((PET_KEYS as readonly string[]).includes(k)) (petPart as Record<string, unknown>)[k] = v
+    else (rest as Record<string, unknown>)[k] = v
+  }
+  let next = { ...state, ...rest }
+  if (Object.keys(petPart).length) next.per = { ...next.per, [next.petId]: { ...(next.per[next.petId] ?? emptyPet()), ...petPart } }
+  state = mirror(next)
   if (state.tab !== tab) followTab(tab, state.tab)
   for (const f of subs) f()
 }
+/** Change one pet, whether or not it is on screen. */
+export function setPet(id: string, f: Partial<PetState> | ((p: PetState) => Partial<PetState>)) {
+  const cur = state.per[id] ?? emptyPet()
+  const patch = typeof f === 'function' ? f(cur) : f
+  state = mirror({ ...state, per: { ...state.per, [id]: { ...cur, ...patch } } })
+  for (const fn of subs) fn()
+}
+export function setRoom(id: string, f: Partial<RoomState> | ((r: RoomState) => Partial<RoomState>)) {
+  const cur = state.roomState[id] ?? emptyRoom()
+  const patch = typeof f === 'function' ? f(cur) : f
+  state = { ...state, roomState: { ...state.roomState, [id]: { ...cur, ...patch } } }
+  for (const fn of subs) fn()
+}
+export const petState = (id: string) => state.per[id] ?? emptyPet()
+export const roomState = (id: string) => state.roomState[id] ?? emptyRoom()
+
 // back from memory / settings / her room returns to the chat
 let tabBack: (() => void) | null = null
 function followTab(from: Tab, to: Tab) {
-  if (from === 'chat' && !tabBack) tabBack = onBack(() => { tabBack = null; set({ tab: 'chat', unseen: 0 }) })
+  if (from === 'chat' && !tabBack) tabBack = onBack(() => { tabBack = null; set({ tab: 'chat' }) })
   else if (to === 'chat' && tabBack) { const drop = tabBack; tabBack = null; drop() }
 }
 const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f) }
@@ -69,14 +145,86 @@ export function useStore<T>(pick: (s: State) => T): T {
 
 let toastId = 0
 export function toast(text: string, kind: Toast['kind'] = 'info', onClick?: () => void) {
-  const t = { id: ++toastId, text, kind, onClick }
-  set(s => ({ toasts: [...s.toasts.slice(-2), t] }))
-  setTimeout(() => dismissToast(t.id), kind === 'error' ? 8000 : 6000)
+  const tt = { id: ++toastId, text, kind, onClick }
+  set(s => ({ toasts: [...s.toasts.slice(-2), tt] }))
+  setTimeout(() => dismissToast(tt.id), kind === 'error' ? 8000 : 6000)
 }
-export const dismissToast = (id: number) => set(s => ({ toasts: s.toasts.filter(t => t.id !== id) }))
+export const dismissToast = (id: number) => set(s => ({ toasts: s.toasts.filter(x => x.id !== id) }))
+export const errText = (e: unknown) => e instanceof Error ? e.message : String(e)
+const newId = () => (crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36))
 
-// ---------- messages ----------
-function mergeMessages(list: Msg[], incoming: Msg[]): Msg[] {
+// ---------- the list: pets and groups ----------
+export const convKey = (v: NonNullable<View>) => (v.kind === 'pet' ? 'p:' : 'r:') + v.id
+export const summaryOf = (id: string) => state.pets.find(p => p.id === id)
+export const profileOf = (id: string) => state.per[id]?.profile ?? summaryOf(id)?.profile ?? null
+/** More than one pet, or any group: then the list has a place on screen. */
+export const listMatters = (s: State) => s.pets.length > 1 || s.rooms.length > 0
+
+/** The list in the owner's order; new things go below, pets by their server order, groups by age. */
+export function ordered(s: State): NonNullable<View>[] {
+  const all: NonNullable<View>[] = [
+    ...[...s.pets].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt).map(p => ({ kind: 'pet' as const, id: p.id })),
+    ...[...s.rooms].sort((a, b) => a.createdAt - b.createdAt).map(r => ({ kind: 'room' as const, id: r.id })),
+  ]
+  const rank = new Map(s.order.map((k, i) => [k, i]))
+  return all.map((v, i) => ({ v, i, r: rank.get(convKey(v)) ?? 1e6 + i })).sort((a, b) => a.r - b.r).map(x => x.v)
+}
+export function reorder(keys: string[]) {
+  set({ order: keys })
+  save('openfish:order', JSON.stringify(keys))
+  // the pets' own order also goes to the server, so other devices see them in the same order
+  const pets = keys.filter(k => k.startsWith('p:')).map(k => k.slice(2))
+  const was = [...state.pets].sort((a, b) => a.order - b.order).map(p => p.id)
+  set(s => ({ pets: s.pets.map(p => pets.includes(p.id) ? { ...p, order: pets.indexOf(p.id) } : p) }))
+  if (pets.join() === was.join()) return
+  // the server moves one pet to a position and renumbers the rest: going from the top down ends in this order
+  void (async () => { for (const [i, id] of pets.entries()) if (was[i] !== id) { try { await api.patchPet(id, { order: i }) } catch { return } } })()
+}
+
+/** Is this conversation in front of the owner right now? */
+export function onScreen(v: NonNullable<View>) {
+  const s = state
+  return !document.hidden && s.tab === 'chat' && !!s.view && s.view.kind === v.kind && s.view.id === v.id
+}
+
+const readTimers = new Map<string, ReturnType<typeof setTimeout>>()
+function markRead(v: NonNullable<View>) {
+  if (v.kind === 'pet') set(s => ({ pets: s.pets.map(p => p.id === v.id ? { ...p, unread: 0 } : p) }))
+  else set(s => ({ rooms: s.rooms.map(r => r.id === v.id ? { ...r, unread: 0 } : r) }))
+  const k = convKey(v)
+  clearTimeout(readTimers.get(k))
+  readTimers.set(k, setTimeout(() => { (v.kind === 'pet' ? api.readPet(v.id) : api.roomRead(v.id)).catch(() => {}) }, 400))
+}
+
+export function openPet(id: string) {
+  setApiPet(id)
+  set({ petId: id, view: { kind: 'pet', id }, tab: 'chat' })
+  save('openfish:view', 'p:' + id)
+  const sum = summaryOf(id)
+  if (sum && !sum.onboarded) { set({ hatching: id }); return }
+  markRead({ kind: 'pet', id })
+  void loadPet(id)
+  setTabIcon(state.profile?.avatar || '/art/avatar.webp')
+}
+export function openRoom(id: string) {
+  set({ view: { kind: 'room', id }, tab: 'chat' })
+  save('openfish:view', 'r:' + id)
+  markRead({ kind: 'room', id })
+  void loadRoom(id)
+}
+/** Phone: back to the list. */
+export const closeView = () => set({ view: null })
+/** Only switches which pet memory / settings / her room are about. */
+export function focusPet(id: string) {
+  setApiPet(id)
+  set(s => ({ petId: id, view: s.view?.kind === 'pet' ? { kind: 'pet', id } : s.view }))
+  void loadPet(id)
+}
+
+export function setListOpen(listOpen: boolean) { set({ listOpen }); save('openfish:list', listOpen ? '1' : '0') }
+
+// ---------- one pet ----------
+function mergeMessages<T extends { id: string; clientId?: string; ts: number }>(list: T[], incoming: T[]): T[] {
   const out = list.slice()
   for (const m of incoming) {
     const i = out.findIndex(x => x.id === m.id || (m.clientId && x.clientId === m.clientId))
@@ -86,87 +234,284 @@ function mergeMessages(list: Msg[], incoming: Msg[]): Msg[] {
   return out.sort((a, b) => a.ts - b.ts)
 }
 
+function fromBoot(id: string, b: Boot): Partial<PetState> {
+  const p = state.per[id] ?? emptyPet()
+  return { config: b.config, profile: b.profile, status: b.status, context: b.context, approvals: b.approvals ?? [], knowledge: b.knowledge ?? p.knowledge }
+}
+
+const loading = new Map<string, Promise<void>>()
+/** Fetch a pet's chat once; later calls only refresh it. */
+export function loadPet(id: string, force = false): Promise<void> {
+  const p = state.per[id]
+  if (p?.loaded && !force) return Promise.resolve()
+  const running = loading.get(id)
+  if (running) return running
+  const job = (async () => {
+    try {
+      const [b, msgs] = await Promise.all([api.boot(id), api.messages(undefined, 50, id)])
+      setPet(id, x => ({ ...fromBoot(id, b), messages: mergeMessages(x.messages, msgs), hasMore: x.loaded ? x.hasMore : msgs.length >= 50, loaded: true }))
+      void refreshToday(id)
+      void refreshActivity(id)
+    } catch (e) {
+      if (id === state.petId) toast(errText(e), 'error')
+    } finally { loading.delete(id) }
+  })()
+  loading.set(id, job)
+  return job
+}
+
 export async function loadOlder() {
-  const s = get()
+  const id = state.petId, s = petState(id)
   if (s.loadingOlder || !s.hasMore) return
-  set({ loadingOlder: true })
+  setPet(id, { loadingOlder: true })
   try {
     const first = s.messages.find(m => !m.local)
-    const older = await api.messages(first?.ts, 50)
-    set(st => ({ messages: mergeMessages(st.messages, older), hasMore: older.length >= 50, loadingOlder: false }))
+    const older = await api.messages(first?.ts, 50, id)
+    setPet(id, st => ({ messages: mergeMessages(st.messages, older), hasMore: older.length >= 50, loadingOlder: false }))
   } catch (e) {
-    set({ loadingOlder: false })
+    setPet(id, { loadingOlder: false })
     toast(errText(e), 'error')
   }
 }
 
-export const errText = (e: unknown) => e instanceof Error ? e.message : String(e)
-const newId = () => (crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36))
-
 export function sendMessage(text: string, files: Blob[], sticker?: string) {
-  const clientId = newId()
+  const id = state.petId, clientId = newId()
   const local: Msg = {
     id: 'local-' + clientId, clientId, role: 'user', text, sticker, ts: Date.now(), turnId: '', local: 'sending', files,
     images: files.map(f => ({ id: '', url: URL.createObjectURL(f) })),
   }
-  set(s => ({ messages: [...s.messages, local] }))
-  void deliver(local)
+  setPet(id, s => ({ messages: [...s.messages, local] }))
+  void deliver(id, local)
 }
 
 export function retry(clientId: string) {
-  const m = get().messages.find(x => x.clientId === clientId)
+  const id = state.petId, m = petState(id).messages.find(x => x.clientId === clientId)
   if (!m) return
-  set(s => ({ messages: s.messages.map(x => x.clientId === clientId ? { ...x, local: 'sending', error: undefined } : x) }))
-  void deliver(m)
+  setPet(id, s => ({ messages: s.messages.map(x => x.clientId === clientId ? { ...x, local: 'sending', error: undefined } : x) }))
+  void deliver(id, m)
 }
 
 export function discard(clientId: string) {
-  set(s => ({ messages: s.messages.filter(x => x.clientId !== clientId) }))
+  setPet(state.petId, s => ({ messages: s.messages.filter(x => x.clientId !== clientId) }))
 }
 
-async function deliver(m: Msg) {
+async function upload(files: Blob[] | undefined) {
+  const refs: ImageRef[] = []
+  for (const f of files ?? []) refs.push(await api.upload(f))
+  return refs
+}
+
+async function deliver(id: string, m: Msg) {
   try {
-    const refs: ImageRef[] = []
-    for (const f of m.files ?? []) refs.push(await api.upload(f))
-    const saved = await api.send({ text: m.text, images: refs.map(r => r.id), clientId: m.clientId!, sticker: m.sticker })
-    set(s => ({ messages: mergeMessages(s.messages, [saved]), waiting: Date.now() }))
+    const refs = await upload(m.files)
+    const saved = await api.send({ text: m.text, images: refs.map(r => r.id), clientId: m.clientId!, sticker: m.sticker }, id)
+    setPet(id, s => ({ messages: mergeMessages(s.messages, [saved]), waiting: Date.now() }))
+    bumpLast({ kind: 'pet', id }, { text: m.text || (m.sticker ? t('[表情]') : t('[图片]')), ts: saved.ts, role: 'user' })
   } catch (e) {
-    set(s => ({ messages: s.messages.map(x => x.clientId === m.clientId ? { ...x, local: 'failed', error: errText(e) } : x) }))
+    setPet(id, s => ({ messages: s.messages.map(x => x.clientId === m.clientId ? { ...x, local: 'failed', error: errText(e) } : x) }))
   }
 }
 
 export async function saveSettings(p: DeepPartial<Config>, quiet = false) {
+  const id = state.petId
   try {
-    const config = await api.patchSettings(p)
-    set(s => ({ config, knowledge: config.knowledge ?? s.knowledge }))
-    if (!quiet) toast('保存好了')
+    const config = await api.patchSettings(p, id)
+    setPet(id, s => ({ config, knowledge: config.knowledge ?? s.knowledge }))
+    // shared parts (look, provider…) are the same for every pet
+    for (const other of Object.keys(state.per)) if (other !== id && state.per[other].config) setPet(other, s => ({ config: { ...s.config!, ui: config.ui, provider: config.provider, tools: config.tools, computer: config.computer, server: config.server } }))
+    if (p.ui && 'language' in p.ui) setLangPref(config.ui.language)
+    if (!quiet) toast(t('保存好了'))
     return true
   } catch (e) { toast(errText(e), 'error'); return false }
 }
 
 export async function stopPet() {
-  try { await api.stop() } catch (e) { toast(errText(e), 'error') }
-  set({ waiting: 0, typing: false })
+  const id = state.petId
+  try { await api.stop(id) } catch (e) { toast(errText(e), 'error') }
+  setPet(id, { waiting: 0, typing: false })
 }
 
 export async function decide(a: Approval, d: 'allow' | 'deny') {
-  set(s => ({ decided: { ...s.decided, [a.id]: d } }))
-  try { await api.decide(a.id, d) } catch (e) {
-    set(s => { const decided = { ...s.decided }; delete decided[a.id]; return { decided } })
+  const id = state.petId
+  setPet(id, s => ({ decided: { ...s.decided, [a.id]: d } }))
+  try { await api.decide(a.id, d, id) } catch (e) {
+    setPet(id, s => { const decided = { ...s.decided }; delete decided[a.id]; return { decided } })
     toast(errText(e), 'error')
   }
 }
 
+// ---------- pets: create, change, remove ----------
+/** A new egg; the hatching screen asks the questions for it. */
+export async function newPet() {
+  try {
+    const lang = state.config?.ui.language
+    const p = await api.createPet(lang && lang !== 'system' ? { lang } : {})
+    set(s => ({ pets: [...s.pets.filter(x => x.id !== p.id), p], per: { ...s.per, [p.id]: s.per[p.id] ?? { ...emptyPet(), config: s.config } } }))
+    setApiPet(p.id)
+    set({ petId: p.id, view: { kind: 'pet', id: p.id }, tab: 'chat', hatching: p.id, sheet: null })
+  } catch (e) { toast(errText(e), 'error') }
+}
+/** After the egg hatched: the new pet is a full member of the list. */
+export async function hatched(id: string) {
+  set({ hatching: '' })
+  try { set({ pets: await api.pets() }) } catch { /* the next pets event brings it */ }
+  openPet(id)
+  void loadPet(id, true)
+}
+export function cancelHatch() {
+  const id = state.hatching
+  set({ hatching: '' })
+  const other = state.pets.find(p => p.onboarded && p.id !== id)
+  if (other) openPet(other.id)
+}
+
+export async function patchPet(id: string, p: PetPatch) {
+  try {
+    const sum = await api.patchPet(id, p)
+    set(s => ({ pets: s.pets.map(x => x.id === id ? { ...x, ...sum } : x) }))
+    if (sum.profile) setPet(id, { profile: sum.profile })
+    return true
+  } catch (e) { toast(errText(e), 'error'); return false }
+}
+
+export async function removePet(id: string) {
+  try {
+    const r = await api.deletePet(id)
+    const left = r.pets ?? state.pets.filter(p => p.id !== id)
+    set(s => {
+      const per = { ...s.per }; delete per[id]
+      return { pets: left, per, sheet: null, rooms: s.rooms.map(r => ({ ...r, members: r.members.filter(m => m !== id) })) }
+    })
+    if (state.petId === id || state.view?.id === id) {
+      const next = left.find(p => p.onboarded) ?? left[0]
+      if (next) openPet(next.id)
+    }
+    return true
+  } catch (e) { toast(errText(e), 'error'); return false }
+}
+
+export function setProfile(profile: PetProfile, id = state.petId) {
+  setPet(id, { profile })
+  set(s => ({ pets: s.pets.map(p => p.id === id ? { ...p, profile } : p) }))
+  if (id === state.petId) setTabIcon(profile.avatar || '/art/avatar.webp')
+}
+
+// ---------- groups ----------
+export async function newRoom(name: string, members: string[]) {
+  try {
+    const r = await api.createRoom({ name: name.trim() || undefined, members })
+    set(s => ({ rooms: [...s.rooms.filter(x => x.id !== r.id), r], sheet: null }))
+    openRoom(r.id)
+    return true
+  } catch (e) { toast(errText(e), 'error'); return false }
+}
+export async function patchRoom(id: string, p: { name?: string; members?: string[]; muted?: boolean; chatter?: Room['chatter'] }) {
+  try {
+    const r = await api.patchRoom(id, p)
+    set(s => ({ rooms: s.rooms.map(x => x.id === id ? r : x) }))
+    return true
+  } catch (e) { toast(errText(e), 'error'); return false }
+}
+export async function removeRoom(id: string) {
+  try {
+    await api.deleteRoom(id)
+    set(s => { const roomState = { ...s.roomState }; delete roomState[id]; return { rooms: s.rooms.filter(r => r.id !== id), roomState, sheet: null } })
+    if (state.view?.kind === 'room' && state.view.id === id) {
+      if (matchMedia('(min-width: 900px)').matches) openPet(state.petId)
+      else closeView()
+    }
+    return true
+  } catch (e) { toast(errText(e), 'error'); return false }
+}
+
+const roomLoading = new Map<string, Promise<void>>()
+export function loadRoom(id: string, force = false): Promise<void> {
+  const r = state.roomState[id]
+  if (r?.loaded && !force) return Promise.resolve()
+  const running = roomLoading.get(id)
+  if (running) return running
+  const job = (async () => {
+    try {
+      const msgs = await api.roomMessages(id, undefined, 50)
+      setRoom(id, x => ({ messages: mergeMessages(x.messages, msgs), hasMore: x.loaded ? x.hasMore : msgs.length >= 50, loaded: true }))
+      // the members' rooms show in the group's live view
+      for (const m of state.rooms.find(x => x.id === id)?.members ?? []) if (!state.per[m]?.status) void refreshStatus(m)
+    } catch (e) { toast(errText(e), 'error') } finally { roomLoading.delete(id) }
+  })()
+  roomLoading.set(id, job)
+  return job
+}
+export async function loadOlderRoom(id: string) {
+  const s = roomState(id)
+  if (s.loadingOlder || !s.hasMore) return
+  setRoom(id, { loadingOlder: true })
+  try {
+    const first = s.messages.find(m => !m.local)
+    const older = await api.roomMessages(id, first?.id, 50)
+    setRoom(id, st => ({ messages: mergeMessages(st.messages, older), hasMore: older.length >= 50, loadingOlder: false }))
+  } catch (e) { setRoom(id, { loadingOlder: false }); toast(errText(e), 'error') }
+}
+export function sendRoom(id: string, text: string, files: Blob[], sticker?: string) {
+  const clientId = newId(), replyTo = roomState(id).replyTo || undefined
+  const local: RMsg = {
+    id: 'local-' + clientId, clientId, roomId: id, from: 'user', text, sticker, replyTo, ts: Date.now(), local: 'sending', files,
+    images: files.map(f => ({ id: '', url: URL.createObjectURL(f) })),
+  }
+  setRoom(id, s => ({ messages: [...s.messages, local], replyTo: '' }))
+  void deliverRoom(local)
+}
+export function retryRoom(id: string, clientId: string) {
+  const m = roomState(id).messages.find(x => x.clientId === clientId)
+  if (!m) return
+  setRoom(id, s => ({ messages: s.messages.map(x => x.clientId === clientId ? { ...x, local: 'sending', error: undefined } : x) }))
+  void deliverRoom(m)
+}
+export const discardRoom = (id: string, clientId: string) => setRoom(id, s => ({ messages: s.messages.filter(x => x.clientId !== clientId) }))
+async function deliverRoom(m: RMsg) {
+  try {
+    const refs = await upload(m.files)
+    const saved = await api.sendRoom(m.roomId, { text: m.text, images: refs.map(r => r.id), clientId: m.clientId!, replyTo: m.replyTo, sticker: m.sticker })
+    setRoom(m.roomId, s => ({ messages: mergeMessages(s.messages, [saved]) }))
+    bumpLast({ kind: 'room', id: m.roomId }, { text: m.text || (m.sticker ? t('[表情]') : t('[图片]')), ts: saved.ts, from: 'user' })
+  } catch (e) {
+    setRoom(m.roomId, s => ({ messages: s.messages.map(x => x.clientId === m.clientId ? { ...x, local: 'failed', error: errText(e) } : x) }))
+  }
+}
+export async function stopRoom(id: string) {
+  try { await api.roomStop(id) } catch (e) { toast(errText(e), 'error') }
+  setRoom(id, { typing: {} })
+}
+
+function bumpLast(v: NonNullable<View>, last: { text: string; ts: number; role?: 'user' | 'pet'; from?: string }) {
+  if (v.kind === 'pet') set(s => ({ pets: s.pets.map(p => p.id === v.id && (!p.lastMessage || p.lastMessage.ts <= last.ts) ? { ...p, lastMessage: { text: last.text, ts: last.ts, role: last.role ?? 'pet' } } : p) }))
+  else set(s => ({ rooms: s.rooms.map(r => r.id === v.id && (!r.lastMessage || r.lastMessage.ts <= last.ts) ? { ...r, lastMessage: { text: last.text, ts: last.ts, from: last.from ?? 'user' } } : r) }))
+}
+
 // ---------- boot ----------
+const syntheticPets = (b: Boot): PetSummary[] => [{
+  id: 'main', profile: b.profile, status: b.status, onboarded: b.onboarded, createdAt: b.profile?.bornAt ?? 0, order: 0, muted: false, unread: 0,
+}]
+
 export async function boot() {
   try {
-    const b: Boot = await api.boot()
-    applyBoot(b)
-    if (b.hasKey && b.onboarded) {
-      const msgs = await api.messages(undefined, 50)
-      set({ messages: msgs, hasMore: msgs.length >= 50 })
-      void refreshToday()
-      void refreshActivity()
+    const b: Boot = await api.boot('main')
+    const pets = b.pets?.length ? b.pets : syntheticPets(b)
+    set({ pets, rooms: b.rooms ?? [] })
+    setPet('main', fromBoot('main', b))
+    // open what was open last time, if it still exists
+    const last = saved('openfish:view') ?? ''
+    const lastPet = last.startsWith('p:') && pets.some(p => p.id === last.slice(2) && p.onboarded) ? last.slice(2) : ''
+    const lastRoom = last.startsWith('r:') && (b.rooms ?? []).some(r => r.id === last.slice(2)) ? last.slice(2) : ''
+    const first = pets.find(p => p.id === 'main' && p.onboarded) ?? pets.find(p => p.onboarded) ?? pets[0]
+    const petId = lastPet || first?.id || 'main'
+    setApiPet(petId)
+    set({ petId, view: lastRoom ? { kind: 'room', id: lastRoom } : { kind: 'pet', id: petId } })
+    if (petId !== 'main') setPet(petId, { config: b.config })
+    applyBoot(petId === 'main' ? b : { ...b, onboarded: pets.some(p => p.onboarded) })
+    if (b.hasKey && (b.onboarded || pets.some(p => p.onboarded))) {
+      await loadPet(petId, true)
+      if (lastRoom) void loadRoom(lastRoom)
+      markRead(lastRoom ? { kind: 'room', id: lastRoom } : { kind: 'pet', id: petId })
       connect()
     }
   } catch (e) {
@@ -175,52 +520,55 @@ export async function boot() {
   }
 }
 
+/** A boot answer for the current pet (also used by the first-run screens). */
 export function applyBoot(b: Boot) {
-  set({
-    config: b.config, profile: b.profile, status: b.status, context: b.context, approvals: b.approvals ?? [], local: b.local !== false,
-    knowledge: b.knowledge ?? get().knowledge,
-    phase: !b.onboarded ? 'onboard' : !b.hasKey ? 'key' : 'ready',
-  })
+  const id = state.petId
+  setPet(id, fromBoot(id, b))
+  if (b.pets?.length) set({ pets: b.pets })
+  if (b.rooms) set({ rooms: b.rooms })
+  set({ local: b.local !== false, phase: !b.onboarded ? 'onboard' : !b.hasKey ? 'key' : 'ready' })
   adoptServerUi(b.config?.ui)
-  setTabIcon(b.profile?.avatar || '/art/avatar.webp')
-}
-
-export function setProfile(profile: PetProfile) {
-  set({ profile })
-  setTabIcon(profile.avatar || '/art/avatar.webp')
+  if (b.config?.ui) setLangPref(b.language ?? b.config.ui.language)
+  setTabIcon(state.profile?.avatar || '/art/avatar.webp')
 }
 
 export function setLiveOpen(liveOpen: boolean) {
   set({ liveOpen })
-  try { localStorage.setItem('openfish:live', liveOpen ? '1' : '0') } catch { /* private mode */ }
+  save('openfish:live', liveOpen ? '1' : '0')
 }
 
 // ---------- activity (she uses the computer, e.g. scrolls Douyin) ----------
 export const activityLive = (a: Activity | null) => !!a && ['starting', 'running', 'waiting_user', 'paused'].includes(a.state)
-function gotActivity(a: Activity) {
-  set(s => ({ activity: activityLive(a) ? a : s.activity?.id === a.id ? null : s.activity, activities: { ...s.activities, [a.id]: a } }))
+function gotActivity(id: string, a: Activity) {
+  setPet(id, s => ({ activity: activityLive(a) ? a : s.activity?.id === a.id ? null : s.activity, activities: { ...s.activities, [a.id]: a } }))
 }
-export async function refreshActivity() {
+export async function refreshActivity(id = state.petId) {
   try {
-    const r = await api.activity()
+    const r = await api.activity(id)
     const seen: Record<string, Activity> = {}
     for (const a of r?.recent ?? []) seen[a.id] = a
     if (r?.current) seen[r.current.id] = r.current
-    set(s => ({ activities: { ...seen, ...s.activities }, activity: r?.current && activityLive(r.current) ? r.current : null }))
+    setPet(id, s => ({ activities: { ...seen, ...s.activities }, activity: r?.current && activityLive(r.current) ? r.current : null }))
   } catch { /* older server without activities */ }
 }
 export async function startActivity(a: { kind: Activity['kind']; goal: string; url?: string }) {
-  try { gotActivity(await api.startActivity(a)) } catch (e) { toast(errText(e), 'error') }
+  const id = state.petId
+  try { gotActivity(id, await api.startActivity(a)) } catch (e) { toast(errText(e), 'error') }
 }
-export async function stopActivity(id: string) {
-  try { const r = await api.stopActivity(id); if (!r?.current) set({ activity: null }); else gotActivity(r.current) } catch (e) { toast(errText(e), 'error') }
+export async function stopActivity(aid: string) {
+  const id = state.petId
+  try { const r = await api.stopActivity(aid); if (!r?.current) setPet(id, { activity: null }); else gotActivity(id, r.current) } catch (e) { toast(errText(e), 'error') }
 }
-export async function resumeActivity(id: string) {
-  try { const r = await api.resumeActivity(id); if (r?.current) gotActivity(r.current) } catch (e) { toast(errText(e), 'error') }
+export async function resumeActivity(aid: string) {
+  const id = state.petId
+  try { const r = await api.resumeActivity(aid); if (r?.current) gotActivity(id, r.current) } catch (e) { toast(errText(e), 'error') }
 }
 
-export async function refreshToday() {
-  try { set({ today: await api.today() }) } catch { /* the live panel shows its own empty state */ }
+export async function refreshToday(id = state.petId) {
+  try { const today = await api.today(id); setPet(id, { today }) } catch { /* the live panel shows its own empty state */ }
+}
+async function refreshStatus(id: string) {
+  try { const status = await api.status(id); setPet(id, { status }) } catch { /* shown as unknown */ }
 }
 
 // ---------- live events ----------
@@ -232,7 +580,7 @@ export function connect() {
   es?.close()
   es = new EventSource('/api/events', { withCredentials: true })
   es.onopen = () => {
-    const wasDown = get().conn === 'reconnecting'
+    const wasDown = state.conn === 'reconnecting'
     retryMs = 1000
     set({ conn: 'ok' })
     if (wasDown || everConnected) void catchUp()
@@ -249,56 +597,164 @@ export function connect() {
   }
 }
 
+/** After a lost connection: the list, then every pet and group already on the page. */
 async function catchUp() {
   try {
-    const [b, msgs] = await Promise.all([api.boot(), api.messages(undefined, 50)])
-    set(s => ({
-      messages: mergeMessages(s.messages, msgs), status: b.status, context: b.context, approvals: b.approvals ?? [],
-      profile: b.profile, config: b.config, knowledge: b.knowledge ?? s.knowledge,
-    }))
-    setTabIcon(b.profile?.avatar || '/art/avatar.webp')
-    void refreshToday()
-    void refreshActivity()
+    const b = await api.boot('main')
+    if (b.pets) set({ pets: b.pets })
+    if (b.rooms) set({ rooms: b.rooms })
+    setPet('main', fromBoot('main', b))
+    adoptServerUi(b.config?.ui)
+    const pets = Object.keys(state.per).filter(id => state.per[id].loaded && (id === 'main' || state.pets.some(p => p.id === id)))
+    await Promise.all([
+      ...pets.map(id => loadPet(id, true)),
+      ...Object.keys(state.roomState).filter(id => state.rooms.some(r => r.id === id)).map(id => loadRoom(id, true)),
+    ])
+    setTabIcon(state.profile?.avatar || '/art/avatar.webp')
+    if (state.view && onScreen(state.view)) markRead(state.view)
   } catch (e) {
     if (e instanceof ApiError && (e.status === 401 || e.status === 403)) set({ phase: 'pair' })
   }
 }
 
-type Listener = (m: ChatMessage) => void
-const petListeners = new Set<Listener>()
-export const onPetMessage = (f: Listener) => { petListeners.add(f); return () => { petListeners.delete(f) } }
+/** Something new from a pet or a group; App decides about sound, toast and notification. */
+export interface Incoming { view: NonNullable<View>; from: string; text: string; images: number; sticker?: string; muted: boolean; visible: boolean }
+type Listener = (m: Incoming) => void
+const listeners = new Set<Listener>()
+export const onIncoming = (f: Listener) => { listeners.add(f); return () => { listeners.delete(f) } }
+/** Kept for older callers: only her own chat messages. */
+export const onPetMessage = (f: (m: ChatMessage) => void) => onIncoming(x => { if (x.view.kind === 'pet') f({ id: '', role: 'pet', text: x.text, images: [], sticker: x.sticker, ts: Date.now(), turnId: '' }) })
 
-function onEvent(e: AppEvent) {
+function incoming(v: NonNullable<View>, from: string, m: { text: string; images: ImageRef[]; sticker?: string; ts: number }) {
+  const visible = onScreen(v)
+  const muted = v.kind === 'pet' ? !!summaryOf(v.id)?.muted : !!state.rooms.find(r => r.id === v.id)?.muted
+  if (visible) markRead(v)
+  else if (v.kind === 'pet') set(s => ({ pets: s.pets.map(p => p.id === v.id ? { ...p, unread: p.unread + 1 } : p) }))
+  else set(s => ({ rooms: s.rooms.map(r => r.id === v.id ? { ...r, unread: r.unread + 1 } : r) }))
+  for (const f of listeners) f({ view: v, from, text: m.text, images: m.images.length, sticker: m.sticker, muted, visible })
+}
+
+const preview = (m: { text: string; images: ImageRef[]; sticker?: string }) => m.text || (m.sticker ? t('[表情]') : m.images.length ? t('[图片]') : '')
+
+function onEvent(e: WireEvent | AppEvent) {
+  switch (e.type) {
+    case 'pets': {
+      // the server's unread wins, except for the conversation on screen
+      const v = state.view
+      set({ pets: e.pets.map(p => v?.kind === 'pet' && v.id === p.id && onScreen(v) ? { ...p, unread: 0 } : p) })
+      for (const p of e.pets) if (p.status && state.per[p.id]) setPet(p.id, x => x.status === p.status ? {} : { status: p.status })
+      return
+    }
+    case 'rooms': {
+      const v = state.view
+      set({ rooms: e.rooms.map(r => v?.kind === 'room' && v.id === r.id && onScreen(v) ? { ...r, unread: 0 } : r) })
+      return
+    }
+    case 'room_message': {
+      const m = e.message
+      const known = roomState(m.roomId).messages.some(x => x.id === m.id || (m.clientId && x.clientId === m.clientId))
+      if (state.roomState[m.roomId]?.loaded) setRoom(m.roomId, s => {
+        const typing = { ...s.typing }; delete typing[m.from]
+        return { messages: mergeMessages(s.messages, [m]), typing }
+      })
+      if (!known && m.from !== 'user' && m.from !== 'system') {
+        const before = state.rooms.find(r => r.id === m.roomId)?.lastMessage
+        if (!before || before.ts < m.ts) bumpLast({ kind: 'room', id: m.roomId }, { text: preview(m), ts: m.ts, from: m.from })
+        incoming({ kind: 'room', id: m.roomId }, m.from, m)
+      }
+      return
+    }
+    case 'room_typing':
+      setRoom(e.roomId, s => {
+        const typing = { ...s.typing }
+        if (e.active) typing[e.petId] = Date.now(); else delete typing[e.petId]
+        return { typing }
+      })
+      return
+  }
+  petEvent('petId' in e && e.petId ? e.petId : 'main', e)
+}
+
+function petEvent(id: string, e: AppEvent) {
+  const loaded = !!state.per[id]?.loaded
   switch (e.type) {
     case 'message': {
       const m = e.message
-      const known = get().messages.some(x => x.id === m.id)
-      set(s => ({ messages: mergeMessages(s.messages, [m]), waiting: m.role === 'pet' ? 0 : s.waiting }))
-      if (m.role === 'pet' && !known) for (const f of petListeners) f(m)
+      const known = petState(id).messages.some(x => x.id === m.id)
+      if (loaded) setPet(id, s => ({ messages: mergeMessages(s.messages, [m]), waiting: m.role === 'pet' ? 0 : s.waiting }))
+      if (!known) bumpLast({ kind: 'pet', id }, { text: preview(m), ts: m.ts, role: m.role })
+      if (m.role === 'pet' && !known && (m.text || m.sticker || m.images.length)) incoming({ kind: 'pet', id }, id, m)
       break
     }
-    case 'typing': set({ typing: e.active }); break
-    case 'tool': set(s => {
-      const i = s.tools.findIndex(t => t.id === e.run.id)
-      const tools = i >= 0 ? s.tools.map(t => t.id === e.run.id ? e.run : t) : [...s.tools, e.run]
+    case 'typing': setPet(id, { typing: e.active }); break
+    case 'tool': setPet(id, s => {
+      const i = s.tools.findIndex(x => x.id === e.run.id)
+      const tools = i >= 0 ? s.tools.map(x => x.id === e.run.id ? e.run : x) : [...s.tools, e.run]
       return { tools: tools.slice(-200) }
     }); break
-    case 'approval': set(s => ({ approvals: [...s.approvals.filter(a => a.id !== e.approval.id), e.approval] })); break
-    case 'approval_done': set(s => ({ decided: { ...s.decided, [e.id]: e.decision } })); break
+    case 'approval':
+      setPet(id, s => ({ approvals: [...s.approvals.filter(a => a.id !== e.approval.id), e.approval] }))
+      if (!onScreen({ kind: 'pet', id })) {
+        const name = profileOf(id)?.name || t('大肥鱼')
+        toast(t('{name}想做一件事，需要你同意', { name }), 'pet', () => openPet(id))
+      }
+      break
+    case 'approval_done': setPet(id, s => ({ decided: { ...s.decided, [e.id]: e.decision } })); break
     case 'status': {
-      const prev = get().status
-      set({ status: e.status })
-      if (prev?.activity !== e.status.activity || prev?.text !== e.status.text) void refreshToday()
+      const prev = petState(id).status
+      setPet(id, { status: e.status })
+      set(s => ({ pets: s.pets.map(p => p.id === id ? { ...p, status: e.status } : p) }))
+      if (loaded && (prev?.activity !== e.status.activity || prev?.text !== e.status.text)) void refreshToday(id)
       break
     }
-    case 'context': set({ context: e.context }); break
-    case 'activity': gotActivity(e.activity); break
+    case 'context': setPet(id, { context: e.context }); break
+    case 'activity': gotActivity(id, e.activity); break
     case 'compaction':
-      set({ compaction: e.phase === 'start' ? 'start' : e.phase === 'error' ? 'error' : 'idle' })
-      if (e.phase === 'done') toast('整理好了：旧的聊天已经压缩成记忆', 'info')
-      if (e.phase === 'error') toast(e.detail || '压缩没成功，稍后会再试', 'error')
+      setPet(id, { compaction: e.phase === 'start' ? 'start' : e.phase === 'error' ? 'error' : 'idle' })
+      if (id === state.petId && e.phase === 'done') toast(t('整理好了：旧的聊天已经压缩成记忆'), 'info')
+      if (id === state.petId && e.phase === 'error') toast(e.detail || t('压缩没成功，稍后会再试'), 'error')
       break
-    case 'memory': window.dispatchEvent(new CustomEvent('openfish:memory', { detail: e })); break
-    case 'error': toast(e.message, 'error'); set({ waiting: 0 }); break
+    case 'memory': if (id === state.petId) window.dispatchEvent(new CustomEvent('openfish:memory', { detail: e })); break
+    case 'settings': applySettingsPatch(id, e.patch); break
+    case 'error':
+      setPet(id, { waiting: 0 })
+      toast(id === state.petId || state.pets.length < 2 ? e.message : `${profileOf(id)?.name ?? ''}：${e.message}`, 'error')
+      break
   }
 }
+
+const SHARED_PARTS = ['ui', 'provider', 'tools', 'computer', 'server'] as const
+function deepMerge<T>(a: T, b: unknown): T {
+  if (!b || typeof b !== 'object' || Array.isArray(b) || !a || typeof a !== 'object') return (b === undefined ? a : b) as T
+  const out: Record<string, unknown> = { ...(a as Record<string, unknown>) }
+  for (const [k, v] of Object.entries(b)) out[k] = deepMerge(out[k], v)
+  return out as T
+}
+/** She changed a setting after the owner clicked 允许: take it over, and look/size/language on this device at once. */
+function applySettingsPatch(id: string, patch: DeepPartial<Config>) {
+  for (const pid of Object.keys(state.per)) {
+    const c = state.per[pid].config
+    if (!c) continue
+    if (pid === id) setPet(pid, { config: deepMerge(c, patch) })
+    else {
+      const shared: Record<string, unknown> = {}
+      for (const k of SHARED_PARTS) if (patch[k]) shared[k] = patch[k]
+      if (Object.keys(shared).length) setPet(pid, { config: deepMerge(c, shared) })
+    }
+  }
+  if (patch.lang) set(s => ({ pets: s.pets.map(p => p.id === id ? { ...p, lang: patch.lang } : p) }))
+  if (patch.ui?.theme) setTheme(patch.ui.theme)
+  if (patch.ui?.fontScale) setScale(patch.ui.fontScale)
+  if (patch.ui && 'language' in patch.ui) setLangPref(patch.ui.language)
+}
+
+// a pet that stopped typing without telling us (lost event) stops showing the dots after a minute
+setInterval(() => {
+  const now = Date.now()
+  for (const [id, r] of Object.entries(state.roomState)) {
+    if (Object.values(r.typing).some(ts => now - ts > 60_000))
+      setRoom(id, s => ({ typing: Object.fromEntries(Object.entries(s.typing).filter(([, ts]) => now - ts <= 60_000)) }))
+  }
+}, 10_000)
+
+export { apiPet }

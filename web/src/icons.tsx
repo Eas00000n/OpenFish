@@ -41,6 +41,14 @@ const P: Record<string, ReactNode> = {
   list: <path d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />,
   link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>,
   brain: <><path d="M12 5.5c-1-1.6-4.5-1.6-5 .8-2.4.2-3 3.3-1.4 4.4-1.6 1.2-.8 4.3 1.4 4.3.3 2.5 3.8 3.1 5 1" /><path d="M12 5.5c1-1.6 4.5-1.6 5 .8 2.4.2 3 3.3 1.4 4.4 1.6 1.2.8 4.3-1.4 4.3-.3 2.5-3.8 3.1-5 1zM12 5.5V16" /></>,
+  reply: <path d="M9.5 6 4 11.5 9.5 17M4.5 11.5H14a6 6 0 0 1 6 6v1" />,
+  people: <><circle cx="9" cy="8.5" r="3.2" /><path d="M3.5 19c.5-3.2 2.7-5 5.5-5s5 1.8 5.5 5" /><path d="M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17.6 14.4c1.7.7 2.7 2.3 3 4.6" /></>,
+  egg: <path d="M12 3.5c3.6 0 6.5 5.2 6.5 9.6A6.4 6.4 0 0 1 12 20.5a6.4 6.4 0 0 1-6.5-7.4C5.5 8.7 8.4 3.5 12 3.5z" />,
+  muted: <><path d="M6.5 9.5h-2v5h2l4.5 4V5.5z" /><path d="m15.5 9.5 5 5M20.5 9.5l-5 5" /></>,
+  more: <><circle cx="5.5" cy="12" r="1.2" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" /><circle cx="18.5" cy="12" r="1.2" fill="currentColor" stroke="none" /></>,
+  back: <path d="m15 5-7 7 7 7" />,
+  grip: <><circle cx="9" cy="6.5" r="1.1" fill="currentColor" stroke="none" /><circle cx="15" cy="6.5" r="1.1" fill="currentColor" stroke="none" /><circle cx="9" cy="12" r="1.1" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.1" fill="currentColor" stroke="none" /><circle cx="9" cy="17.5" r="1.1" fill="currentColor" stroke="none" /><circle cx="15" cy="17.5" r="1.1" fill="currentColor" stroke="none" /></>,
+  list2: <><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><path d="M9.5 4.5v15" /></>,
   wave: <path d="M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />,
 }
 

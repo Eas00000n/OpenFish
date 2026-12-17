@@ -3,10 +3,11 @@
 import type { Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type {
-  Activity, AppEvent, Approval, ArchiveHit, ChatMessage, Config, ContextStats, LifeEvent, MemoryItem, OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ToolRun,
+  Activity, AppEvent, WireEvent, Approval, ArchiveHit, ChatMessage, Config, ContextStats, LifeEvent, MemoryItem, OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ToolRun,
   PetSummary, SkillInfo,
 } from '../../src/types.ts'
 import { readFileSync } from 'node:fs'
+import { hubHandle, hubOn, list as petList, roomList, tick } from './hub.ts'
 
 const fresh = process.env.MOCK_FRESH === '1'
 const now = () => Date.now()
@@ -103,7 +104,12 @@ const clients = new Set<ServerResponse>()
 let paired = false
 const timers: ReturnType<typeof setTimeout>[] = []
 
-function emit(e: AppEvent) { for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`) }
+function emit(e: AppEvent | WireEvent) { for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`) }
+// several pets and groups (mock/hub.ts)
+const hubCtx = {
+  emit, json: (res: ServerResponse, d: unknown, code?: number) => json(res, d, code), fail: (res: ServerResponse, c: number, e: string) => fail(res, c, e),
+  read: async () => ({}), main: () => ({ profile, status, messages, config, onboarded: config.onboarded }),
+}
 const later = (ms: number, f: () => void) => { timers.push(setTimeout(f, ms)) }
 function petSay(text: string, sticker?: string, proactive?: boolean, extra?: Partial<ChatMessage>) {
   const m: ChatMessage = { id: id('m'), role: 'pet', text, images: [], sticker, ts: now(), turnId: id('t'), proactive, ...extra }
@@ -209,10 +215,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   }
   if (!p.startsWith('/api/')) return false
   const read = async () => JSON.parse((await body(req)).toString() || '{}')
+  if (await hubHandle(req, res, url, { ...hubCtx, read })) return true
 
   if (p === '/api/boot') return json(res, {
     onboarded: config.onboarded, hasKey: !!config.provider.apiKey, profile, status: profile ? status : null,
-    config: masked(), context: ctx(), approvals, local: process.env.MOCK_PAIR !== '1', knowledge, pets: [petSummary()], rooms: [], language: config.ui.language,
+    config: masked(), context: ctx(), approvals, local: process.env.MOCK_PAIR !== '1', knowledge, pets: hubOn && profile ? petList(hubCtx) : [petSummary()], rooms: hubOn && profile ? roomList() : [], language: config.ui.language,
   }), true
   if (p === '/api/events') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
@@ -406,6 +413,7 @@ export function mockApi(): Plugin {
         Object.assign(status, { activity: SCENES[si][0], text: SCENES[si][1], since: now(), energy: Math.max(10, status.energy - 3), hunger: Math.min(95, status.hunger + 4) })
         today.push({ ts: now(), text: SCENES[si][1], activity: SCENES[si][0] })
         emit({ type: 'status', status })
+        tick(hubCtx)
       }, Number(process.env.MOCK_SCENE_MS) || 45_000)
       if (process.env.MOCK_PROACTIVE_MS) setInterval(() => petSay('欸，你在吗', undefined, true), Number(process.env.MOCK_PROACTIVE_MS))
       server.middlewares.use((req, res, next) => {

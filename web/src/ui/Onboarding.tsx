@@ -130,7 +130,7 @@ export function Setup() {
   )
 }
 
-function Hatching({ born }: { born: { profile: PetProfile; intro: string } | null }) {
+export function Hatching({ born, onGo }: { born: { profile: PetProfile; intro: string } | null; onGo?: () => void }) {
   return (
     <main className="onb center hatch">
       <div className={'hatch-stage' + (born ? ' born' : '')}>
@@ -144,7 +144,7 @@ function Hatching({ born }: { born: { profile: PetProfile; intro: string } | nul
           <h1 className="born-name">{born.profile.name}</h1>
           {born.profile.tagline && <p className="born-tag">{born.profile.tagline}</p>}
           <p className="born-intro">{born.intro}</p>
-          <button type="button" className="btn primary big" onClick={() => void boot()}>{t('去跟她说话')}</button>
+          <button type="button" className="btn primary big" onClick={() => onGo ? onGo() : void boot()}>{t('去跟她说话')}</button>
         </div>
       )}
     </main>
@@ -181,9 +181,9 @@ function Egg({ progress, hatching, hatched }: { progress: number; hatching?: boo
   )
 }
 
-type Answers = Record<string, unknown>
+export type Answers = Record<string, unknown>
 
-function Questions({ qs, i, setI, answers, setAnswers, onBack, onDone }: {
+export function Questions({ qs, i, setI, answers, setAnswers, onBack, onDone }: {
   qs: OnboardingQuestion[]; i: number; setI: (n: number) => void; answers: Answers; setAnswers: (f: (a: Answers) => Answers) => void
   onBack: () => void; onDone: () => void
 }) {

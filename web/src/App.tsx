@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
-import { boot, dismissToast, get, onPetMessage, set, setLiveOpen, toast, useStore, type Tab } from './store.ts'
+import { useEffect, useRef, useState } from 'react'
+import { boot, closeView, dismissToast, get, listMatters, onIncoming, openPet, openRoom, profileOf, set, setListOpen, setLiveOpen, toast, useStore, type Tab } from './store.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { avatarUrl, petName } from './util.ts'
+import { t, tk } from './i18n.ts'
+import { onBack } from './back.ts'
 import { Avatar } from './ui/Avatar.tsx'
 import { Chat } from './ui/Chat.tsx'
 import { Live } from './ui/Live.tsx'
@@ -10,6 +12,10 @@ import { Settings } from './ui/Settings.tsx'
 import { Setup, KeyStep } from './ui/Onboarding.tsx'
 import { AvatarDialog } from './ui/AvatarPicker.tsx'
 import { Offline, Pair } from './ui/Pair.tsx'
+import { Convos, roomName, totalUnread } from './ui/Convos.tsx'
+import { RoomChat, RoomSheet, RoomSide } from './ui/Room.tsx'
+import { PetStrip, Sheets } from './ui/Manage.tsx'
+import { Hatch } from './ui/Hatch.tsx'
 
 function useMedia(q: string) {
   const [m, setM] = useState(() => matchMedia(q).matches)
@@ -41,62 +47,80 @@ function useViewport() {
   return kb
 }
 
+/** Is there room for the list column beside the chat and her room? Text size counts: big text needs a wider chat. */
+function useListFits(liveOpen: boolean) {
+  const calc = () => {
+    const fs = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fs')) || 1
+    const w = innerWidth, live = liveOpen ? Math.min(420, Math.max(292, w * 0.26)) : 0
+    return 72 + Math.min(300, Math.max(232, w * 0.21)) * Math.max(1, fs * 0.85) + live + 420 * fs <= w
+  }
+  const [fits, setFits] = useState(calc)
+  useEffect(() => {
+    const f = () => setFits(calc())
+    f()
+    addEventListener('resize', f)
+    const mo = new MutationObserver(f) // the text size lives in a style on <html>
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+    return () => { removeEventListener('resize', f); mo.disconnect() }
+  }, [liveOpen])
+  return fits
+}
+
 let audio: AudioContext | null = null
 function bloop() {
   try {
     audio ??= new AudioContext()
-    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime
+    const o = audio.createOscillator(), g = audio.createGain(), at = audio.currentTime
     o.type = 'sine'
-    o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(880, t + 0.12)
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3)
-    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.32)
+    o.frequency.setValueAtTime(520, at); o.frequency.exponentialRampToValueAtTime(880, at + 0.12)
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.12, at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.3)
+    o.connect(g).connect(audio.destination); o.start(at); o.stop(at + 0.32)
   } catch { /* no audio */ }
 }
 
-function useAlerts(desktop: boolean) {
+function useAlerts() {
   useEffect(() => {
-    const baseTitle = 'OpenFish'
     const title = () => {
       const s = get(), name = petName(s.profile)
-      document.title = s.unread ? `(${s.unread}) ${name}找你了` : `${name} · ${baseTitle}`
+      document.title = s.unread ? t('({n}) 有新消息', { n: s.unread }) : t('{name} · OpenFish', { name })
     }
     title()
-    const off = onPetMessage(m => {
+    const off = onIncoming(x => {
       const s = get()
-      const name = petName(s.profile)
-      const preview = m.text ? m.text.slice(0, 60) : m.sticker ? '[表情]' : m.images.length ? '[图片]' : ''
-      const chatVisible = !document.hidden && (s.tab === 'chat' || (desktop && s.tab === 'live'))
-      if (s.config?.ui.sound && (document.hidden || !chatVisible)) bloop()
+      const who = petName(profileOf(x.from))
+      const where = x.view.kind === 'room' ? roomName(s.rooms.find(r => r.id === x.view.id), s) : ''
+      const preview = x.text ? x.text.slice(0, 60) : x.sticker ? t('[表情]') : x.images ? t('[图片]') : ''
+      const head = where ? t('{name}（{group}）', { name: who, group: where }) : who
+      const open = () => { x.view.kind === 'pet' ? openPet(x.view.id) : openRoom(x.view.id) }
+      if (x.muted) return
+      if (s.config?.ui.sound && !x.visible) bloop()
       if (document.hidden) {
         set(st => ({ unread: st.unread + 1 })); title()
         if (s.config?.ui.notifications && 'Notification' in window && Notification.permission === 'granted') {
           try {
-            const n = new Notification(name, { body: preview, icon: avatarUrl(s.profile) || '/art/icons/icon-192.png', tag: 'openfish' })
-            n.onclick = () => { window.focus(); set({ tab: 'chat' }); n.close() }
+            const n = new Notification(head, { body: preview, icon: avatarUrl(profileOf(x.from)) || '/art/icons/icon-192.png', tag: 'openfish-' + x.view.id })
+            n.onclick = () => { window.focus(); open(); n.close() }
           } catch { /* some browsers only allow notifications from a service worker */ }
         }
-      }
-      if (!chatVisible) set(st => ({ unseen: st.unseen + 1 }))
-      if (!document.hidden && !chatVisible) {
-        toast(`${name}：${preview}`, 'pet', () => set({ tab: 'chat', unseen: 0 }))
-      }
+      } else if (!x.visible) toast(t('{who}：{text}', { who: head, text: preview }), 'pet', open)
     })
     const vis = () => { if (!document.hidden) { set({ unread: 0 }); title() } }
     document.addEventListener('visibilitychange', vis)
-    return () => { off(); document.removeEventListener('visibilitychange', vis) }
-  }, [desktop])
+    const offTitle = setInterval(title, 5000) // the pet's name can change
+    return () => { off(); document.removeEventListener('visibilitychange', vis); clearInterval(offTitle) }
+  }, [])
 }
 
-const TABS: [Tab, string, IconName][] = [['chat', '聊天', 'chat'], ['live', '直播', 'whale'], ['memory', '记忆', 'shell'], ['settings', '设置', 'gear']]
+const TABS: [Tab, string, IconName][] = [['chat', tk('聊天'), 'chat'], ['live', tk('直播'), 'whale'], ['memory', tk('记忆'), 'shell'], ['settings', tk('设置'), 'gear']]
 
 function Toasts() {
   const toasts = useStore(s => s.toasts)
   return (
     <div className="toasts" role="status" aria-live="polite">
-      {toasts.map(t => (
-        <div key={t.id} className={'toast ' + t.kind}>
-          {t.onClick ? <button type="button" className="toast-main" onClick={() => { t.onClick!(); dismissToast(t.id) }}>{t.text}</button> : <span className="toast-main">{t.text}</span>}
-          <button type="button" className="toast-x" aria-label="关掉提示" onClick={() => dismissToast(t.id)}><Icon name="close" size={16} /></button>
+      {toasts.map(x => (
+        <div key={x.id} className={'toast ' + x.kind}>
+          {x.onClick ? <button type="button" className="toast-main" onClick={() => { x.onClick!(); dismissToast(x.id) }}>{x.text}</button> : <span className="toast-main">{x.text}</span>}
+          <button type="button" className="toast-x" aria-label={t('关掉提示')} onClick={() => dismissToast(x.id)}><Icon name="close" size={16} /></button>
         </div>
       ))}
     </div>
@@ -108,42 +132,73 @@ function Shell() {
   const kb = useViewport()
   const tab = useStore(s => s.tab)
   const profile = useStore(s => s.profile)
-  const unseen = useStore(s => s.unseen)
-  const approvals = useStore(s => s.approvals)
+  const view = useStore(s => s.view)
+  const many = useStore(listMatters)
+  const unread = useStore(totalUnread)
+  const asking = useStore(s => Object.values(s.per).some(p => p.approvals.some(a => !p.decided[a.id])))
   const liveOpen = useStore(s => s.liveOpen)
-  const decided = useStore(s => s.decided)
-  const asking = approvals.some(a => !decided[a.id])
-  useAlerts(desktop)
+  const listWanted = useStore(s => s.listOpen)
+  const fits = useListFits(liveOpen && tab === 'chat')
+  const listOpen = listWanted && fits
+  const hatching = useStore(s => s.hatching)
+  const petId = useStore(s => s.petId)
+  useAlerts()
+
+  // a phone with several conversations starts at the list; a desktop always has one open
+  const started = useRef(false)
+  useEffect(() => {
+    if (!started.current && many && !desktop) closeView()
+    started.current = true
+  }, [])
+  useEffect(() => { if (desktop && !view) openPet(petId) }, [desktop, view])
+  // phone: the back button leaves a conversation for the list
+  useEffect(() => {
+    if (desktop || !many || !view) return
+    return onBack(closeView)
+  }, [desktop, many, view?.kind, view?.id])
+
   const shown: Tab = desktop && tab === 'live' ? 'chat' : tab
-  const tabs = desktop ? TABS.filter(t => t[0] !== 'live') : TABS
+  const tabs = desktop ? TABS.filter(x => x[0] !== 'live') : TABS
+  const phoneList = !desktop && many && shown === 'chat' && !view
+  const inChat = !desktop && many && shown === 'chat' && !!view
+  const room = view?.kind === 'room' ? view.id : ''
 
   return (
-    <div className={'app ' + (desktop ? 'desktop' : 'phone') + (kb ? ' kb' : '')}>
+    <div className={'app ' + (desktop ? 'desktop' : 'phone') + (kb ? ' kb' : '') + (inChat ? ' in-chat' : '') + (desktop && many ? (listOpen ? ' with-list' : ' with-rail') : '')}>
       <div className="shell-drag app-drag" aria-hidden="true" />
-      <nav className="nav" aria-label="页面">
+      <nav className="nav" aria-label={t('页面')}>
         {desktop && (
-          <button type="button" className="nav-avatar-btn" onClick={() => set({ avatarPicker: true })} title="换头像" aria-label={`${profile?.name ?? '她'}的头像，点一下可以换`}>
+          <button type="button" className="nav-avatar-btn" onClick={() => set({ avatarPicker: true })} title={t('换头像')} aria-label={t('{name}的头像，点一下可以换', { name: petName(profile) })}>
             <Avatar profile={profile} size={44} className="nav-avatar" />
           </button>
         )}
         {tabs.map(([id, label, icon]) => (
           <button key={id} type="button" className={'nav-btn' + (shown === id ? ' on' : '')} aria-current={shown === id ? 'page' : undefined}
-            onClick={() => set(id === "chat" ? { tab: id, unseen: 0 } : { tab: id })}>
-            <span className="nav-ic"><Icon name={icon} size={22} />{id === 'chat' && shown !== 'chat' && (unseen > 0 || asking) && <i className="badge" aria-label="有新消息" />}</span>
-            <span>{desktop && id === 'chat' ? '聊天' : label}</span>
+            onClick={() => set({ tab: id })}>
+            <span className="nav-ic"><Icon name={icon} size={22} />{id === 'chat' && shown !== 'chat' && (unread > 0 || asking) && <i className="badge" aria-label={t('有新消息')} />}</span>
+            <span>{t(label)}</span>
           </button>
         ))}
-      </nav>
-      <main className={'main tab-' + shown + (desktop && !liveOpen ? ' live-closed' : '')}>
-        {shown === 'chat' && <Chat showHeader={!desktop} showActivity={!desktop || !liveOpen} />}
-        {shown === 'chat' && desktop && liveOpen && <Live side />}
-        {shown === 'chat' && desktop && !liveOpen && (
-          <button type="button" className="btn small live-reopen" onClick={() => setLiveOpen(true)}><Icon name="panel" size={16} />她的房间</button>
+        {desktop && !many && (
+          <button type="button" className="nav-btn nav-new" onClick={() => set({ sheet: { kind: 'new' } })} title={t('再养一条，或者建个群')}>
+            <span className="nav-ic"><Icon name="plus" size={22} /></span><span>{t('新建')}</span>
+          </button>
         )}
-        {shown === 'live' && <Live side={false} />}
-        {shown === 'memory' && <Memory />}
-        {shown === 'settings' && <Settings />}
+      </nav>
+      {desktop && many && <Convos rail={!listOpen} onExpand={() => { setListOpen(true); if (!fits) setLiveOpen(false) }} />}
+      <main className={'main tab-' + shown + (desktop && !liveOpen ? ' live-closed' : '') + (phoneList ? ' list-home' : '')}>
+        {phoneList && <Convos />}
+        {shown === 'chat' && !phoneList && (room
+          ? <RoomChat key={'r' + room} id={room} showHeader />
+          : <Chat key={'p' + petId} showHeader={!desktop || many || !liveOpen} showActivity={!desktop || !liveOpen} />)}
+        {shown === 'chat' && !phoneList && desktop && liveOpen && (room ? <RoomSide key={room} id={room} side /> : <Live side />)}
+        {shown === 'live' && <><PetStrip what="live" /><Live side={false} /></>}
+        {shown === 'memory' && <><PetStrip what="memory" /><Memory /></>}
+        {shown === 'settings' && <><PetStrip what="settings" /><Settings /></>}
       </main>
+      {hatching && <Hatch key={hatching} id={hatching} />}
+      <RoomSheet />
+      <Sheets />
       <AvatarDialog />
       <Toasts />
     </div>
@@ -153,10 +208,11 @@ function Shell() {
 export function App() {
   const phase = useStore(s => s.phase)
   useEffect(() => { void boot() }, [])
-  if (phase === 'loading') return <div className="splash" role="status"><img src="/art/avatar.webp" alt="" width={96} height={96} /><span>正在叫醒她…</span></div>
+  if (phase === 'loading') return <div className="splash" role="status"><img src="/art/avatar.webp" alt="" width={96} height={96} /><span>{t('正在叫醒她…')}</span></div>
   if (phase === 'offline') return <Offline />
   if (phase === 'pair') return <Pair />
   if (phase === 'key') return <><KeyStep /><Toasts /></>
   if (phase === 'onboard') return <><Setup /><Toasts /></>
   return <Shell />
 }
+

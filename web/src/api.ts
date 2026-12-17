@@ -1,6 +1,6 @@
 import type {
   Approval, ArchiveHit, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, LifeEvent, MemoryItem,
-  OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ModelInfo, Activity, ThinkingLevel,
+  OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ModelInfo, Activity, ThinkingLevel, Lang, PetSummary, Room, RoomMessage,
 } from '../../src/types.ts'
 
 export type * from '../../src/types.ts'
@@ -10,6 +10,7 @@ export interface Boot {
   config: Config; context: ContextStats | null; approvals: Approval[]
   local?: boolean // opened on the computer itself (not a paired phone)
   knowledge?: Knowledge
+  pets?: PetSummary[]; rooms?: Room[]; language?: Lang | 'system' // round 3; an older server sends none of these
 }
 
 export interface KeyTest { providerId: string; baseUrl?: string; apiKey?: string; model: string; thinking?: ThinkingLevel }
@@ -43,6 +44,13 @@ async function req<T>(method: string, url: string, body?: unknown, headers?: Rec
   return data as T
 }
 
+// Every pet endpoint takes ?pet=<id>; without it the server means the first pet ('main').
+let curPet = 'main'
+export const setApiPet = (id: string) => { curPet = id }
+export const apiPet = () => curPet
+const pq = (url: string, pet = curPet) => pet === 'main' ? url : url + (url.includes('?') ? '&' : '?') + 'pet=' + encodeURIComponent(pet)
+const enc = encodeURIComponent
+
 const q = (o: Record<string, string | number | undefined>) => {
   const s = new URLSearchParams()
   for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== '') s.set(k, String(v))
@@ -50,40 +58,63 @@ const q = (o: Record<string, string | number | undefined>) => {
   return t ? '?' + t : ''
 }
 
+// Endpoints shared by all pets (no ?pet=).
+const SHARED = /^\/api\/(pets|rooms|events|pair|providers|models|avatars|skills)(\/|\?|$)/
+const r = <T>(method: string, url: string, body?: unknown, headers?: Record<string, string>, pet?: string) =>
+  req<T>(method, SHARED.test(url) ? url : pq(url, pet), body, headers)
+
 export const api = {
-  boot: () => req<Boot>('GET', '/api/boot'),
-  messages: (before?: number, limit = 50) => req<ChatMessage[]>('GET', '/api/messages' + q({ before, limit })),
-  send: (m: { text: string; images: string[]; clientId: string; sticker?: string }) => req<ChatMessage>('POST', '/api/messages', m),
-  upload: (blob: Blob) => req<ImageRef>('POST', '/api/uploads', blob, { 'content-type': blob.type || 'image/jpeg' }),
-  typing: (active: boolean) => req<unknown>('POST', '/api/typing', { active }),
-  stop: () => req<unknown>('POST', '/api/stop', {}),
-  settings: () => req<Config>('GET', '/api/settings'),
-  patchSettings: (p: DeepPartial<Config>) => req<Config & { knowledge?: Knowledge }>('PATCH', '/api/settings', p),
-  testKey: (p: KeyTest) => req<{ ok: boolean; message: string }>('POST', '/api/settings/test-key', p),
-  providers: () => req<ProviderPreset[]>('GET', '/api/providers'),
-  models: (p: { providerId: string; baseUrl?: string; apiKey?: string }) => req<{ models: ModelInfo[]; source: 'live' | 'preset' }>('POST', '/api/models', p),
-  avatars: () => req<AvatarOption[]>('GET', '/api/avatars'),
-  setAvatar: (p: { id: string } | { fileId: string } | { emoji: string }) => req<PetProfile>('PUT', '/api/avatar', p),
-  setKnowledge: (level: Knowledge) => req<{ knowledge?: Knowledge; note?: string }>('PUT', '/api/knowledge', { level }),
-  activity: () => req<{ current: Activity | null; recent?: Activity[] }>('GET', '/api/activity'),
-  startActivity: (a: { kind: Activity['kind']; goal: string; url?: string }) => req<Activity>('POST', '/api/activity', a),
-  stopActivity: (id: string) => req<{ current: Activity | null }>('POST', `/api/activity/${encodeURIComponent(id)}/stop`, {}),
-  resumeActivity: (id: string) => req<{ current: Activity | null }>('POST', `/api/activity/${encodeURIComponent(id)}/resume`, {}),
-  computer: () => req<ComputerStatus>('GET', '/api/computer'),
-  questions: () => req<OnboardingQuestion[]>('GET', '/api/onboarding'),
-  hatch: (answers: Record<string, unknown>) => req<{ profile: PetProfile; intro: string }>('POST', '/api/onboarding', { answers }),
-  persona: () => req<{ text: string }>('GET', '/api/persona'),
-  savePersona: (text: string) => req<unknown>('PUT', '/api/persona', { text }),
-  memories: (query?: string) => req<MemoryItem[]>('GET', '/api/memory' + q({ q: query })),
-  addMemory: (m: Partial<MemoryItem>) => req<MemoryItem>('POST', '/api/memory', m),
-  patchMemory: (id: string, p: Partial<MemoryItem>) => req<MemoryItem>('PATCH', '/api/memory/' + encodeURIComponent(id), p),
-  deleteMemory: (id: string) => req<unknown>('DELETE', '/api/memory/' + encodeURIComponent(id)),
-  archive: (query: string) => req<ArchiveHit[]>('GET', '/api/archive' + q({ q: query })),
-  context: () => req<ContextStats>('GET', '/api/context'),
-  compact: () => req<unknown>('POST', '/api/context/compact', {}),
-  status: () => req<PetStatus>('GET', '/api/status'),
-  today: () => req<LifeEvent[]>('GET', '/api/life/today'),
-  decide: (id: string, decision: 'allow' | 'deny') => req<unknown>('POST', '/api/approvals/' + encodeURIComponent(id), { decision }),
-  pairInfo: () => req<{ url: string; pin: string; svg: string }>('GET', '/api/pair'),
-  pair: (pin: string) => req<unknown>('POST', '/api/pair', { pin }),
+  boot: (pet?: string) => r<Boot>('GET', '/api/boot', undefined, undefined, pet),
+  messages: (before?: number, limit = 50, pet?: string) => r<ChatMessage[]>('GET', '/api/messages' + q({ before, limit }), undefined, undefined, pet),
+  send: (m: { text: string; images: string[]; clientId: string; sticker?: string }, pet?: string) => r<ChatMessage>('POST', '/api/messages', m, undefined, pet),
+  upload: (blob: Blob) => r<ImageRef>('POST', '/api/uploads', blob, { 'content-type': blob.type || 'image/jpeg' }),
+  typing: (active: boolean, pet?: string) => r<unknown>('POST', '/api/typing', { active }, undefined, pet),
+  stop: (pet?: string) => r<unknown>('POST', '/api/stop', {}, undefined, pet),
+  settings: (pet?: string) => r<Config>('GET', '/api/settings', undefined, undefined, pet),
+  patchSettings: (p: DeepPartial<Config>, pet?: string) => r<Config & { knowledge?: Knowledge }>('PATCH', '/api/settings', p, undefined, pet),
+  testKey: (p: KeyTest) => r<{ ok: boolean; message: string }>('POST', '/api/settings/test-key', p),
+  providers: () => r<ProviderPreset[]>('GET', '/api/providers'),
+  models: (p: { providerId: string; baseUrl?: string; apiKey?: string }) => r<{ models: ModelInfo[]; source: 'live' | 'preset' }>('POST', '/api/models', p),
+  avatars: () => r<AvatarOption[]>('GET', '/api/avatars'),
+  setAvatar: (p: { id: string } | { fileId: string } | { emoji: string }, pet?: string) => r<PetProfile>('PUT', '/api/avatar', p, undefined, pet),
+  setKnowledge: (level: Knowledge) => r<{ knowledge?: Knowledge; note?: string }>('PUT', '/api/knowledge', { level }),
+  activity: (pet?: string) => r<{ current: Activity | null; recent?: Activity[] }>('GET', '/api/activity', undefined, undefined, pet),
+  startActivity: (a: { kind: Activity['kind']; goal: string; url?: string }) => r<Activity>('POST', '/api/activity', a),
+  stopActivity: (id: string) => r<{ current: Activity | null }>('POST', `/api/activity/${enc(id)}/stop`, {}),
+  resumeActivity: (id: string) => r<{ current: Activity | null }>('POST', `/api/activity/${enc(id)}/resume`, {}),
+  computer: () => r<ComputerStatus>('GET', '/api/computer'),
+  questions: (pet?: string) => r<OnboardingQuestion[]>('GET', '/api/onboarding', undefined, undefined, pet),
+  hatch: (answers: Record<string, unknown>, pet?: string) => r<{ profile: PetProfile; intro: string }>('POST', '/api/onboarding', { answers }, undefined, pet),
+  persona: () => r<{ text: string }>('GET', '/api/persona'),
+  savePersona: (text: string) => r<unknown>('PUT', '/api/persona', { text }),
+  memories: (query?: string) => r<MemoryItem[]>('GET', '/api/memory' + q({ q: query })),
+  addMemory: (m: Partial<MemoryItem>) => r<MemoryItem>('POST', '/api/memory', m),
+  patchMemory: (id: string, p: Partial<MemoryItem>) => r<MemoryItem>('PATCH', '/api/memory/' + enc(id), p),
+  deleteMemory: (id: string) => r<unknown>('DELETE', '/api/memory/' + enc(id)),
+  archive: (query: string) => r<ArchiveHit[]>('GET', '/api/archive' + q({ q: query })),
+  context: () => r<ContextStats>('GET', '/api/context'),
+  compact: () => r<unknown>('POST', '/api/context/compact', {}),
+  status: (pet?: string) => r<PetStatus>('GET', '/api/status', undefined, undefined, pet),
+  today: (pet?: string) => r<LifeEvent[]>('GET', '/api/life/today', undefined, undefined, pet),
+  decide: (id: string, decision: 'allow' | 'deny', pet?: string) => r<unknown>('POST', '/api/approvals/' + enc(id), { decision }, undefined, pet),
+  pairInfo: () => r<{ url: string; pin: string; svg: string }>('GET', '/api/pair'),
+  pair: (pin: string) => r<unknown>('POST', '/api/pair', { pin }),
+
+  // ---------- round 3: several pets and group chats ----------
+  pets: () => r<PetSummary[]>('GET', '/api/pets'),
+  createPet: (p: { lang?: Lang } = {}) => r<PetSummary>('POST', '/api/pets', p),
+  patchPet: (id: string, p: PetPatch) => r<PetSummary>('PATCH', '/api/pets/' + enc(id), p),
+  deletePet: (id: string) => r<{ ok: boolean; pets?: PetSummary[] }>('DELETE', '/api/pets/' + enc(id)),
+  readPet: (id: string) => r<unknown>('POST', `/api/pets/${enc(id)}/read`, {}),
+  rooms: () => r<Room[]>('GET', '/api/rooms'),
+  createRoom: (p: { name?: string; members: string[] }) => r<Room>('POST', '/api/rooms', p),
+  patchRoom: (id: string, p: { name?: string; members?: string[]; muted?: boolean; chatter?: Room['chatter'] }) => r<Room>('PATCH', '/api/rooms/' + enc(id), p),
+  deleteRoom: (id: string) => r<unknown>('DELETE', '/api/rooms/' + enc(id)),
+  roomMessages: (id: string, before?: string, limit = 50) => r<RoomMessage[]>('GET', `/api/rooms/${enc(id)}/messages` + q({ before, limit })),
+  sendRoom: (id: string, m: { text: string; images: string[]; clientId: string; replyTo?: string; sticker?: string }) => r<RoomMessage>('POST', `/api/rooms/${enc(id)}/messages`, m),
+  roomStop: (id: string) => r<unknown>('POST', `/api/rooms/${enc(id)}/stop`, {}),
+  roomTyping: (id: string, active: boolean) => r<unknown>('POST', `/api/rooms/${enc(id)}/typing`, { active }),
+  roomRead: (id: string) => r<unknown>('POST', `/api/rooms/${enc(id)}/read`, {}),
 }
+/** What may change about a pet from the list. name and lang are asked of the hub on top of the contract's muted/order. */
+export interface PetPatch { muted?: boolean; order?: number; name?: string; lang?: Lang }
