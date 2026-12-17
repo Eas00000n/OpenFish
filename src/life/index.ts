@@ -1,20 +1,37 @@
 // Her life: persona, onboarding, day, mood, sleep, proactive messages, reply shaping.
-import type { App, LifeApi, LifeEvent, MemoryItem, PetProfile, PetStatus } from '../types.ts'
+import type { Activity, App, LifeApi, LifeEvent, MemoryItem, PetProfile, PetStatus } from '../types.ts'
 import { CRISIS_NOTE, LOW_NOTE, RECENT_NOTE, crisis, low, optIn, optOut } from './care.ts'
 import { type Block, type DayPlan, planDay } from './day.ts'
-import { type Sheet, buildSheet, characterBlock, factTokens, introFor, renderPersona } from './persona.ts'
+import { type Sheet, briefOf, buildSheet, characterBlock, factTokens, hasOldKnowledge, introFor, knowledgeBlock, renderPersona, swapKnowledge } from './persona.ts'
 import { HOBBIES } from './presets/index.ts'
 import { type Level, type ProRecord, chooseReason, gate } from './proactive.ts'
-import { questions } from './questions.ts'
+import { type KnowledgeLevel, knowledgeLevel, questions } from './questions.ts'
 import { shape } from './shape.ts'
 import { DAY, HOUR, MIN, WEEK, at, clamp, dayKey, gapText, hash, hhmm, prevKey } from './util.ts'
 
 export interface LifeOpts { now?: () => number; random?: () => number }
+/** Who she is in at most 600 characters, for side prompts (the activity's own context). Reads the saved pet; works before createLife too. */
+export function personaBrief(app: App): string {
+  const kv = (k: string) => {
+    try {
+      const row = app.db.prepare('select v from life_kv where k=?').get(k) as { v: string } | undefined
+      return row ? JSON.parse(row.v) : null
+    } catch { return null }
+  }
+  const sheet = kv('sheet') as Sheet | null ?? buildSheet({}, DEFAULT_SEED)
+  return briefOf(sheet, kv('personaEdited') ? String(kv('persona') ?? '') : '')
+}
+
+const ACTIVE: Activity['state'][] = ['starting', 'running', 'waiting_user', 'paused']
+
 export interface Life extends LifeApi {
   /** One look at the clock: status changes and a possible proactive message. start() runs it on a timer. */
   tick(): Promise<void>
   plan(ts?: number): DayPlan
   proactiveLog(limit?: number): ProRecord[]
+  setAvatar(urlOrEmoji: string): PetProfile
+  knowledge(): KnowledgeLevel
+  setKnowledge(level: KnowledgeLevel): void
 }
 
 interface State {
@@ -45,6 +62,8 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   const setKv = (k: string, v: unknown) => db.prepare('insert or replace into life_kv(k, v) values(?, ?)').run(k, JSON.stringify(v))
 
   let sheet: Sheet = getKv<Sheet | null>('sheet', null) ?? buildSheet({}, DEFAULT_SEED)
+  sheet.knowledge = knowledgeLevel(sheet.knowledge) // teen/college/... from round 1
+  migratePersona()
   let S: State = { ...FRESH, ...getKv<Partial<State>>('state', {}) }
   const save = () => setKv('state', S)
   const U = () => sheet.userName || '你'
@@ -53,6 +72,25 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   let timer: ReturnType<typeof setInterval> | undefined
   let proRunning = false
   let lastEmitted = ''
+  let act: Activity | null = null
+
+  /** Round-1 personas: an untouched one gets the new template around its own character block; an edited one only a new knowledge block, if that block is still the old template. */
+  function migratePersona() {
+    if (getKv('personaVersion', 1) >= 2) return
+    const old = getKv<string | null>('persona', null)
+    if (old) {
+      const parts = old.split('\n\n')
+      const ci = parts.findIndex(p => p.startsWith('关于你自己'))
+      const ki = parts.findIndex(p => p.startsWith('你懂多少'))
+      if (!getKv('personaEdited', false) && ci >= 0 && ki > ci) {
+        const character = parts.slice(ci, ki).join('\n\n')
+        setKv('character', character)
+        setKv('persona', renderPersona(sheet, character))
+      } else if (hasOldKnowledge(old)) setKv('persona', swapKnowledge(old, knowledgeBlock(sheet)))
+    }
+    setKv('sheet', sheet)
+    setKv('personaVersion', 2)
+  }
 
   // ---------- the day ----------
   const plans = new Map<string, DayPlan>()
@@ -120,14 +158,26 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     let activity = block.scene, text = block.text, since = block.start
     const nap = block.asleep && block.end - block.start < 3 * HOUR
     const chatting = typing || t - Math.max(S.lastUserTs, S.lastPetTs) < CHAT_SHOW
-    if (busyWith) { activity = 'game_pc'; text = `在电脑前帮${U()}干活`; since = t }
+    const doingAct = act && act.state !== 'paused' ? act : null
+    if (doingAct) {
+      activity = doingAct.kind === 'douyin' ? 'phone' : 'game_pc'; since = doingAct.startedAt
+      text = actText(doingAct)
+    } else if (busyWith) { activity = 'game_pc'; text = `在电脑前帮${U()}干活`; since = t }
     else if (asleep) { activity = 'sleep'; text = nap ? '在睡午觉' : '在睡觉' }
     else if (block.asleep) {
       const night = new Date(t).getHours() < 7 || new Date(t).getHours() >= 22
       activity = night && !nap ? 'grumpy' : 'wake'; text = night && !nap ? '被吵醒了，迷迷糊糊的' : '刚被叫醒'; since = S.wokeAt
     } else if (chatting) { activity = 'phone'; text = `在跟${U()}聊天`; since = Math.max(S.lastUserTs, S.lastPetTs) }
     return { activity, text, mood, moodEmoji, energy: v.energy, hunger: v.hunger, affection: Math.round(S.affection),
-      asleep: asleep && !busyWith, since, until: asleep || !busyWith ? block.end : undefined, ...(busyWith ? { busyWith } : {}) }
+      asleep: asleep && !busyWith && !doingAct, since, until: doingAct ? undefined : asleep || !busyWith ? block.end : undefined,
+      ...(busyWith ? { busyWith } : {}) }
+  }
+
+  function actText(a: Activity): string {
+    const what = a.kind === 'douyin' ? '刷抖音' : a.kind === 'browse' ? '上网' : `用${U()}的电脑`
+    if (a.state === 'waiting_user') return a.kind === 'douyin' ? `在等${U()}扫码登录抖音` : `${what}，在等${U()}帮一下忙`
+    if (a.state === 'starting') return a.kind === 'douyin' ? '打开抖音，准备刷一会儿' : `准备${what}`
+    return a.kind === 'douyin' ? '在刷抖音，边看边跟你说' : a.kind === 'browse' ? '在电脑上逛网页' : `在${U()}的电脑上帮忙`
   }
 
   function emitStatus(force = false) {
@@ -163,7 +213,8 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const from = t - S.lastUserTs < 5 * MIN ? S.gapFrom : Math.max(S.lastUserTs, S.lastPetTs)
     const gap = from ? `，距上次聊天${gapText(t - from)}` : '，你们第一次聊天'
     const woken = v.block.asleep && S.wokeAt >= v.block.start
-    const doing = woken ? (v.block.end - v.block.start < 3 * HOUR ? '你在睡午觉，被消息叫醒了' : '你本来在睡觉，被消息吵醒了') : `你在${v.block.text.replace(/^在/, '')}`
+    const doing = act && act.state !== 'paused' ? `你${actText(act).replace(/^在/, '正在').replace('跟你说', '跟' + U() + '说')}`
+      : woken ? (v.block.end - v.block.start < 3 * HOUR ? '你在睡午觉，被消息叫醒了' : '你本来在睡觉，被消息吵醒了') : `你在${v.block.text.replace(/^在/, '')}`
     const [mood] = moodWord(v)
     const extras = [v.energy < 25 && !woken ? '有点困' : '', v.hunger > 75 ? '有点饿' : ''].filter(Boolean)
     const lines = [`【现在】${d.getMonth() + 1}月${d.getDate()}日 周${WEEK[d.getDay()]} ${hhmm(t)}${gap}。${doing}，心情：${mood.replace(/^心情/, '')}${extras.length ? '，' + extras.join('、') : ''}。`]
@@ -235,6 +286,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
 
   async function proactiveTick(t: number) {
     if (proRunning || t < S.nextProAt) return
+    if (act) { S.nextProAt = t + (10 + rand() * 20) * MIN; save(); return } // she is already talking while she watches
     const level = (app.config.get().human?.proactive ?? 'normal') as Level
     const { plan, block } = where(t)
     const window: [number, number] = [Math.max(plan.wake + 45 * MIN, at(plan.key, 9 * 60)), Math.min(plan.sleep - 45 * MIN, at(plan.key, 22 * 60 + 30))]
@@ -273,6 +325,15 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
         if (e.run.state === 'ok') diary(`帮${U()}${e.run.label}`, 'game_pc', e.run.endedAt ?? now())
       }
       emitStatus()
+    } else if (e.type === 'activity') {
+      const a = e.activity
+      if (ACTIVE.includes(a.state)) act = a
+      else if (!act || act.id === a.id) {
+        if (act && a.state !== 'error') diary(a.kind === 'douyin' ? '刷了一会儿抖音' : a.kind === 'browse' ? '在电脑上逛了一会儿网页' : `用${U()}的电脑帮了个忙`,
+          a.kind === 'douyin' ? 'phone' : 'game_pc', a.endedAt ?? now())
+        act = null
+      }
+      emitStatus()
     } else if (e.type === 'typing') { typing = e.active; emitStatus() }
     else if (e.type === 'message' && e.message.role === 'pet') { S.lastPetTs = Math.max(S.lastPetTs, e.message.ts || now()); save() }
   })
@@ -307,6 +368,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const profile: PetProfile = { name: s.name, species: s.species, avatar: s.presetKey === 'dafeifish' ? '/art/avatar.webp' : s.emoji, userName: s.userName, bornAt: t,
       tagline: `爱吃${s.food}的${s.species}${hob.length ? '，喜欢' + hob.join('和') : ''}` }
     setKv('sheet', s); setKv('answers', answers ?? {}); setKv('persona', renderPersona(s, character)); setKv('personaEdited', false)
+    setKv('character', character)
     setKv('profile', profile); save()
     try { app.config.patch({ onboarded: true }) } catch { /* core may own this */ }
     emitStatus(true)
@@ -320,8 +382,25 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     persona: () => getKv<string | null>('persona', null) ?? renderPersona(sheet),
     editPersona(text: string) {
       const v = (text ?? '').trim()
-      setKv('persona', v || renderPersona(sheet))
+      setKv('persona', v || renderPersona(sheet, getKv<string | null>('character', null) ?? undefined))
       setKv('personaEdited', !!v)
+    },
+    knowledge: () => sheet.knowledge,
+    setKnowledge(level: KnowledgeLevel) {
+      sheet = { ...sheet, knowledge: knowledgeLevel(level) }
+      setKv('sheet', sheet)
+      const p = getKv<string | null>('persona', null)
+      if (p) setKv('persona', swapKnowledge(p, knowledgeBlock(sheet)))
+    },
+    setAvatar(urlOrEmoji: string) {
+      const p = getKv<PetProfile | null>('profile', null)
+      if (!p) throw new Error('她还没孵出来，先完成孵化再换头像')
+      const v = String(urlOrEmoji ?? '').trim()
+      const ok = /^\/(art|files)\/[\w./-]{1,200}$/.test(v) && !v.includes('..') || (v.length > 0 && v.length <= 16 && !/[<>"'\s/]/.test(v))
+      if (!ok) throw new Error('这个头像用不了，换一张试试')
+      const next = { ...p, avatar: v }
+      setKv('profile', next)
+      return next
     },
     status,
     today,

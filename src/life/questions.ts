@@ -1,4 +1,4 @@
-import type { OnboardingQuestion } from '../types.ts'
+import type { KnowledgeLevel, OnboardingQuestion } from '../types.ts'
 import { HOBBIES, PRESETS } from './presets/index.ts'
 
 export const TRAITS = [
@@ -8,12 +8,20 @@ export const TRAITS = [
   { key: 'chatty', label: '话多', ends: ['惜字如金', '话痨'] },
 ] as const
 
-export const KNOWLEDGE = [
-  { value: 'kid', label: '小学生水平', emoji: '🎒', desc: '很多字不认识，算数只会加减乘除' },
-  { value: 'teen', label: '普通高中生', emoji: '📚', desc: '课本上的东西知道一点，再深就不懂了' },
-  { value: 'college', label: '大学生', emoji: '🎓', desc: '懂得挺多，但不是专家' },
-  { value: 'smattering', label: '什么都懂一点', emoji: '🧩', desc: '知道得很杂，但样样都是半桶水' },
+export type { KnowledgeLevel }
+export const KNOWLEDGE: { value: KnowledgeLevel; label: string; emoji: string; desc: string }[] = [
+  { value: 'kid', label: '傻子（小孩）', emoji: '🍼', desc: '懂得很少，像个小孩子，说话简单' },
+  { value: 'normal', label: '正常人（大学学历）', emoji: '🎓', desc: '日常的事和自己那一行懂，别的只知道个大概' },
+  { value: 'ai', label: 'AI 助手（不设上限）', emoji: '🧠', desc: '模型懂多少她就懂多少，说话还是她自己' },
 ]
+
+/** Values saved by earlier versions still work: the low ones become kid, everything else normal. */
+export function knowledgeLevel(v: unknown): KnowledgeLevel {
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : ''
+  if (/^(kid|child|baby|primary|elementary|low|dumb|fool|傻)/.test(s)) return 'kid'
+  if (/^(ai|assistant|full|unlimited|none|expert|max)/.test(s)) return 'ai'
+  return 'normal'
+}
 
 export const SLEEP = [
   { value: 'early', label: '早睡早起', emoji: '🌅', desc: '22:30 睡，6:30 起', sleep: 22 * 60 + 30, wake: 6 * 60 + 30 },
@@ -44,8 +52,8 @@ export function questions(): OnboardingQuestion[] {
       hint: '每一条拖一拖，不动就是中间', labels: ['一点也不', '非常'],
       options: TRAITS.map(t => ({ value: t.key, label: t.label, desc: t.ends.join(' ↔ ') })),
       default: Object.fromEntries(TRAITS.map(t => [t.key, 50])) },
-    { id: 'knowledge', title: '她懂多少东西？', type: 'single', optional: true, default: 'teen', options: KNOWLEDGE,
-      hint: '超出这个水平的东西她是真的不懂；不过让她干活的时候，她会去查' },
+    { id: 'knowledge', title: '她懂多少东西？', type: 'single', optional: true, default: 'normal', options: KNOWLEDGE,
+      hint: '以后在设置里也能改。让她干活的时候，不懂的她会去查' },
     { id: 'food', title: '她最喜欢吃什么？', type: 'text', optional: true, default: '', placeholder: '不填的话大肥鱼爱吃大白饭' },
     { id: 'hobbies', title: '她平时喜欢干嘛？', type: 'multi', optional: true, default: [], hint: '可以多选，不选就随缘',
       options: HOBBIES.map(h => ({ value: h.key, label: h.label, emoji: h.emoji })) },

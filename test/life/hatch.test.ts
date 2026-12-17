@@ -53,7 +53,7 @@ test('every species, skipped answers and odd input still give a whole persona', 
   assert.match(renderPersona(buildSheet({ species: 'custom', speciesCustom: '企鹅' }, 1)), /小企鹅/)
   assert.match(renderPersona(buildSheet({ relation: 'pet' }, 1)), /主人/)
   assert.match(renderPersona(buildSheet({ personality: { lazy: 100 } }, 1)), /能躺着绝不坐着/)
-  assert.match(renderPersona(buildSheet({ knowledge: 'kid' }, 1)), /小学生/)
+  assert.match(renderPersona(buildSheet({ knowledge: 'kid' }, 1)), /像个小孩子/)
 })
 
 test('hatch stores the pet; persona is byte-stable; editPersona overrides and resets', async () => {
