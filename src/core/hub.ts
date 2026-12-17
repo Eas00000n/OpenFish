@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { t } from '../i18n/index.ts'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, renameSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Activity, App, ConfigStore, Hub, HubEvent, Lang, PetProvider, PetSummary, WireEvent } from '../types.ts'
 import { createConfig, createPetConfig, cleanPetProvider } from './config.ts'
@@ -106,6 +106,52 @@ export function createHub(home: string, opts: HubOptions): CoreHub {
   }
   // Pets whose folder vanished (moved by hand) are dropped from the list, not recreated empty.
   for (const r of rows()) if (r.id !== 'main' && !existsSync(dirOf(r.id))) db.prepare('UPDATE pets SET removed_at = ? WHERE id = ?').run(now(), r.id)
+  returnFromTrash()
+
+  /** A pet brought back by hand: her folder from <home>/trash moved into <home>/pets comes back (with her old id when
+   *  the folder still has the trash name <id>-<time>). A folder of the main pet gets its own config.json. */
+  function returnFromTrash() {
+    const petsDir = join(home, 'pets')
+    let names: string[] = []
+    try {
+      names = readdirSync(petsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
+    } catch {
+      return
+    }
+    for (let name of names) {
+      if (!/^[\w-]{1,80}$/.test(name) || name === 'main' || !existsSync(join(petsDir, name, 'openfish.db'))) continue
+      const trashed = name.match(/^(p[0-9a-f]{8})-\d{4}-/)?.[1]
+      if (trashed && !existsSync(join(petsDir, trashed)) && !row(trashed)) {
+        renameSync(join(petsDir, name), join(petsDir, trashed))
+        name = trashed
+      }
+      const known = db.prepare('SELECT removed_at FROM pets WHERE id = ?').get(name) as { removed_at: number | null } | undefined
+      if (known && known.removed_at == null) continue
+      if (rows().length >= MAX_PETS) break
+      const dir = join(petsDir, name)
+      if (!existsSync(join(dir, 'config.json'))) {
+        // the main pet's folder: pet.json has her language and model; hatched if her database has a profile
+        let own: Record<string, unknown> = {}
+        try {
+          own = JSON.parse(readFileSync(join(dir, 'pet.json'), 'utf8'))
+        } catch {}
+        let hatched = false
+        try {
+          const pdb = new DatabaseSync(join(dir, 'openfish.db'), { readOnly: true })
+          try {
+            hatched = !!pdb.prepare("SELECT 1 FROM life_kv WHERE k = 'profile'").get()
+          } finally {
+            pdb.close()
+          }
+        } catch {}
+        const c = config.get()
+        writeFileSync(join(dir, 'config.json'), JSON.stringify({ human: c.human, context: c.context, onboarded: hatched, ...(own.lang ? { lang: own.lang } : {}), ...(own.provider ? { provider: own.provider } : {}) }, null, 2), { mode: 0o600 })
+      }
+      const ord = ((db.prepare('SELECT MAX(ord) AS m FROM pets WHERE removed_at IS NULL').get() as { m: number | null }).m ?? -1) + 1
+      if (known) db.prepare('UPDATE pets SET removed_at = NULL, ord = ?, cache = NULL WHERE id = ?').run(ord, name)
+      else db.prepare('INSERT INTO pets(id, created_at, ord) VALUES(?,?,?)').run(name, now(), ord)
+    }
+  }
 
   const emit = (e: WireEvent) => {
     for (const fn of [...listeners]) {

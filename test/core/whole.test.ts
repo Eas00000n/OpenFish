@@ -2,7 +2,7 @@
 // one pet sent off, restart. Real modules (life, memory, tools, skills, rooms), the mock model.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startOpenFish } from '../../src/main.ts'
@@ -22,7 +22,7 @@ const client = (base: string) => async (method: string, path: string, body?: unk
   return { status: r.status, json: await r.json().catch(() => null) }
 }
 
-test('three pets and a group chat over HTTP: hatch, chat, group, search, unread, mute, send one off, restart', async () => {
+test('three pets and a group chat over HTTP: hatch, chat, group, search, unread, mute, send one off, restart, back from the trash', async () => {
   const mock = await startMock({ quiet: true })
   const home = mkdtempSync(join(tmpdir(), 'of-whole-'))
   let s = await startOpenFish({ home, port: 0, quiet: true })
@@ -117,6 +117,18 @@ test('three pets and a group chat over HTTP: hatch, chat, group, search, unread,
     const rooms = (await api('GET', '/api/rooms')).json
     assert.equal(rooms.length, 1)
     assert.ok((await api('GET', `/api/rooms/${room.id}/messages`)).json.length >= 2)
+
+    // back from the trash: her folder moved into pets/ by hand comes back with her old id, name and chat
+    const gone = readdirSync(join(home, 'trash')).find((d) => d.startsWith(ids[2]))!
+    renameSync(join(home, 'trash', gone), join(home, 'pets', gone))
+    await s.stop()
+    s = await startOpenFish({ home, port: 0, quiet: true })
+    api = client(s.url)
+    const back = (await api('GET', '/api/pets')).json
+    assert.deepEqual(back.map((p: any) => p.id), ids)
+    assert.equal(back[2].profile?.name, '橙子')
+    assert.equal(back[2].onboarded, true)
+    assert.equal((await api('GET', `/api/messages?pet=${ids[2]}`)).json.filter((m: any) => m.role === 'user').length, 1)
   } finally {
     ac.abort()
     await s.stop()
