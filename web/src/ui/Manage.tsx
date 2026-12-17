@@ -169,7 +169,7 @@ export function PetStrip({ what }: { what: 'memory' | 'settings' | 'live' }) {
   const profile = useStore(s => s.profile)
   if (pets.length < 2) return null
   const name = petName(profile)
-  const label = what === 'memory' ? t('{name}的记忆', { name }) : what === 'live' ? t('{name}的房间', { name }) : t('{name}的设置（外观、模型、key 这些是大家共用的）', { name })
+  const label = what === 'memory' ? t('{name}的记忆', { name }) : what === 'live' ? t('{name}的房间', { name }) : t('{name}的设置', { name })
   return (
     <div className="pet-strip">
       <span className="pet-strip-label">{label}</span>
