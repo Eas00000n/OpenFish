@@ -13,7 +13,9 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>测试页<
 <body><div id="top"><span id="clock">0</span>
 <button id="like" aria-label="点赞" style="position:absolute;left:400px;top:20px">❤ 赞</button>
 <input id="q" style="position:absolute;left:560px;top:28px" placeholder="搜一搜">
-<a id="pop" href="/second" target="_blank" style="position:absolute;left:900px;top:30px">新窗口链接</a></div>
+<a id="pop" href="/second" target="_blank" style="position:absolute;left:900px;top:30px">新窗口链接</a>
+<div data-e2e="video-player-digg" style="position:absolute;left:1100px;top:20px"><div><svg width="40" height="40"><path d="M0 0h40v40H0z" fill="red"/></svg></div></div>
+<input type="password" style="position:absolute;left:1160px;top:28px;width:100px"></div>
 <div id="log">日志：</div>${Array.from({ length: 60 }, (_, i) => `<div class="row">第 ${i + 1} 行</div>`).join('')}
 <script>
 const t0 = Date.now(); setInterval(() => clock.textContent = ((Date.now() - t0) / 1000).toFixed(1), 100)
@@ -60,6 +62,9 @@ app.whenReady().then(async () => {
   const at = await d.at!(440, 40)
   check(at?.label === '点赞' && at.tag === 'button', 'at() 找到点赞按钮 ' + JSON.stringify(at))
   check((await d.at!(600, 40))?.editable === true, 'at() 认出输入框')
+  const digg = await d.at!(1120, 40)
+  check(!!digg?.label?.includes('video-player-digg'), 'at() 没有文字的按钮也能从祖先的 data-e2e 认出来 ' + JSON.stringify(digg))
+  check((await d.at!(1200, 40))?.role === 'password', 'at() 认出密码框')
   await d.act({ type: 'click', x: 440, y: 40 })
   await d.act({ type: 'double_click', x: 440, y: 40 })
   await d.act({ type: 'right_click', x: 300, y: 400 })

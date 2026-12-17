@@ -334,14 +334,23 @@ const AT_POINT = `function (x, y) {
   }
   if (!el || el === document.documentElement || el === document.body) return null
   const hit = el.closest('a,button,input,textarea,select,label,summary,[role=button],[role=link],[role=menuitem],[role=tab],[role=checkbox],[role=switch],[onclick],[contenteditable=""],[contenteditable=true],[tabindex]') || el
-  const label = (hit.getAttribute('aria-label') || hit.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim()
+  // Sites such as Douyin put no text on their like/follow buttons, only data-e2e on an ancestor, and the hit is an svg path:
+  // collect aria-label, title and data-e2e from the hit and up to 6 ancestors.
+  const seen = []
+  for (let n = el, i = 0; n && n.nodeType === 1 && i <= 6; n = n.parentElement, i++) {
+    for (const a of ['aria-label', 'title', 'data-e2e']) {
+      const v = (n.getAttribute(a) || '').trim()
+      if (v && !seen.includes(v)) seen.push(v)
+    }
+  }
+  const label = seen.join(' ')
   const text = ((hit.innerText || hit.value || hit.alt || '') + '').replace(/\\s+/g, ' ').trim().slice(0, 200)
   const editable = hit.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(hit.tagName) || undefined
   const r = { tag: hit.tagName.toLowerCase(), text }
   if (label) r.label = label.slice(0, 200)
-  const role = hit.getAttribute('role')
+  const role = hit.tagName === 'INPUT' && (hit.type || '').toLowerCase() === 'password' ? 'password' : hit.getAttribute('role')
   if (role) r.role = role
-  if (hit.href) r.href = String(hit.href).slice(0, 300)
+  if (typeof hit.href === 'string' && hit.href) r.href = hit.href.slice(0, 300)
   if (editable) r.editable = true
   return r
 }`
