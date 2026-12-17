@@ -173,7 +173,7 @@ export interface ArchiveHit { seq: number; ts: number; role: string; text: strin
 // ---------- life: persona, mood, day, proactive messages ----------
 export interface OnboardingQuestion {
   id: string; title: string; hint?: string; type: 'text' | 'single' | 'multi' | 'slider' | 'time'
-  options?: { value: string; label: string; emoji?: string; desc?: string }[]
+  options?: { value: string; label: string; emoji?: string; desc?: string; excludes?: Record<string, string[]> }[] // excludes: {questionId: [values]} that can't go with this option; disable whichever is answered second
   min?: number; max?: number; labels?: string[]; placeholder?: string; optional?: boolean; default?: unknown
 }
 export interface PetProfile { name: string; species: string; avatar: string; tagline: string; userName: string; bornAt: number }
@@ -195,7 +195,7 @@ export interface LifeApi {
   editPersona(text: string): void
   setAvatar?(urlOrEmoji: string): PetProfile // '/art/avatars/<id>.webp', '/files/<id>' or an emoji; throws an Error with a Chinese message
   knowledge?(): KnowledgeLevel
-  setKnowledge?(level: KnowledgeLevel): void // rewrites only the 「你懂多少」 block of the persona, the user's own edits stay
+  setKnowledge?(level: KnowledgeLevel): string // rewrites the 「你懂多少」 block (and, for kid, 恋人 -> family); the user's own edits stay. Returns a short Chinese note for the UI or ''
   status(): PetStatus
   today(): LifeEvent[]
   /** Short volatile note (time, what she's doing, mood, gap since last talk) glued to the END of the newest user message. */
