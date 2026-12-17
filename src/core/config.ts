@@ -15,7 +15,7 @@ export function defaultConfig(home: string): Config {
     // The workspace sits in the user's home, outside the data dir (the tools refuse to touch the data dir).
     tools: { workspace: process.env.OPENFISH_WORKSPACE || join(homedir(), 'OpenFish-files'), approval: 'ask', disabled: [], searchProvider: 'auto', searchKey: '' },
     ui: { fontScale: 1, sound: true, notifications: true, theme: 'system', showThinking: true },
-    computer: { enabled: true, desktop: false, maxMinutes: 30 },
+    computer: { enabled: true, desktop: false, maxMinutes: 30, selfStart: false },
     server: { port: 5210, lan: true },
     onboarded: false,
   }
