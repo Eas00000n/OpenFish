@@ -81,6 +81,8 @@ export interface ScreenDriver {
   act(a: ScreenAction): Promise<void>
   info(): Promise<{ title: string; url?: string; audio?: boolean }>
   close(): Promise<void>
+  text?(): Promise<string> // optional: visible page text (title, captions, comments), read as material only
+  at?(x: number, y: number): Promise<{ tag: string; text: string; label?: string; role?: string; href?: string; editable?: boolean } | null> // optional: what is under a point (nearest clickable ancestor), for the safety check
 }
 export type ScreenAction =
   | { type: 'click' | 'double_click' | 'right_click' | 'move'; x: number; y: number }
@@ -93,6 +95,10 @@ export interface ActivityApi {
   start(a: { kind: Activity['kind']; goal: string; url?: string }): Promise<Activity>
   stop(id?: string): Promise<void>; resume(id: string): Promise<void> // resume: after the user logged in
   onUserMessage(text: string): void // lets her react to what the user says meanwhile
+  brief?(): string // short Chinese note for the main chat's volatile tail: what she is doing and seeing now; '' when idle
+  recent?(limit?: number): Activity[]
+  frame?(): { data: Buffer; mime: string } | null // latest screenshot of the running activity
+  computerStatus?(): Promise<{ browser: { ok: boolean; why?: string }; desktop: { ok: boolean; why?: string } }>
 }
 export interface ImageRef { id: string; url: string; width?: number; height?: number } // url: /files/<id>
 export interface ToolRun {
@@ -207,6 +213,10 @@ export interface AgentApi {
   pendingApprovals(): Approval[]
   compact(): Promise<void>
   context(): ContextStats
+  /** A remark she makes by herself during an activity: shown as pet bubbles with activityId, kept in the main context, no model turn. images: file ids. */
+  say?(text: string, o: { activityId: string; images?: string[] }): Promise<ChatMessage[]>
+  /** An approval outside a chat turn (e.g. a like during an activity). */
+  requestApproval?(a: Omit<Approval, 'id' | 'turnId'>, signal?: AbortSignal): Promise<'allow' | 'deny'>
 }
 export interface ContextStats {
   max: number; used: number; segment: number
