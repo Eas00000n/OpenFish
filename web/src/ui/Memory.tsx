@@ -5,12 +5,14 @@ import { errText, toast, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { dayLabel, hm, petName } from '../util.ts'
 import { Dialog } from './Viewer.tsx'
-import { t } from '../i18n.ts'
+import { t, uiLang } from '../i18n.ts'
 
 const KINDS = (): [MemoryKind, string][] => [
   ['profile', t('关于你')], ['preference', t('你的喜好')], ['relationship', t('你们之间')], ['promise', t('说好的事')],
   ['event', t('发生过的事')], ['self', t('她自己')], ['skill', t('她学会的')],
 ]
+// 'Noted yesterday', not 'Noted Yesterday'
+const inSentence = (d: string) => uiLang() === 'en' && /^(Today|Yesterday)$/.test(d) ? d.toLowerCase() : d
 const kindName = (k: MemoryKind) => KINDS().find(x => x[0] === k)?.[1] ?? k
 
 function useDebounced<T>(v: T, ms: number) {
@@ -168,7 +170,7 @@ function MemoryRow({ m, older, onPatch, onForget }: { m: MemoryItem; older: Memo
       <p className="mem-text">{m.text}</p>
       <div className="mem-meta">
         <span>{kindName(m.kind)}</span>
-        <span>{t('{day}记下', { day: dayLabel(m.eventAt ?? m.updatedAt) })}</span>
+        <span>{t('{day}记下', { day: inSentence(dayLabel(m.eventAt ?? m.updatedAt)) })}</span>
         <span className="imp" aria-label={t('重要程度 {n} 分（满分 10）', { n: m.importance })}>
           {Array.from({ length: 5 }, (_, i) => <i key={i} className={i < Math.round(m.importance / 2) ? 'on' : ''} />)}
         </span>
