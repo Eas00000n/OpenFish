@@ -89,5 +89,5 @@ export function LangPicker({ id = 'lang' }: { id?: string }) {
 /** "语言 · Language": the word in the page language, plus the English (or Chinese) one for someone who can't read it. */
 export function LangHeading({ id = 'lang', as: H = 'h3' }: { id?: string; as?: 'h2' | 'h3' | 'span' }) {
   const l = useLang()
-  return <H id={id + '-h'} className={H === 'span' ? 'field-label' : undefined}>{t('语言')}<span lang={l === 'en' ? 'zh-CN' : 'en'} className="hint" style={{ fontWeight: 400 }}> · {l === 'en' ? '语言' : 'Language'}</span></H>
+  return <H id={id + '-h'} className={H === 'span' ? 'field-label' : undefined}>{t('语言')}<span lang={l === 'en' ? 'zh-CN' : 'en'} className="hint" style={{ fontWeight: 400 }}> · {l === 'en' ? '语言' : 'Language'}</span></H>  // i18n-ok: the other language on purpose
 }
