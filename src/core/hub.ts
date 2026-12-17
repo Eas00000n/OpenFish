@@ -546,7 +546,7 @@ export function createHub(home: string, opts: HubOptions): CoreHub {
       return null
     },
     mayProactive(petId, instruction) {
-      if (/【提醒到点】/.test(instruction)) return true // a promised reminder always goes out
+      if (/【提醒到[点點]】|\[Reminder due\]/.test(instruction)) return true // a promised reminder always goes out
       if (proInFlight || closed) return false
       const t = now()
       const last = (db.prepare('SELECT MAX(ts) AS t FROM proactive').get() as { t: number | null }).t ?? 0

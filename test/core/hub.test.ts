@@ -192,6 +192,8 @@ test('proactive messages: spread over all pets, reminders always go out, dormant
     assert.ok(first.length > 0)
     assert.deepEqual(await hub.pet(a).agent.proactive('你想找小明聊聊天'), [], 'too soon after another pet')
     assert.ok((await hub.pet(a).agent.proactive('【提醒到点】你答应过提醒ta喝水。这条一定要说，不要 SKIP。')).length > 0)
+    // reminders in every language get through (the marker is translated)
+    for (const ins of ['[Reminder due] You promised to remind them to drink water.', '【提醒到點】你答應過提醒ta喝水。']) assert.equal(hub.mayProactive(a, ins), true, ins)
     t += 21 * 60_000
     assert.equal(hub.mayProactive(a, 'x'), true)
     t += 4 * 24 * 3600_000 // a is dormant now

@@ -72,7 +72,7 @@ export function createTools(app: App): ToolsApi {
       return disabled().has(name) ? undefined : tools.get(name)
     },
     start: () => startReminders(app),
-    stop: () => stopReminders(),
+    stop: () => stopReminders(app),
   }
   const guard = createGuard(app)
   for (const tool of [...fileTools(app, guard), webSearchTool(app), webFetchTool(app), runCommandTool(app), ...miscTools(app), ...reminderTools(app), ...stage2Tools(app), ...selfTools(app)]) registry.register(tool)

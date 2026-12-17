@@ -63,3 +63,23 @@ test('failed delivery is retried, then given up', async () => {
     u.cleanup()
   }
 })
+
+test('every pet has her own reminder clock', async () => {
+  const { startReminders, stopReminders } = await import('../../src/tools/reminders.ts')
+  const pets = [makeApp(), makeApp()]
+  try {
+    for (const [i, p] of pets.entries()) {
+      p.app.db.prepare('insert into reminders(id, due, text, created) values(?,?,?,?)').run('r_' + i, Date.now() - 1000, '喝水' + i, Date.now() - 60_000)
+      startReminders(p.app)
+    }
+    const done = (p: (typeof pets)[number]) => (p.app.db.prepare('select state from reminders').get() as { state: string }).state === 'done'
+    for (let i = 0; i < 100 && pets.some((p) => !done(p)); i++) await new Promise((r) => setTimeout(r, 20))
+    assert.match(pets[0].proactive[0] ?? '', /喝水0/)
+    assert.match(pets[1].proactive[0] ?? '', /喝水1/, 'the second pet reminds too')
+  } finally {
+    for (const p of pets) {
+      stopReminders(p.app)
+      p.cleanup()
+    }
+  }
+})

@@ -41,25 +41,31 @@ function nextDue(due: number, repeat: Repeat, now: number): number {
   return d
 }
 
-let timer: NodeJS.Timeout | null = null
-let busy = false
+// one clock per pet: every pet's reminders go out, not only the first one's
+const timers = new Map<App, NodeJS.Timeout>()
+const busy = new Set<App>()
 
 export function startReminders(app: App): void {
-  if (timer) return
+  if (timers.has(app)) return
   app.db.prepare(`update reminders set state='pending' where state='firing'`).run() // crashed while firing last time
-  timer = setInterval(() => void tick(app), 20_000)
+  const timer = setInterval(() => void tick(app), 20_000)
   timer.unref()
+  timers.set(app, timer)
   void tick(app)
 }
 
-export function stopReminders(): void {
-  if (timer) clearInterval(timer)
-  timer = null
+/** Stops this pet's reminder clock (all of them without an app). */
+export function stopReminders(app?: App): void {
+  for (const [a, timer] of [...timers]) {
+    if (app && a !== app) continue
+    clearInterval(timer)
+    timers.delete(a)
+  }
 }
 
 export async function tick(app: App, now = Date.now()): Promise<void> {
-  if (busy) return
-  busy = true
+  if (busy.has(app)) return
+  busy.add(app)
   try {
     const due = app.db.prepare(`select * from reminders where state='pending' and due<=? order by due`).all(now) as unknown as Row[]
     for (const r of due) {
@@ -82,7 +88,7 @@ export async function tick(app: App, now = Date.now()): Promise<void> {
       }
     }
   } finally {
-    busy = false
+    busy.delete(app)
   }
 }
 
