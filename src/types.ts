@@ -12,19 +12,33 @@ export interface App {
   life: LifeApi
   tools: ToolRegistry
   agent: AgentApi
+  activity?: ActivityApi // src/activity/
+  screens?: Partial<Record<'browser' | 'desktop', ScreenDriver>> // set by the desktop shell / src/computer/
   log(scope: string, msg: string, extra?: unknown): void // never log API keys
 }
 
 export interface Config {
-  provider: { baseUrl: string; apiKey: string; model: string; utilityModel: string; vision: boolean }
+  // `id` is a key of PROVIDERS (src/core/providers.ts) or 'custom'. `keys` remembers one key per provider id; apiKey is the active one.
+  // All keys are masked in every API answer.
+  provider: { id: string; baseUrl: string; apiKey: string; model: string; utilityModel: string; vision: boolean; keys: Record<string, string> }
   context: { maxTokens: number; reserveTokens: number; keepRecentTokens: number } // default 256_000 / 24_000 / 32_000
   human: { typingSpeed: number; debounceMs: number; proactive: 'off' | 'low' | 'normal' | 'high'; respectSleep: boolean
-    thinking?: 'off' | 'low' } // thinking for chat replies, default 'low' (reasoning_effort low): fewer made-up details
+    thinking?: ThinkingLevel } // thinking for chat replies, default 'low'
   tools: { workspace: string; approval: 'ask' | 'auto'; disabled: string[]; searchProvider: string; searchKey: string }
-  ui: { fontScale: number; sound: boolean; notifications: boolean }
+  ui: { fontScale: number; sound: boolean; notifications: boolean; theme: ThemeId; showThinking: boolean }
+  computer: { enabled: boolean; desktop: boolean; maxMinutes: number } // her own browser window / also the real desktop / session limit
   server: { port: number; lan: boolean }
   onboarded: boolean
 }
+export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high'
+export type ThemeId = 'system' | 'light' | 'dark' | 'navy' // default 'system' (light or dark)
+export interface ProviderPreset {
+  id: string; name: string; baseUrl: string; keyUrl: string; keyHint: string // keyUrl: where a person gets a key
+  models: ModelInfo[] // fallback list; GET /api/models asks the provider itself when it can
+  thinking: ThinkingLevel[] // levels this provider's API really supports
+  needsKey: boolean // false for local ones such as Ollama
+}
+export interface ModelInfo { id: string; name?: string; contextTokens?: number; vision?: boolean; thinking?: ThinkingLevel[] }
 export interface ConfigStore { get(): Config; patch(p: DeepPartial<Config>): Config }
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] }
 
@@ -37,6 +51,7 @@ export type AppEvent =
   | { type: 'approval_done'; id: string; decision: 'allow' | 'deny' }
   | { type: 'status'; status: PetStatus }
   | { type: 'context'; context: ContextStats }
+  | { type: 'activity'; activity: Activity } // something she does over time, e.g. scrolling Douyin
   | { type: 'compaction'; phase: 'start' | 'done' | 'error'; detail?: string }
   | { type: 'memory'; op: 'add' | 'update' | 'remove'; memory: MemoryItem }
   | { type: 'error'; message: string } // plain Chinese, fit to show
@@ -46,6 +61,38 @@ export interface Bus { emit(e: AppEvent): void; on(fn: (e: AppEvent) => void): (
 export interface ChatMessage {
   id: string; role: 'user' | 'pet'; text: string; images: ImageRef[]; sticker?: string // sticker id, e.g. 'hug'
   ts: number; turnId: string; proactive?: boolean; clientId?: string
+  thinking?: string // her chain of thought for this turn, only on the first pet bubble of the turn; shown folded
+  activityId?: string // a live remark made during an activity
+}
+/** A longer computer-use session. It runs in its own small context; only her remarks and a short summary enter the main chat. */
+export interface Activity {
+  id: string; kind: 'douyin' | 'browse' | 'desktop'; title: string; goal: string
+  state: 'starting' | 'running' | 'waiting_user' | 'paused' | 'done' | 'stopped' | 'error'
+  note: string // what is happening right now, plain Chinese; for waiting_user: what the user must do (e.g. log in by QR code)
+  frame?: string // url of the latest screenshot, changes with every frame
+  remarks: number; startedAt: number; endedAt?: number; summary?: string
+}
+/** Hands and eyes. Implemented by the desktop shell (her own browser window) and by macOS/Windows for the real desktop. */
+export interface ScreenDriver {
+  kind: 'browser' | 'desktop'
+  available(): Promise<{ ok: boolean; why?: string }> // why: plain Chinese incl. what to switch on
+  open(url?: string): Promise<void> // browser: show her window at the url; desktop: no-op or open with the default app
+  screenshot(): Promise<{ data: Buffer; mime: string; width: number; height: number }> // coordinates below are in these pixels
+  act(a: ScreenAction): Promise<void>
+  info(): Promise<{ title: string; url?: string; audio?: boolean }>
+  close(): Promise<void>
+}
+export type ScreenAction =
+  | { type: 'click' | 'double_click' | 'right_click' | 'move'; x: number; y: number }
+  | { type: 'drag'; x: number; y: number; toX: number; toY: number }
+  | { type: 'scroll'; x: number; y: number; dx: number; dy: number }
+  | { type: 'type'; text: string } | { type: 'key'; keys: string } // keys: e.g. 'ArrowDown', 'cmd+l'
+  | { type: 'wait'; ms: number }
+export interface ActivityApi {
+  current(): Activity | null
+  start(a: { kind: Activity['kind']; goal: string; url?: string }): Promise<Activity>
+  stop(id?: string): Promise<void>; resume(id: string): Promise<void> // resume: after the user logged in
+  onUserMessage(text: string): void // lets her react to what the user says meanwhile
 }
 export interface ImageRef { id: string; url: string; width?: number; height?: number } // url: /files/<id>
 export interface ToolRun {
