@@ -1,0 +1,46 @@
+[
+ {
+  "id": "classic",
+  "name": "初见"
+ },
+ {
+  "id": "rice",
+  "name": "干饭"
+ },
+ {
+  "id": "sleepy",
+  "name": "困困"
+ },
+ {
+  "id": "smug",
+  "name": "得意"
+ },
+ {
+  "id": "shy",
+  "name": "害羞"
+ },
+ {
+  "id": "gamer",
+  "name": "打游戏"
+ },
+ {
+  "id": "summer",
+  "name": "夏天"
+ },
+ {
+  "id": "pout",
+  "name": "鼓脸"
+ },
+ {
+  "id": "reading",
+  "name": "看书"
+ },
+ {
+  "id": "plush",
+  "name": "抱鲸鱼"
+ },
+ {
+  "id": "scarf",
+  "name": "围巾"
+ }
+]
