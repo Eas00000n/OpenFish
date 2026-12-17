@@ -14,7 +14,7 @@ export interface PromptInput {
 
 export function systemPrompt(p: PromptInput): string {
   const U = p.user
-  const where = p.kind === 'desktop' ? `${U}的电脑屏幕（真的屏幕，${U}随时会动鼠标或按 Esc 叫停）` : '你自己的浏览器窗口（和' + U + '的浏览器分开）'
+  const where = p.kind === 'desktop' ? `${U}的电脑屏幕（真的屏幕，${U}随时会动鼠标或按 Esc 叫停）` : '自己的浏览器窗口（和' + U + '的浏览器分开）'
   const doing = p.kind === 'douyin' ? '刷抖音' : p.kind === 'desktop' ? '用电脑' : `逛${p.site.name}`
   return `${p.persona}
 
