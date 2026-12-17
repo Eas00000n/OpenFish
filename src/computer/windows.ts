@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { imageSize } from '../core/files.ts'
 import type { ScreenAction } from '../types.ts'
+import { t } from '../i18n/index.ts'
 import type { DesktopDriver } from './index.ts'
 
 const PRELUDE = `
@@ -45,7 +46,7 @@ export function sendKeys(combo: string): string {
     else if (p === 'shift') mods += '+'
     else key = KEYS[p] ?? (p.length === 1 ? escapeText(p) : '')
   }
-  if (!key) throw new Error(`不认识的按键 ${combo}`)
+  if (!key) throw new Error(t('不认识的按键 {k}', { k: combo }))
   return mods + key
 }
 export const escapeText = (s: string) => s.replace(/[+^%~(){}[\]]/g, (c) => `{${c}}`)
@@ -59,8 +60,8 @@ export function windowsDriver(): DesktopDriver {
   async function guard() {
     const r = await ps(`$p = New-Object U+POINT; [U]::GetCursorPos([ref]$p) | Out-Null; "$($p.X) $($p.Y) $([U]::GetAsyncKeyState(0x1B))"`)
     const [x, y, esc] = r.split(' ').map(Number)
-    if (esc & 1 || esc < 0) throw interrupt('按了 Esc，她停下了')
-    if (expected && Math.hypot(x - expected.x, y - expected.y) > 6) throw interrupt('你动了鼠标，她停下了')
+    if (esc & 1 || esc < 0) throw interrupt(t('按了 Esc，她停下了'))
+    if (expected && Math.hypot(x - expected.x, y - expected.y) > 6) throw interrupt(t('你动了鼠标，她停下了'))
   }
   function interrupt(why: string) {
     for (const fn of listeners) fn(why)
@@ -72,12 +73,12 @@ export function windowsDriver(): DesktopDriver {
   return {
     kind: 'desktop',
     async available() {
-      if (process.platform !== 'win32') return { ok: false, why: '不是 Windows' }
+      if (process.platform !== 'win32') return { ok: false, why: t('不是 Windows') }
       try {
         await ps('"ok"', 10_000)
-        return { ok: true, why: 'Windows 上的屏幕操作还没在真机上测过' }
+        return { ok: true, why: t('Windows 上的屏幕操作还没在真机上测过') }
       } catch (e) {
-        return { ok: false, why: `PowerShell 用不了：${(e as Error).message.slice(0, 100)}` }
+        return { ok: false, why: t('PowerShell 用不了：{e}', { e: (e as Error).message.slice(0, 100) }) }
       }
     },
     async open(url) {
@@ -117,7 +118,7 @@ export function windowsDriver(): DesktopDriver {
       return r && r !== 'null' ? JSON.parse(r) : null
     },
     async info() {
-      return { title: '电脑屏幕' }
+      return { title: t('电脑屏幕') }
     },
     async close() {
       expected = null

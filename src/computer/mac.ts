@@ -8,11 +8,12 @@ import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { imageSize } from '../core/files.ts'
 import type { ScreenAction } from '../types.ts'
+import { t, tk } from '../i18n/index.ts'
 import { pxToPoint } from './geometry.ts'
 import type { DesktopDriver } from './index.ts'
 
-const SETTINGS_AX = '要允许 OpenFish 控制鼠标键盘：打开「系统设置 → 隐私与安全性 → 辅助功能」，把 OpenFish 的开关打开（列表里没有就点 + 加进去），然后重新打开 OpenFish。'
-const SETTINGS_SCREEN = '要允许 OpenFish 看屏幕：打开「系统设置 → 隐私与安全性 → 录屏与系统录音」（旧版 macOS 叫「屏幕录制」），把 OpenFish 的开关打开，然后重新打开 OpenFish。'
+const SETTINGS_AX = tk('要允许 OpenFish 控制鼠标键盘：打开「系统设置 → 隐私与安全性 → 辅助功能」，把 OpenFish 的开关打开（列表里没有就点 + 加进去），然后重新打开 OpenFish。')
+const SETTINGS_SCREEN = tk('要允许 OpenFish 看屏幕：打开「系统设置 → 隐私与安全性 → 录屏与系统录音」（旧版 macOS 叫「屏幕录制」），把 OpenFish 的开关打开，然后重新打开 OpenFish。')
 
 export function helperPath(): string | null {
   const env = process.env.OPENFISH_SCREEN_HELPER
@@ -41,16 +42,16 @@ export function macDriver(): DesktopDriver {
   function serve(): ChildProcessWithoutNullStreams {
     if (proc && proc.exitCode === null) return proc
     const path = helperPath()
-    if (!path) throw new Error('缺少屏幕助手程序 openfish-screen')
+    if (!path) throw new Error(t('缺少屏幕助手程序 openfish-screen'))
     const p = spawn(path, ['serve'], { stdio: ['pipe', 'pipe', 'pipe'] })
     createInterface({ input: p.stdout }).on('line', (line) => {
       if (line.startsWith('event ')) {
-        const why = line.includes('esc') ? '按了 Esc，她停下了' : '你动了鼠标，她停下了'
+        const why = line.includes('esc') ? t('按了 Esc，她停下了') : t('你动了鼠标，她停下了')
         for (const fn of listeners) fn(why)
       } else waiting.shift()?.(line)
     })
     p.on('exit', () => {
-      for (const w of waiting.splice(0)) w('err 助手程序退出了')
+      for (const w of waiting.splice(0)) w('err ' + t('助手程序退出了'))
       if (proc === p) proc = null
     })
     proc = p
@@ -59,17 +60,17 @@ export function macDriver(): DesktopDriver {
   function send(cmd: string): Promise<string> {
     const p = serve()
     return new Promise((res, rej) => {
-      const t = setTimeout(() => rej(new Error('助手程序没回应')), 10_000)
+      const timer = setTimeout(() => rej(new Error(t('助手程序没回应'))), 10_000)
       waiting.push((line) => {
-        clearTimeout(t)
-        if (line.startsWith('err')) rej(new Error(line.slice(4) || '操作失败'))
+        clearTimeout(timer)
+        if (line.startsWith('err')) rej(new Error(line.slice(4) || t('操作失败')))
         else res(line.slice(3))
       })
       p.stdin.write(cmd + '\n')
     })
   }
   const pt = (x: number, y: number) => {
-    if (!geo) throw new Error('还没有截过图')
+    if (!geo) throw new Error(t('还没有截过图'))
     const px = pxToPoint(x, shotW || geo.pixelW, geo.pointW), py = pxToPoint(y, shotH || geo.pixelH, geo.pointH)
     return `${px.toFixed(1)} ${py.toFixed(1)}`
   }
@@ -78,15 +79,15 @@ export function macDriver(): DesktopDriver {
     kind: 'desktop',
     async available() {
       const path = helperPath()
-      if (!path) return { ok: false, why: '缺少屏幕助手程序（openfish-screen）。桌面版安装包里应该自带；开发时先运行 bash src/computer/build-helper.sh' }
+      if (!path) return { ok: false, why: t('缺少屏幕助手程序（openfish-screen）。桌面版安装包里应该自带；开发时先运行 bash src/computer/build-helper.sh') }
       try {
         geo = await macCheck(path)
       } catch (e) {
-        return { ok: false, why: `屏幕助手程序打不开：${(e as Error).message.slice(0, 100)}` }
+        return { ok: false, why: t('屏幕助手程序打不开：{e}', { e: (e as Error).message.slice(0, 100) }) }
       }
-      if (!geo!.accessibility) return { ok: false, why: SETTINGS_AX }
-      if (!geo!.screen) return { ok: false, why: SETTINGS_SCREEN }
-      return { ok: true, why: geo!.displays > 1 ? '有好几块屏幕时只用主屏幕' : undefined }
+      if (!geo!.accessibility) return { ok: false, why: t(SETTINGS_AX) }
+      if (!geo!.screen) return { ok: false, why: t(SETTINGS_SCREEN) }
+      return { ok: true, why: geo!.displays > 1 ? t('有好几块屏幕时只用主屏幕') : undefined }
     },
     async open(url) {
       serve()
@@ -128,7 +129,7 @@ export function macDriver(): DesktopDriver {
       return r && r !== 'null' ? JSON.parse(r) : null
     },
     async info() {
-      return { title: '电脑屏幕' }
+      return { title: t('电脑屏幕') }
     },
     async close() {
       proc?.stdin.end()

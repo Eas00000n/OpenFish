@@ -1,10 +1,12 @@
 // Activities: longer computer-use sessions (scrolling Douyin, looking around a website, the real desktop).
 import { randomUUID } from 'node:crypto'
-import type { Activity, ActivityApi, App, ScreenDriver } from '../types.ts'
+import type { Activity, ActivityApi, App, Lang, ScreenDriver } from '../types.ts'
+import { LANGS, t, tFor, tk, type Vars } from '../i18n/index.ts'
 import { createDesktopDriver } from '../computer/index.ts'
 import { personaBrief } from '../life/index.ts'
 import { createSession, type Session } from './session.ts'
-import { siteFor } from './sites.ts'
+import { siteFor, siteName } from './sites.ts'
+import { youWord } from '../life/lang/index.ts'
 
 export interface ActivityOpts {
   timeScale?: number // tests: 0.01 makes every wait 100x shorter
@@ -30,7 +32,7 @@ export type ActivityModule = ActivityApi & {
   session(): Session | null
 }
 
-const STOP_WORDS = /别刷了|不要刷了|别看了|不要看了|不刷了|不看了|停下|停一下|停停|关掉吧|别玩了|去睡觉吧|stop/i
+const STOP_WORDS = /[别別]刷了|不要刷了|[别別]滑了|不要滑了|不滑了|[别別]看了|不要看了|不刷了|不看了|停下|停一下|停停|[关關]掉吧|[别別]玩了|去睡[觉覺]吧|stop|enough|quit (?:it|scrolling)|go to (?:bed|sleep)/i
 const ACTIVE: Activity['state'][] = ['starting', 'running', 'waiting_user', 'paused']
 
 export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModule {
@@ -50,16 +52,19 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
   let session: Session | null = null
   let desktopOk = false
   const timeScale = opts.timeScale ?? 1
+  // her texts (notes, approvals, memory) are in her language; errors thrown at the UI use t()
+  const lang = (): Lang => { try { return app.life.lang?.() ?? 'zh-CN' } catch { return 'zh-CN' } }
+  const tl = (zh: string, v?: Vars) => tFor(lang(), zh, v)
 
   // A previous run ended without closing its activity (crash, power off): close it now and keep what she saw.
   for (const r of app.db.prepare(`SELECT * FROM activities WHERE state IN ('starting','running','waiting_user','paused')`).all() as any[]) {
     const seen: string[] = JSON.parse(r.seen || '[]')
-    const summary = seen.length ? `看了这些：${seen.slice(-6).join('；')}`.slice(0, 400) : null
-    app.db.prepare('UPDATE activities SET state = ?, note = ?, ended_at = ?, summary = ? WHERE id = ?').run('stopped', '上次没看完程序就关了', Date.now(), summary, r.id)
+    const summary = seen.length ? tl('看了这些：{what}', { what: seen.slice(-6).join(tl('；')) }).slice(0, 400) : null
+    app.db.prepare('UPDATE activities SET state = ?, note = ?, ended_at = ?, summary = ? WHERE id = ?').run('stopped', tl('上次没看完程序就关了'), Date.now(), summary, r.id)
     if (summary) {
       try {
         const d = new Date(r.started_at)
-        app.memory?.add({ kind: 'event', text: `${d.getMonth() + 1}月${d.getDate()}日${r.title}（中途断了）：${summary}`, importance: 3, eventAt: r.started_at, source: [] })
+        app.memory?.add({ kind: 'event', text: tl('{m}月{d}日{title}（中途断了）：{summary}', { m: d.getMonth() + 1, d: d.getDate(), title: r.title, summary }), importance: 3, eventAt: r.started_at, source: [] })
       } catch (e) {
         app.log('activity', '补写记忆失败', e)
       }
@@ -68,10 +73,11 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
 
   // Free time: only when the owner allowed it, she is awake, not chatting, daytime, at most every 3 hours.
   const SELF_EVERY = 3 * 3600_000
-  const SELF_GOAL = '闲着没事，自己刷会儿'
+  const SELF_GOAL = tk('闲着没事，自己刷会儿') // the goal of a session she started by herself, stored in her language
+  const selfGoals = LANGS.map(l => tFor(l, SELF_GOAL))
   const now = opts.now ?? Date.now
   const rnd = opts.random ?? Math.random
-  let lastSelf = Number((app.db.prepare('SELECT max(started_at) AS t FROM activities WHERE goal = ?').get(SELF_GOAL) as any)?.t ?? 0)
+  let lastSelf = Number((app.db.prepare(`SELECT max(started_at) AS t FROM activities WHERE goal IN (${selfGoals.map(() => '?').join(',')})`).get(...selfGoals) as any)?.t ?? 0)
   async function idleTick(): Promise<boolean> {
     const c = app.config.get()
     if (!c.computer?.enabled || !c.computer.selfStart || !c.provider.vision || !app.screens?.browser) return false
@@ -90,7 +96,7 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
     if (rnd() > 0.2) return false
     lastSelf = now()
     try {
-      await api.start({ kind: 'douyin', goal: SELF_GOAL })
+      await api.start({ kind: 'douyin', goal: tl(SELF_GOAL) })
       return true
     } catch (e) {
       app.log('activity', '自己去刷没开始成', String((e as Error)?.message ?? e))
@@ -105,17 +111,16 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
   async function approveDesktop(signal?: AbortSignal): Promise<boolean> {
     if (desktopOk) return true
     if (!app.agent.requestApproval) return false
-    const u = app.life.profile()?.userName || '你'
     const d = await app.agent.requestApproval({
-      tool: 'computer', risk: 'outside', title: '她想用你的电脑屏幕',
-      detail: `她会看${u}的屏幕、动鼠标和键盘，直到这次结束。\n${u}一动鼠标、按 Esc，或者点「停下」，她马上停手。\n付款、密码、账号设置她不会碰，点赞评论之类还会单独问。`,
+      tool: 'computer', risk: 'outside', title: t('她想用你的电脑屏幕'),
+      detail: t('她会看你的屏幕、动鼠标和键盘，直到这次结束。\n你一动鼠标、按 Esc，或者点「停下」，她马上停手。\n付款、密码、账号设置她不会碰，点赞评论之类还会单独问。'),
     }, signal)
     desktopOk = d === 'allow'
     return desktopOk
   }
 
   function titleFor(kind: Activity['kind'], site: ReturnType<typeof siteFor>) {
-    return kind === 'douyin' ? '刷抖音' : kind === 'desktop' ? '用电脑' : `逛${site.name}`
+    return kind === 'douyin' ? tl('刷抖音') : kind === 'desktop' ? tl('用电脑') : tl('逛{site}', { site: siteName(site, lang()) })
   }
 
   const api: ActivityModule = {
@@ -126,19 +131,19 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
         if (session.activity.kind === kind && !url) return { ...session.activity }
         await api.stop()
       }
-      if (!conf.computer?.enabled) throw new Error('电脑操作没打开：去「设置 → 电脑操作」打开就行')
-      if (!conf.provider.vision) throw new Error(`${kind === 'douyin' ? '刷抖音' : '看网页'}得用能看图的模型，现在的「${conf.provider.model}」看不了图。去「设置 → 模型」换一个能看图的，再叫她。`)
+      if (!conf.computer?.enabled) throw new Error(t('电脑操作没打开：去「设置 → 电脑操作」打开就行'))
+      if (!conf.provider.vision) throw new Error(kind === 'douyin' ? t('刷抖音得用能看图的模型，现在的「{model}」看不了图。去「设置 → 模型」换一个能看图的，再叫她。', { model: conf.provider.model }) : t('看网页得用能看图的模型，现在的「{model}」看不了图。去「设置 → 模型」换一个能看图的，再叫她。', { model: conf.provider.model }))
       const screen = kind === 'desktop' ? 'desktop' : 'browser'
-      if (screen === 'desktop' && !conf.computer.desktop) throw new Error('用你电脑屏幕的功能没打开：去「设置 → 电脑操作」打开「允许用整个屏幕」')
+      if (screen === 'desktop' && !conf.computer.desktop) throw new Error(t('用你电脑屏幕的功能没打开：去「设置 → 电脑操作」打开「允许用整个屏幕」'))
       const driver = driverFor(screen)
-      if (!driver) throw new Error(screen === 'browser' ? '她自己的浏览器窗口只有在桌面版 OpenFish 里才有，网页版里用不了' : '这台电脑上还用不了屏幕操作')
+      if (!driver) throw new Error(screen === 'browser' ? t('她自己的浏览器窗口只有在桌面版 OpenFish 里才有，网页版里用不了') : t('这台电脑上还用不了屏幕操作'))
       const ok = await driver.available()
-      if (!ok.ok) throw new Error(ok.why || '屏幕操作现在用不了')
+      if (!ok.ok) throw new Error(ok.why || t('屏幕操作现在用不了'))
       if (screen === 'desktop') desktopOk = false // every desktop session asks again
-      if (screen === 'desktop' && !(await approveDesktop())) throw new Error('没同意用电脑屏幕，那就不弄了')
+      if (screen === 'desktop' && !(await approveDesktop())) throw new Error(t('没同意用电脑屏幕，那就不弄了'))
       const site = siteFor(kind, url)
-      const a: Activity = { id: randomUUID(), kind, title: titleFor(kind, site), goal: String(goal ?? '').slice(0, 300), state: 'starting', note: '准备中', remarks: 0, startedAt: Date.now() }
-      const user = app.life.profile()?.userName?.trim() || '对方'
+      const a: Activity = { id: randomUUID(), kind, title: titleFor(kind, site), goal: String(goal ?? '').slice(0, 300), state: 'starting', note: tl('准备中'), remarks: 0, startedAt: Date.now() }
+      const user = app.life.profile()?.userName?.trim() || tl('对方')
       let persona = ''
       try {
         persona = personaBrief(app)
@@ -147,9 +152,9 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
       // read on every check, so a lower 「每次最多用多久」 also ends a session that is already running
       const maxMs = () => opts.maxMs ?? Math.max(1, app.config.get().computer?.maxMinutes || 30) * 60_000
       session = createSession({
-        app, driver, activity: a, site, persona, user, timeScale,
+        app, driver, activity: a, site, persona, user, timeScale, lang: lang(),
         // she went by herself and 主动找你 is 从不: she scrolls without writing to the owner
-        quiet: () => a.goal === SELF_GOAL && app.config.get().human?.proactive === 'off',
+        quiet: () => selfGoals.includes(a.goal) && app.config.get().human?.proactive === 'off',
         limits: { get maxMs() { return maxMs() }, get maxCalls() { return opts.maxCalls ?? Math.ceil(maxMs() / 60_000) * 10 } },
         save(x, extra) {
           upsert.run(x.id, x.kind, x.title, x.goal, url ?? site.url ?? null, x.state, x.note, x.remarks, x.startedAt, x.endedAt ?? null, x.summary ?? null,
@@ -171,7 +176,7 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
     onUserMessage(text) {
       if (!session || !ACTIVE.includes(session.activity.state)) return
       if (STOP_WORDS.test(text) && text.length < 30) {
-        void session.stop(`${app.life.profile()?.userName || '你'}叫她别看了`)
+        void session.stop(tl('{U}叫她别看了', { U: app.life.profile()?.userName || youWord(lang()) }))
         return
       }
       session.tell(text)
@@ -193,14 +198,14 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
           return { ok: false, why: String((e as Error)?.message ?? e) }
         }
       }
-      const browser = conf.enabled ? await check(b, '她自己的浏览器窗口只在桌面版 OpenFish 里有') : { ok: false, why: '电脑操作没打开（设置 → 电脑操作）' }
-      const desk = conf.desktop ? await check(d, '这台电脑上还用不了屏幕操作') : { ok: false, why: '默认关着：要在设置里打开「允许用整个屏幕」' }
+      const browser = conf.enabled ? await check(b, t('她自己的浏览器窗口只在桌面版 OpenFish 里有')) : { ok: false, why: t('电脑操作没打开（设置 → 电脑操作）') }
+      const desk = conf.desktop ? await check(d, t('这台电脑上还用不了屏幕操作')) : { ok: false, why: t('默认关着：要在设置里打开「允许用整个屏幕」') }
       return { browser, desktop: desk }
     },
     async shutdown() {
       clearInterval(idleTimer)
       if (session && ACTIVE.includes(session.activity.state)) {
-        await session.stop('程序关掉了')
+        await session.stop(tl('程序关掉了'))
         await Promise.race([session.done(), new Promise((r) => setTimeout(r, 4000))])
       }
     },

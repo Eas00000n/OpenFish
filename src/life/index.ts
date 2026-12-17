@@ -9,7 +9,7 @@ import { type Level, type ProRecord, chooseReason, gate } from './proactive.ts'
 import { type KnowledgeLevel, knowledgeLevel, questions } from './questions.ts'
 import { shape } from './shape.ts'
 import { DAY, HOUR, MIN, at, clamp, dayKey, gapPhrase, hash, hhmm, noteDate, prevKey } from './util.ts'
-import { NOTE, POLISH, localName, polishHead } from './lang/index.ts'
+import { NOTE, POLISH, localName, polishHead, youWord } from './lang/index.ts'
 import { lc } from './persona-en.ts'
 
 export interface LifeOpts { now?: () => number; random?: () => number }
@@ -84,7 +84,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     try { if ((app.config.get() as { lang?: string }).lang !== 'zh-CN') app.config.patch({ lang: 'zh-CN' }) } catch { /* core may own this */ }
     setKv('langChecked', true)
   }
-  const U = () => sheet.userName || tl('你')
+  const U = () => sheet.userName || youWord(lang())
   const busy = new Map<string, string>()
   let typing = false
   let timer: ReturnType<typeof setInterval> | undefined

@@ -77,7 +77,7 @@ export function scan(root: string, opts: { skipFiles?: (rel: string) => boolean 
       }
       if (ts.isLiteralTypeNode(n) || ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) return
       const text = ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) ? n.text
-        : ts.isTemplateExpression(n) ? n.getText(sf)
+        : ts.isTemplateExpression(n) ? [n.head.text, ...n.templateSpans.map(x => x.literal.text)].join('…')
         : ts.isJsxText(n) ? n.text : null
       if (text != null) {
         if (!safe && CJK.test(text) && !marked(lineOf(n))) naked.push({ file, line: lineOf(n) + 1, text: text.trim().slice(0, 60) })

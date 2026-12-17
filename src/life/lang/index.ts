@@ -11,6 +11,9 @@ import activityTW from './activity-zh-TW.ts'
 addArea('pet', { en, 'zh-TW': zhTW })
 addArea('pet-activity', { en: activityEn, 'zh-TW': activityTW })
 
+/** "you" inside her own sentences (the UI's 你 is a capitalized label in English). */
+export const youWord = (lang: Lang) => (lang === 'en' ? 'you' : '你')
+
 /** A pool item or a default name in her language; something the user typed stays as it is. */
 export function localName(lang: Lang, zh: string): string {
   return zh && has(lang, zh) ? tFor(lang, zh) : zh

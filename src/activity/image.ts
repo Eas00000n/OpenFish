@@ -2,6 +2,7 @@
 // Pure JS (jpeg-js + zlib), no native modules.
 import { inflateSync } from 'node:zlib'
 import jpeg from 'jpeg-js'
+import { t } from '../i18n/index.ts'
 
 export interface Raw { width: number; height: number; data: Uint8Array } // RGBA
 
@@ -103,9 +104,9 @@ export function decodePng(buf: Uint8Array): Raw {
     else if (kind === 'IEND') break
     p += 12 + len
   }
-  if (depth !== 8 || interlace) throw new Error('不支持的 PNG 格式')
+  if (depth !== 8 || interlace) throw new Error(t('不支持的 PNG 格式'))
   const ch = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[type]
-  if (!ch) throw new Error('不支持的 PNG 格式')
+  if (!ch) throw new Error(t('不支持的 PNG 格式'))
   const data = inflateSync(Buffer.concat(idat))
   const stride = width * ch
   const px = new Uint8Array(stride * height)

@@ -1,6 +1,7 @@
 // What she may do on her own, what needs the owner's yes each time (others can see it), and what never.
 // Two independent checks: what the model says it is doing, and what is really under the pointer. Unknown = ask.
-import type { ScreenDriver } from '../types.ts'
+import type { Lang, ScreenDriver } from '../types.ts'
+import { getLang, tFor, tk, type Vars } from '../i18n/index.ts'
 
 export type Target = Awaited<ReturnType<NonNullable<ScreenDriver['at']>>>
 export type Verdict = { kind: 'free' } | { kind: 'public'; what: string } | { kind: 'never'; why: string }
@@ -17,6 +18,9 @@ export function declared(p: unknown): string | null {
   return typeof p === 'string' && p.trim() ? p.trim().slice(0, 40) : null
 }
 
+// Verdict texts go to whoever reads them: her own language in an activity, the UI language in a single tool step.
+const L = (l?: Lang) => (zh: string, v?: Vars) => tFor(l ?? getLang(), zh, v)
+
 const short = (s?: string) => (s ?? '').replace(/\s+/g, ' ').trim()
 
 // Bare icons say nothing about what they do (on douyin the like heart is an unlabeled svg); the video itself is fine to click.
@@ -28,17 +32,18 @@ export const POPUP_TEXT = /默认首页设置|cookie|隐私政策|下载客户�
  * Judges the element under a click. null = the driver could not tell: fail closed.
  * closingPopup: she says she is closing a popup and one is on the page; only then may an unlabeled icon (the X) be clicked freely.
  */
-export function judgeTarget(t: Target | null | undefined, closingPopup = false): Verdict {
-  if (!t) return { kind: 'public', what: '点一个看不清是什么的地方' }
+export function judgeTarget(t: Target | null | undefined, closingPopup = false, lang?: Lang): Verdict {
+  const tl = L(lang)
+  if (!t) return { kind: 'public', what: tl('点一个看不清是什么的地方') }
   const label = short(t.label), role = short(t.role), href = short(t.href)
   const text = short(t.text).length <= 40 ? short(t.text) : '' // long text = a big container, its words say nothing about the button
   const words = [label, text, role].filter(Boolean).join(' | ')
-  if (href && localHref(href)) return { kind: 'never', why: '这个链接指向本机或者家里局域网' }
-  if (role === 'password' || NEVER_ZH.test(words) || NEVER_EN.test(label + ' ' + role) || NEVER_URL.test(href)) return { kind: 'never', why: `「${words || href}」是付款、密码或者账号设置一类的东西` }
-  if (PUBLIC_ZH.test(words) || PUBLIC_EN.test(label + ' ' + role)) return { kind: 'public', what: `点「${words}」` }
+  if (href && localHref(href)) return { kind: 'never', why: tl('这个链接指向本机或者家里局域网') }
+  if (role === 'password' || NEVER_ZH.test(words) || NEVER_EN.test(label + ' ' + role) || NEVER_URL.test(href)) return { kind: 'never', why: tl('「{w}」是付款、密码或者账号设置一类的东西', { w: words || href }) }
+  if (PUBLIC_ZH.test(words) || PUBLIC_EN.test(label + ' ' + role)) return { kind: 'public', what: tl('点「{w}」', { w: words }) }
   const unlabeled = !label && !short(t.text)
   if (unlabeled && !PLAIN.test(t.tag) && (ICONISH.test(t.tag) || (role && !PLAIN.test(role))) && !closingPopup)
-    return { kind: 'public', what: '点一个没有文字说明的按钮（可能是点赞、关注之类）' }
+    return { kind: 'public', what: tl('点一个没有文字说明的按钮（可能是点赞、关注之类）') }
   return { kind: 'free' }
 }
 
@@ -57,16 +62,17 @@ const localHref = (href: string) => {
   }
 }
 
-export function judgeUrl(url: string): Verdict {
+export function judgeUrl(url: string, lang?: Lang): Verdict {
+  const tl = L(lang)
   let u: URL
   try {
     u = new URL(url)
   } catch {
-    return { kind: 'never', why: '网址不对' }
+    return { kind: 'never', why: tl('网址不对') }
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') return { kind: 'never', why: '只能打开 http/https 网页' }
-  if (isLocal(u)) return { kind: 'never', why: '这是本机或者家里局域网的地址' }
-  if (NEVER_URL.test(u.pathname) || /(^|\.)(pay|cashier|checkout)\./i.test(u.hostname)) return { kind: 'never', why: '这像是付款或者账号设置的页面' }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return { kind: 'never', why: tl('只能打开 http/https 网页') }
+  if (isLocal(u)) return { kind: 'never', why: tl('这是本机或者家里局域网的地址') }
+  if (NEVER_URL.test(u.pathname) || /(^|\.)(pay|cashier|checkout)\./i.test(u.hostname)) return { kind: 'never', why: tl('这像是付款或者账号设置的页面') }
   return { kind: 'free' }
 }
 
@@ -78,22 +84,24 @@ export const ADDRESS_KEYS = new Set(['cmd+l', 'ctrl+l'])
 
 // Douyin's own tooltips (checked on www.douyin.com): 点赞 Z, 评论 X, 关注 G. B站 Q/W/E from its player (not rechecked).
 // Any other letter may be a shortcut too, so every letter asks.
-const SHORTCUTS: Record<string, string> = { z: '抖音的点赞快捷键', x: '抖音的评论快捷键', g: '抖音的关注快捷键', q: 'B站的点赞快捷键', w: 'B站的投币快捷键', e: 'B站的收藏快捷键' }
+const SHORTCUTS: Record<string, string> = { z: tk('抖音的点赞快捷键'), x: tk('抖音的评论快捷键'), g: tk('抖音的关注快捷键'), q: tk('B站的点赞快捷键'), w: tk('B站的投币快捷键'), e: tk('B站的收藏快捷键') }
 
 /** Keys: arrows and friends are free; Enter only right after free typing (search); letters may be site shortcuts. */
-export function judgeKey(keys: string, afterFreeTyping: boolean): Verdict {
+export function judgeKey(keys: string, afterFreeTyping: boolean, lang?: Lang): Verdict {
+  const tl = L(lang)
   const k = keys.trim().toLowerCase().replace(/\s+/g, '')
-  if (SHORTCUTS[k]) return { kind: 'public', what: `按 ${keys.toUpperCase()}（${SHORTCUTS[k]}）` }
+  if (SHORTCUTS[k]) return { kind: 'public', what: tl('按 {k}（{what}）', { k: keys.toUpperCase(), what: tl(SHORTCUTS[k]) }) }
   if (FREE_KEYS.has(k)) return { kind: 'free' }
   if ((k === 'enter' || k === 'return') && afterFreeTyping) return { kind: 'free' }
-  if (k === 'enter' || k === 'return') return { kind: 'public', what: '按回车（可能会把东西发出去）' }
-  return { kind: 'public', what: `按 ${keys}（可能是网站的快捷键，比如点赞）` }
+  if (k === 'enter' || k === 'return') return { kind: 'public', what: tl('按回车（可能会把东西发出去）') }
+  return { kind: 'public', what: tl('按 {k}（可能是网站的快捷键，比如点赞）', { k: keys }) }
 }
 
 /** Typing: free into a search box or the address bar, never into a password field, otherwise others may see it. */
-export function judgeTyping(text: string, focus: Target | null | undefined, addressBar: boolean): Verdict {
-  if (focus && (short(focus.role) === 'password' || /密码|password/i.test(short(focus.label)))) return { kind: 'never', why: '这是密码框' }
+export function judgeTyping(text: string, focus: Target | null | undefined, addressBar: boolean, lang?: Lang): Verdict {
+  const tl = L(lang)
+  if (focus && (short(focus.role) === 'password' || /密码|password/i.test(short(focus.label)))) return { kind: 'never', why: tl('这是密码框') }
   if (addressBar) return { kind: 'free' }
   if (focus && focus.editable && SEARCHY.test([focus.label, focus.role, short(focus.text).slice(0, 40)].join(' '))) return { kind: 'free' }
-  return { kind: 'public', what: `打字：「${text}」` }
+  return { kind: 'public', what: tl('打字：「{text}」', { text }) }
 }

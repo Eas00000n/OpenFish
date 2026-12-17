@@ -1,10 +1,44 @@
-// Area "activity", owned by the i18n builder. Keys are the exact zh-CN strings passed to t().
-// English: casual and short; plural: { one: '{n} reply', other: '{n} replies' }. zh-TW: Taiwan wording (see ../glossary.md).
+// Area "activity", owned by the i18n builder: what the app says when she can't start scrolling or browsing.
+// Her own activity texts (notes, approvals, prompts) are server-only, in src/life/lang/activity-*.ts.
 import type { AreaDict } from '../index.ts'
 
 export default {
   en: {
+    '不支持的 PNG 格式': 'Unsupported PNG format',
+    '她想用你的电脑屏幕': 'She wants to use your screen',
+    '她会看你的屏幕、动鼠标和键盘，直到这次结束。\n你一动鼠标、按 Esc，或者点「停下」，她马上停手。\n付款、密码、账号设置她不会碰，点赞评论之类还会单独问。':
+      'She\'ll see your screen and use the mouse and keyboard until this session ends.\nMove the mouse, press Esc or tap "Stop" and she stops right away.\nShe won\'t touch payments, passwords or account settings, and still asks separately before liking or commenting.',
+    '电脑操作没打开：去「设置 → 电脑操作」打开就行': 'Computer use is off. Turn it on in Settings → Computer use',
+    '刷抖音得用能看图的模型，现在的「{model}」看不了图。去「设置 → 模型」换一个能看图的，再叫她。':
+      'Scrolling Douyin needs a model that can see images, and "{model}" can\'t. Pick one that can in Settings → Model, then ask her again.',
+    '看网页得用能看图的模型，现在的「{model}」看不了图。去「设置 → 模型」换一个能看图的，再叫她。':
+      'Browsing needs a model that can see images, and "{model}" can\'t. Pick one that can in Settings → Model, then ask her again.',
+    '用你电脑屏幕的功能没打开：去「设置 → 电脑操作」打开「允许用整个屏幕」': 'Using your screen is off. Turn on "Allow the whole screen" in Settings → Computer use',
+    '她自己的浏览器窗口只有在桌面版 OpenFish 里才有，网页版里用不了': 'Her own browser window only exists in the OpenFish desktop app, not in the web version',
+    '这台电脑上还用不了屏幕操作': 'Screen control isn\'t available on this computer yet',
+    '屏幕操作现在用不了': 'Screen control isn\'t available right now',
+    '没同意用电脑屏幕，那就不弄了': 'No permission for the screen, so she won\'t',
+    '她自己的浏览器窗口只在桌面版 OpenFish 里有': 'Her own browser window is only in the OpenFish desktop app',
+    '电脑操作没打开（设置 → 电脑操作）': 'Computer use is off (Settings → Computer use)',
+    '默认关着：要在设置里打开「允许用整个屏幕」': 'Off by default: turn on "Allow the whole screen" in Settings',
   },
   'zh-TW': {
+    '不支持的 PNG 格式': '不支援的 PNG 格式',
+    '她想用你的电脑屏幕': '她想用你的電腦螢幕',
+    '她会看你的屏幕、动鼠标和键盘，直到这次结束。\n你一动鼠标、按 Esc，或者点「停下」，她马上停手。\n付款、密码、账号设置她不会碰，点赞评论之类还会单独问。':
+      '她會看你的螢幕、動滑鼠和鍵盤，直到這次結束。\n你一動滑鼠、按 Esc，或按「停下」，她馬上停手。\n付款、密碼、帳號設定她不會碰，按讚留言之類還會另外問。',
+    '电脑操作没打开：去「设置 → 电脑操作」打开就行': '電腦操作沒開：到「設定 → 電腦操作」打開就好',
+    '刷抖音得用能看图的模型，现在的「{model}」看不了图。去「设置 → 模型」换一个能看图的，再叫她。':
+      '滑抖音要用能看圖的模型，現在的「{model}」看不了圖。到「設定 → 模型」換一個能看圖的，再叫她。',
+    '看网页得用能看图的模型，现在的「{model}」看不了图。去「设置 → 模型」换一个能看图的，再叫她。':
+      '看網頁要用能看圖的模型，現在的「{model}」看不了圖。到「設定 → 模型」換一個能看圖的，再叫她。',
+    '用你电脑屏幕的功能没打开：去「设置 → 电脑操作」打开「允许用整个屏幕」': '用你電腦螢幕的功能沒開：到「設定 → 電腦操作」打開「允許使用整個螢幕」',
+    '她自己的浏览器窗口只有在桌面版 OpenFish 里才有，网页版里用不了': '她自己的瀏覽器視窗只有桌面版 OpenFish 才有，網頁版不能用',
+    '这台电脑上还用不了屏幕操作': '這台電腦還不能用螢幕操作',
+    '屏幕操作现在用不了': '螢幕操作現在不能用',
+    '没同意用电脑屏幕，那就不弄了': '沒同意用電腦螢幕，那就不弄了',
+    '她自己的浏览器窗口只在桌面版 OpenFish 里有': '她自己的瀏覽器視窗只有桌面版 OpenFish 才有',
+    '电脑操作没打开（设置 → 电脑操作）': '電腦操作沒開（設定 → 電腦操作）',
+    '默认关着：要在设置里打开「允许用整个屏幕」': '預設關閉：要在設定裡打開「允許使用整個螢幕」',
   },
 } satisfies AreaDict

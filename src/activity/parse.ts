@@ -1,3 +1,4 @@
+// i18n-prompts: the error details here only go back to the model as a retry hint (and to the log).
 // The model's answer: one JSON object. Anything malformed is rejected here, never half-executed.
 
 export type Step =

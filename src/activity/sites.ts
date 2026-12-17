@@ -4,37 +4,41 @@
 // the URL and title stay the same. The active video's text (author, caption, time, danmaku, 章节要点) is in the page.
 // Opening the comment panel without login brings a slider captcha and 「登录后查看更多评论」.
 // Keyboard shortcuts on douyin: letters such as Z (like) do public things, so only allow-listed keys are free.
-import type { Activity } from '../types.ts'
+import type { Activity, Lang } from '../types.ts'
+import { tFor, tk } from '../i18n/index.ts'
 
 export interface Site {
   id: string
-  name: string
+  name: string // zh-CN key; siteName() gives it in her language
   url: string
   next?: string // key for the next item in a feed
-  tips: string // what she should know about the page (Chinese, for the session prompt)
+  tips: string // what she should know about the page, one zh-CN key per line (siteTips() translates)
 }
 
 export const DOUYIN: Site = {
   id: 'douyin',
-  name: '抖音',
+  name: tk('抖音'),
   url: 'https://www.douyin.com/?recommend=1',
   next: 'ArrowDown',
   tips: [
-    '网页版抖音，没登录也能刷推荐。',
-    '一打开常常先是「精选」页（很多视频格子），左边栏点「推荐」才是一条一条刷的那种。',
-    '刚打开会弹登录框，右上角有个 X 可以关掉（点框外面和 Esc 都关不掉），点 X 时 target 写「关闭登录框」。还可能有「我知道了」的提示和「默认首页设置」的小框，关掉就行，什么都别改。',
-    '下一个视频按方向键下（next），上一个按方向键上，空格暂停。字母键是快捷键（Z 点赞、X 评论、G 关注），别乱按。',
-    '没登录时点评论图标会弹验证码，别点评论区，看视频里飘的弹幕和页面上的文字就够了。',
-    '视频左下角是作者和文案，右边一列是点赞、评论、收藏、分享，下面有播放进度。',
+    tk('网页版抖音，没登录也能刷推荐。'),
+    tk('一打开常常先是「精选」页（很多视频格子），左边栏点「推荐」才是一条一条刷的那种。'),
+    tk('刚打开会弹登录框，右上角有个 X 可以关掉（点框外面和 Esc 都关不掉），点 X 时 target 写「关闭登录框」。还可能有「我知道了」的提示和「默认首页设置」的小框，关掉就行，什么都别改。'),
+    tk('下一个视频按方向键下（next），上一个按方向键上，空格暂停。字母键是快捷键（Z 点赞、X 评论、G 关注），别乱按。'),
+    tk('没登录时点评论图标会弹验证码，别点评论区，看视频里飘的弹幕和页面上的文字就够了。'),
+    tk('视频左下角是作者和文案，右边一列是点赞、评论、收藏、分享，下面有播放进度。'),
   ].join('\n'),
 }
 
-const GENERIC: Site = { id: 'web', name: '网页', url: '', tips: '普通网页：滚轮或方向键往下看，点链接进去看，看完可以返回。' }
+const GENERIC: Site = { id: 'web', name: tk('网页'), url: '', tips: tk('普通网页：滚轮或方向键往下看，点链接进去看，看完可以返回。') }
 const SITES: (Site & { host: RegExp })[] = [
   { ...DOUYIN, host: /(^|\.)douyin\.com$/ },
-  { id: 'bilibili', name: 'B站', url: 'https://www.bilibili.com/', host: /(^|\.)bilibili\.com$/, tips: 'B站首页是视频格子，点进去看，看完返回。没登录也能看，偶尔有登录提示，关掉就行。' },
-  { id: 'tieba', name: '贴吧', url: 'https://tieba.baidu.com/', host: /(^|\.)tieba\.baidu\.com$/, tips: '贴吧：帖子列表点进去看楼层，滚轮往下翻。百度常常先出「安全验证」，那个得主人来。' },
+  { id: 'bilibili', name: tk('B站'), url: 'https://www.bilibili.com/', host: /(^|\.)bilibili\.com$/, tips: tk('B站首页是视频格子，点进去看，看完返回。没登录也能看，偶尔有登录提示，关掉就行。') },
+  { id: 'tieba', name: tk('贴吧'), url: 'https://tieba.baidu.com/', host: /(^|\.)tieba\.baidu\.com$/, tips: tk('贴吧：帖子列表点进去看楼层，滚轮往下翻。百度常常先出「安全验证」，那个得{U}来。') },
 ]
+
+export const siteName = (s: Site, lang: Lang) => tFor(lang, s.name)
+export const siteTips = (s: Site, lang: Lang, U: string) => s.tips.split('\n').map(l => tFor(lang, l, { U })).join('\n')
 
 export function siteFor(kind: Activity['kind'], url?: string): Site {
   if (kind === 'douyin') return { ...DOUYIN, url: url || DOUYIN.url }
