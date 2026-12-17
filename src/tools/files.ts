@@ -1,3 +1,4 @@
+import { t, tk } from '../i18n/index.ts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -12,7 +13,7 @@ const PAGE_LINES = 400
 const PAGE_CHARS = 40_000
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '.hg', '__pycache__', '.venv', '.cache', '.Trash'])
 
-const base = (p: unknown) => short(path.basename(str(p)) || str(p) || '工作区', 30)
+const base = (p: unknown) => short(path.basename(str(p)) || str(p) || t('工作区'), 30)
 
 export function fileTools(app: App, guard: Guard): Tool[] {
   const check = (r: Resolved) => guard.blocked(r.real)
@@ -29,33 +30,33 @@ export function fileTools(app: App, guard: Guard): Tool[] {
       },
       required: ['path'],
     },
-    label: (a) => `读文件：${base(a?.path)}`,
+    label: (a) => t('读文件：{name}', { name: base(a?.path) }),
     approval: (a) => guard.approval('read', a?.path),
     async run(a) {
       const r = guard.resolve(a.path)
       const no = check(r)
       if (no) return fail(no)
-      if (!r.exists) return fail(`没有这个文件：${r.real}`)
-      if (r.isDir) return fail(`${r.real} 是文件夹，用 list_dir 看里面有什么。`)
+      if (!r.exists) return fail(t('没有这个文件：{path}', { path: r.real }))
+      if (r.isDir) return fail(t('{path} 是文件夹，用 list_dir 看里面有什么。', { path: r.real }))
       guard.granted(r)
       const ext = path.extname(r.real).toLowerCase()
       const size = fs.statSync(r.real).size
       if (IMAGE_MIME[ext]) {
-        if (size > 10 * 1024 * 1024) return fail('图片太大了（超过 10MB）。')
+        if (size > 10 * 1024 * 1024) return fail(t('图片太大了（超过 10MB）。'))
         const ref = saveFile(app, new Uint8Array(fs.readFileSync(r.real)), IMAGE_MIME[ext])
-        return { text: `图片 ${path.basename(r.real)}（${kb(size)}），图片 id：${ref.id}`, images: [ref.id], summary: '看了图片' }
+        return { text: t('图片 {name}（{size}），图片 id：{id}', { name: path.basename(r.real), size: kb(size), id: ref.id }), images: [ref.id], summary: t('看了图片') }
       }
-      if (size > 50 * 1024 * 1024) return fail(`文件太大（${kb(size)}），用 search_files 找里面的内容吧。`)
+      if (size > 50 * 1024 * 1024) return fail(t('文件太大（{size}），用 search_files 找里面的内容吧。', { size: kb(size) }))
       let text: string
       if (ext === '.docx') {
         const xml = unzipEntry(fs.readFileSync(r.real), 'word/document.xml')
-        if (!xml) return fail('这个 .docx 打不开，可能坏了。')
+        if (!xml) return fail(t('这个 .docx 打不开，可能坏了。'))
         text = docxText(xml.toString('utf8'))
       } else if (ext === '.pdf') {
-        return fail('暂时读不了 PDF。')
+        return fail(t('暂时读不了 PDF。'))
       } else {
         const buf = fs.readFileSync(r.real)
-        if (looksBinary(buf)) return fail(`这是二进制文件（${ext || '无扩展名'}，${kb(size)}），读不了。`)
+        if (looksBinary(buf)) return fail(t('这是二进制文件（{ext}，{size}），读不了。', { ext: ext || t('无扩展名'), size: kb(size) }))
         text = decodeText(buf)
       }
       const lines = text.split(/\r?\n/)
@@ -67,9 +68,9 @@ export function fileTools(app: App, guard: Guard): Tool[] {
         out += (i > from - 1 ? '\n' : '') + lines[i].slice(0, PAGE_CHARS)
         to = i + 1
       }
-      if (from > lines.length) return fail(`文件只有 ${lines.length} 行。`)
-      const more = to < lines.length ? `，后面还有，继续读用 offset=${to + 1}` : ''
-      return { text: `${r.real}（第 ${from}-${to} 行，共 ${lines.length} 行${more}）\n${out}`, summary: `读了 ${to - from + 1} 行` }
+      if (from > lines.length) return fail(t('文件只有 {n} 行。', { n: lines.length }))
+      const more = to < lines.length ? t('，后面还有，继续读用 offset={next}', { next: to + 1 }) : ''
+      return { text: r.real + t('（第 {from}-{to} 行，共 {n} 行{more}）', { from, to, n: lines.length, more }) + '\n' + out, summary: t('读了 {n} 行', { n: to - from + 1 }) }
     },
   }
 
@@ -85,18 +86,18 @@ export function fileTools(app: App, guard: Guard): Tool[] {
       },
       required: ['path', 'content'],
     },
-    label: (a) => `写文件：${base(a?.path)}`,
+    label: (a) => t('写文件：{name}', { name: base(a?.path) }),
     approval: (a) => guard.approval(a?.append ? 'edit' : 'write', a?.path, str(a?.content)),
     async run(a) {
       const r = guard.resolve(a.path)
       const no = check(r)
       if (no) return fail(no)
-      if (r.isDir) return fail(`${r.real} 是文件夹。`)
+      if (r.isDir) return fail(t('{path} 是文件夹。', { path: r.real }))
       const content = str(a.content)
       fs.mkdirSync(path.dirname(r.real), { recursive: true })
       if (a.append) fs.appendFileSync(r.real, content)
       else fs.writeFileSync(r.real, content)
-      return { text: `${a.append ? '接着写好了' : r.exists ? '覆盖好了' : '写好了'}：${r.real}（${content.length} 字）`, summary: '写好了' }
+      return { text: t(a.append ? tk('接着写好了：{path}（{n} 字）') : r.exists ? tk('覆盖好了：{path}（{n} 字）') : tk('写好了：{path}（{n} 字）'), { path: r.real, n: content.length }), summary: t('写好了') }
     },
   }
 
@@ -113,23 +114,23 @@ export function fileTools(app: App, guard: Guard): Tool[] {
       },
       required: ['path', 'old', 'new'],
     },
-    label: (a) => `改文件：${base(a?.path)}`,
+    label: (a) => t('改文件：{name}', { name: base(a?.path) }),
     approval: (a) => guard.approval('edit', a?.path, str(a?.new)),
     async run(a) {
       const r = guard.resolve(a.path)
       const no = check(r)
       if (no) return fail(no)
-      if (!r.exists || r.isDir) return fail(`没有这个文件：${r.real}`)
+      if (!r.exists || r.isDir) return fail(t('没有这个文件：{path}', { path: r.real }))
       const oldText = str(a.old), newText = str(a.new)
-      if (!oldText) return fail('old 不能是空的。')
+      if (!oldText) return fail(t('old 不能是空的。'))
       const buf = fs.readFileSync(r.real)
-      if (looksBinary(buf)) return fail('这是二进制文件，改不了。')
+      if (looksBinary(buf)) return fail(t('这是二进制文件，改不了。'))
       const text = decodeText(buf)
       const count = text.split(oldText).length - 1
-      if (count === 0) return fail('文件里找不到 old 这段原文（空格、换行也要一模一样）。先用 read_file 再看一眼。')
-      if (count > 1 && !a.all) return fail(`old 在文件里出现了 ${count} 次，多带一点上下文让它唯一，或者用 all=true。`)
+      if (count === 0) return fail(t('文件里找不到 old 这段原文（空格、换行也要一模一样）。先用 read_file 再看一眼。'))
+      if (count > 1 && !a.all) return fail(t('old 在文件里出现了 {n} 次，多带一点上下文让它唯一，或者用 all=true。', { n: count }))
       fs.writeFileSync(r.real, text.split(oldText).join(newText))
-      return { text: `改好了：${r.real}（替换了 ${count} 处）`, summary: `改了 ${count} 处` }
+      return { text: t('改好了：{path}（替换了 {n} 处）', { path: r.real, n: count }), summary: t('改了 {n} 处', { n: count }) }
     },
   }
 
@@ -143,14 +144,14 @@ export function fileTools(app: App, guard: Guard): Tool[] {
         depth: { type: 'integer', description: '往下看几层，1-3，默认 1' },
       },
     },
-    label: (a) => `看文件夹：${base(a?.path)}`,
+    label: (a) => t('看文件夹：{name}', { name: base(a?.path) }),
     approval: (a) => guard.approval('read', a?.path),
     async run(a) {
       const r = guard.resolve(a.path)
       const no = check(r)
       if (no) return fail(no)
-      if (!r.exists) return fail(`没有这个文件夹：${r.real}`)
-      if (!r.isDir) return fail(`${r.real} 是文件，不是文件夹。`)
+      if (!r.exists) return fail(t('没有这个文件夹：{path}', { path: r.real }))
+      if (!r.isDir) return fail(t('{path} 是文件，不是文件夹。', { path: r.real }))
       guard.granted(r)
       const depth = Math.min(3, Math.max(1, Math.floor(Number(a.depth) || 1)))
       const out: string[] = []
@@ -159,7 +160,7 @@ export function fileTools(app: App, guard: Guard): Tool[] {
         try {
           entries = fs.readdirSync(dir, { withFileTypes: true }).sort((x, y) => Number(y.isDirectory()) - Number(x.isDirectory()) || x.name.localeCompare(y.name))
         } catch {
-          out.push(`${indent}（打不开）`)
+          out.push(indent + t('（打不开）'))
           return
         }
         for (const e of entries) {
@@ -178,8 +179,8 @@ export function fileTools(app: App, guard: Guard): Tool[] {
         }
       }
       walk(r.real, 1, '')
-      const more = out.length >= 300 ? '\n（太多了，只列前 300 个）' : ''
-      return { text: `${r.real}\n${out.join('\n') || '（空的）'}${more}`, summary: `${out.length} 项` }
+      const more = out.length >= 300 ? '\n' + t('（太多了，只列前 300 个）') : ''
+      return { text: r.real + '\n' + (out.join('\n') || t('（空的）')) + more, summary: t('{n} 项', { n: out.length }) }
     },
   }
 
@@ -195,15 +196,15 @@ export function fileTools(app: App, guard: Guard): Tool[] {
         regex: { type: 'boolean', description: 'content 当正则表达式，默认 false' },
       },
     },
-    label: (a) => `找文件：${short(a?.content || a?.name || '', 20)}`,
+    label: (a) => t('找文件：{q}', { q: short(a?.content || a?.name || '', 20) }),
     approval: (a) => guard.approval('read', a?.path),
     async run(a, c) {
       const r = guard.resolve(a.path)
       const no = check(r)
       if (no) return fail(no)
-      if (!r.isDir) return fail(`没有这个文件夹：${r.real}`)
+      if (!r.isDir) return fail(t('没有这个文件夹：{path}', { path: r.real }))
       const name = str(a.name).trim(), content = str(a.content)
-      if (!name && !content) return fail('name 和 content 至少给一个。')
+      if (!name && !content) return fail(t('name 和 content 至少给一个。'))
       guard.granted(r)
       const nameRe = name ? globRe(name) : null
       let contentRe: RegExp | null = null
@@ -211,7 +212,7 @@ export function fileTools(app: App, guard: Guard): Tool[] {
         try {
           contentRe = new RegExp(a.regex ? content : content.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
         } catch (e) {
-          return fail(`正则写错了：${(e as Error).message}`)
+          return fail(t('正则写错了：{msg}', { msg: (e as Error).message }))
         }
       }
       const hits: string[] = []
@@ -255,9 +256,9 @@ export function fileTools(app: App, guard: Guard): Tool[] {
           if (hits.length >= 100) break
         }
       }
-      if (!hits.length) return { text: `在 ${r.real} 里没找到。`, summary: '没找到' }
-      const more = hits.length >= 100 ? '\n（只列前 100 条）' : ''
-      return { text: `在 ${r.real} 里找到：\n${hits.join('\n')}${more}`, summary: `找到 ${hits.length} 条` }
+      if (!hits.length) return { text: t('在 {path} 里没找到。', { path: r.real }), summary: t('没找到') }
+      const more = hits.length >= 100 ? '\n' + t('（只列前 100 条）') : ''
+      return { text: t('在 {path} 里找到：', { path: r.real }) + `\n${hits.join('\n')}${more}`, summary: t('找到 {n} 条', { n: hits.length }) }
     },
   }
 
@@ -265,16 +266,16 @@ export function fileTools(app: App, guard: Guard): Tool[] {
     name: 'delete_file',
     description: '删除文件或文件夹：放进废纸篓，主人还能找回来。',
     parameters: { type: 'object', properties: { path: { type: 'string', description: '要删的路径' } }, required: ['path'] },
-    label: (a) => `把 ${base(a?.path)} 扔进废纸篓`,
+    label: (a) => t('把 {name} 扔进废纸篓', { name: base(a?.path) }),
     approval: (a) => guard.approval('delete', a?.path),
     async run(a) {
       const r = guard.resolve(a.path)
       const no = check(r)
       if (no) return fail(no)
-      if (!r.exists) return fail(`没有这个文件：${r.real}`)
-      if (isInside(workspaceDir(app), r.real)) return fail('不能把整个工作区删掉。')
+      if (!r.exists) return fail(t('没有这个文件：{path}', { path: r.real }))
+      if (isInside(workspaceDir(app), r.real)) return fail(t('不能把整个工作区删掉。'))
       const where = moveToTrash(r.real, workspaceDir(app))
-      return { text: `已经放进废纸篓：${r.real}（现在在 ${where}）`, summary: '扔进废纸篓了' }
+      return { text: t('已经放进废纸篓：{path}（现在在 {where}）', { path: r.real, where }), summary: t('扔进废纸篓了') }
     },
   }
 
@@ -295,7 +296,7 @@ function moveToTrash(p: string, workspace: string): string {
   let dir: string
   if (process.platform === 'darwin') dir = path.join(home, '.Trash')
   else if (process.platform === 'linux') dir = path.join(process.env.XDG_DATA_HOME || path.join(home, '.local/share'), 'Trash/files')
-  else dir = path.join(workspace, '.回收站')
+  else dir = path.join(workspace, '.回收站') // i18n-ok: a folder name that must stay the same
   fs.mkdirSync(dir, { recursive: true })
   const ext = path.extname(p)
   let dest = path.join(dir, path.basename(p))

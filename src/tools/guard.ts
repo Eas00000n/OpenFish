@@ -1,4 +1,5 @@
 // Where file tools may go. Everything is decided on the real path (symlinks and `..` resolved).
+import { t } from '../i18n/index.ts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -51,8 +52,8 @@ export function createGuard(app: App) {
     const ws = workspaceDir(app)
     // A workspace may sit inside a blocked place (e.g. the data dir) and stays usable; a workspace that contains one
     // (the whole disk, the home folder) does not unlock it.
-    if (blockedDirs().some((d) => isInside(real, d) && !(isInside(real, ws) && isInside(ws, d)))) return '这个位置放的是密码、密钥、浏览器资料或者我自己的数据，不能碰。'
-    if (SECRET_FILE.test(path.basename(real))) return '这个文件看起来是密钥或密码文件，不能碰。'
+    if (blockedDirs().some((d) => isInside(real, d) && !(isInside(real, ws) && isInside(ws, d)))) return t('这个位置放的是密码、密钥、浏览器资料或者我自己的数据，不能碰。')
+    if (SECRET_FILE.test(path.basename(real))) return t('这个文件看起来是密钥或密码文件，不能碰。')
     return null
   }
 
@@ -89,12 +90,12 @@ export function createGuard(app: App) {
     if (op === 'read') {
       if (mayRead(r)) return null
       const folder = folderOf(r)
-      return { title: '想看工作区外面的文件夹', detail: `${folder}\n同意后，这次运行期间这个文件夹里的东西不再问。`, risk: 'outside' }
+      return { title: t('想看工作区外面的文件夹'), detail: folder + '\n' + t('同意后，这次运行期间这个文件夹里的东西不再问。'), risk: 'outside' }
     }
-    const tail = preview ? `\n\n内容开头：\n${short(preview, 300)}` : ''
-    if (!r.inside) return { title: op === 'delete' ? '想删除工作区外面的文件（放进废纸篓）' : '想改动工作区外面的文件', detail: r.real + tail, risk: 'outside' }
-    if (op === 'delete') return { title: '想删除文件（放进废纸篓）', detail: r.real, risk: 'write' }
-    if (op === 'write' && r.exists) return { title: '想覆盖一个已经存在的文件', detail: r.real + tail, risk: 'write' }
+    const tail = preview ? '\n\n' + t('内容开头：') + '\n' + short(preview, 300) : ''
+    if (!r.inside) return { title: op === 'delete' ? t('想删除工作区外面的文件（放进废纸篓）') : t('想改动工作区外面的文件'), detail: r.real + tail, risk: 'outside' }
+    if (op === 'delete') return { title: t('想删除文件（放进废纸篓）'), detail: r.real, risk: 'write' }
+    if (op === 'write' && r.exists) return { title: t('想覆盖一个已经存在的文件'), detail: r.real + tail, risk: 'write' }
     return null
   }
 

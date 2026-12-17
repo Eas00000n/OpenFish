@@ -10,7 +10,7 @@ export function makeApp(opts: { approval?: 'ask' | 'auto' } = {}) {
   const home = path.join(root, 'home')
   const ws = path.join(root, 'ws')
   const app = createBaseApp(home, { quiet: true })
-  app.config.patch({ tools: { workspace: ws, approval: opts.approval ?? 'ask' } })
+  app.config.patch({ tools: { workspace: ws, approval: opts.approval ?? 'ask' }, ui: { language: 'zh-CN' } })
   const proactive: string[] = []
   ;(app as any).agent = { proactive: async (s: string) => (proactive.push(s), []) }
   const tools = createTools(app)

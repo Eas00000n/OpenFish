@@ -1,4 +1,5 @@
 // HTTP client for the web tools: only public addresses (checked on every hop and after DNS), size and time limits.
+import { t } from '../i18n/index.ts'
 import { execFileSync } from 'node:child_process'
 import dns from 'node:dns'
 import http from 'node:http'
@@ -33,7 +34,7 @@ function safeLookup(hostname: string, options: dns.LookupOptions, cb: (...a: any
   dns.lookup(hostname, { ...options, all: true }, (err, addrs) => {
     if (err) return cb(err)
     const list = addrs as dns.LookupAddress[]
-    if (list.some((x) => isPrivateIp(x.address))) return cb(new NetError(`${hostname} 指向内网或本机地址，不能访问。`))
+    if (list.some((x) => isPrivateIp(x.address))) return cb(new NetError(t('{host} 指向内网或本机地址，不能访问。', { host: hostname })))
     if (options.all) cb(null, list)
     else cb(null, list[0].address, list[0].family)
   })
@@ -76,9 +77,9 @@ async function checkHost(host: string): Promise<void> {
   try {
     list = await dns.promises.lookup(host, { all: true })
   } catch {
-    throw new NetError(`找不到 ${host} 这个网站。`)
+    throw new NetError(t('找不到 {host} 这个网站。', { host }))
   }
-  if (list.some((x) => isPrivateIp(x.address))) throw new NetError(`${host} 指向内网或本机地址，不能访问。`)
+  if (list.some((x) => isPrivateIp(x.address))) throw new NetError(t('{host} 指向内网或本机地址，不能访问。', { host }))
 }
 
 function tunnel(proxy: URL, host: string, port: number, signal: AbortSignal): Promise<net.Socket> {
@@ -89,7 +90,7 @@ function tunnel(proxy: URL, host: string, port: number, signal: AbortSignal): Pr
       if (res.statusCode === 200) resolve(socket)
       else {
         socket.destroy()
-        reject(new NetError(`代理连不上这个网站（${res.statusCode}）`))
+        reject(new NetError(t('代理连不上这个网站（{code}）', { code: String(res.statusCode) })))
       }
     })
     req.on('error', reject)
@@ -119,14 +120,14 @@ export async function request(url: string, o: ReqOpts = {}): Promise<Resp> {
   let method = o.method ?? 'GET', body = o.body
   let cur = new URL(url)
   for (let hop = 0; ; hop++) {
-    if (cur.protocol !== 'http:' && cur.protocol !== 'https:') throw new NetError('只能打开 http/https 网址。')
-    if (cur.username || cur.password) throw new NetError('网址里不能带账号密码。')
+    if (cur.protocol !== 'http:' && cur.protocol !== 'https:') throw new NetError(t('只能打开 http/https 网址。'))
+    if (cur.username || cur.password) throw new NetError(t('网址里不能带账号密码。'))
     const host = cur.hostname.replace(/^\[|\]$/g, '')
-    if (net.isIP(host) && isPrivateIp(host)) throw new NetError('这是内网或本机地址，不能访问。')
+    if (net.isIP(host) && isPrivateIp(host)) throw new NetError(t('这是内网或本机地址，不能访问。'))
     const r = await once(cur, method, body, o, signal)
     const loc = r.headers.location
     if (r.status >= 300 && r.status < 400 && loc) {
-      if (hop >= (o.maxRedirects ?? 5)) throw new NetError('跳转次数太多了。')
+      if (hop >= (o.maxRedirects ?? 5)) throw new NetError(t('跳转次数太多了。'))
       cur = new URL(loc, cur)
       if (r.status === 303 || ((r.status === 301 || r.status === 302) && method === 'POST')) (method = 'GET'), (body = undefined)
       continue
@@ -176,7 +177,7 @@ async function once(u: URL, method: string, body: string | undefined, o: ReqOpts
             }
           }
         } catch (e) {
-          if (!truncated) return reject(new NetError('网页内容解压失败。'))
+          if (!truncated) return reject(new NetError(t('网页内容解压失败。')))
         }
         resolve({ status: res.statusCode ?? 0, headers: res.headers, body: raw, truncated })
       }

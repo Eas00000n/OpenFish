@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import type { App, Tool } from '../types.ts'
@@ -42,14 +43,14 @@ export function runCommandTool(app: App): Tool {
       },
       required: ['command'],
     },
-    label: (a) => `跑命令：${short(a?.command, 30)}`,
+    label: (a) => t('跑命令：{cmd}', { cmd: short(a?.command, 30) }),
     approval(a, app2) {
       if (app2.config.get().tools.approval === 'auto') return null
-      return { title: '想运行一条命令', detail: `${str(a?.command)}\n\n在这个文件夹里运行：${workspaceDir(app2)}`, risk: 'command' }
+      return { title: t('想运行一条命令'), detail: str(a?.command) + '\n\n' + t('在这个文件夹里运行：{dir}', { dir: workspaceDir(app2) }), risk: 'command' }
     },
     run(a, c) {
       const command = str(a.command).trim()
-      if (!command) return Promise.resolve(fail('命令是空的。'))
+      if (!command) return Promise.resolve(fail(t('命令是空的。')))
       const timeout = Math.min(600, Math.max(1, Math.floor(Number(a.timeout) || 60)))
       const cwd = workspaceDir(app)
       const win = process.platform === 'win32'
@@ -72,8 +73,8 @@ export function runCommandTool(app: App): Tool {
           killedBy = why
           if (child.pid) killTree(child.pid)
         }
-        const timer = setTimeout(() => stop(`超过 ${timeout} 秒，停掉了`), timeout * 1000)
-        const onAbort = () => stop('被叫停了')
+        const timer = setTimeout(() => stop(t('超过 {n} 秒，停掉了', { n: timeout })), timeout * 1000)
+        const onAbort = () => stop(t('被叫停了'))
         c.signal.addEventListener('abort', onAbort, { once: true })
         let finished = false
         const done = (code: number | null, err?: Error) => {
@@ -84,11 +85,11 @@ export function runCommandTool(app: App): Tool {
           if (child.pid && !win) killTree(child.pid) // leftovers in the group (background jobs) go too
           const out = clip(decodeText(Buffer.concat(chunks)).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim(), MAX_OUT)
           const secs = ((Date.now() - started) / 1000).toFixed(1)
-          const status = err ? `没跑起来：${err.message}` : killedBy || `退出码 ${code}`
+          const status = err ? t('没跑起来：{msg}', { msg: err.message }) : killedBy || t('退出码 {code}', { code: String(code) })
           resolve({
-            text: `$ ${command}\n（${status}，用时 ${secs} 秒）\n${out || '（没有输出）'}`,
+            text: `$ ${command}\n` + t('（{status}，用时 {secs} 秒）', { status, secs }) + '\n' + (out || t('（没有输出）')),
             isError: !!err || !!killedBy || code !== 0,
-            summary: killedBy || (code === 0 ? '跑完了' : `退出码 ${code}`),
+            summary: killedBy || (code === 0 ? t('跑完了') : t('退出码 {code}', { code: String(code) })),
           })
         }
         child.on('error', (e) => done(null, e))
