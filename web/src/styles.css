@@ -164,7 +164,7 @@ h1, h2, h3 { line-height: 1.3; margin: 0; font-weight: 650; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .icon { flex: none; display: block; }
 .grow { flex: 1; }
 .muted, .hint { color: var(--text-2); }
@@ -221,16 +221,20 @@ h1, h2, h3 { line-height: 1.3; margin: 0; font-weight: 650; }
 .splash img { border-radius: 50%; animation: breathe 3s ease-in-out infinite; }
 
 /* ---------- app shell ---------- */
+/* The shell itself never scrolls; only the panes inside .main do.
+   overflow: clip (not hidden) means it is not a scroll container, so focus() or scrollIntoView() cannot shift it.
+   .main is positioned so that absolutely positioned bits (sr-only labels, hidden inputs) stay inside the pane
+   instead of making the shell taller than the window. */
 .app {
   position: fixed; left: 0; right: 0; top: var(--app-top, 0); height: var(--app-h, 100dvh);
-  display: grid; overflow: hidden;
+  display: grid; overflow: hidden; overflow: clip;
 }
-.app.desktop { grid-template-columns: 72px 1fr; }
-.app.phone { grid-template-rows: 1fr auto; }
-.main { min-width: 0; min-height: 0; display: flex; }
+.app.desktop { grid-template-columns: 72px 1fr; grid-template-rows: minmax(0, 1fr); }
+.app.phone { grid-template-rows: minmax(0, 1fr) auto; }
+.main { position: relative; min-width: 0; min-height: 0; display: flex; overflow: hidden; overflow: clip; }
 .desktop .main.tab-chat { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 28vw, 420px); }
 .desktop .main.tab-chat.live-closed { grid-template-columns: minmax(0, 1fr); }
-.main.tab-memory, .main.tab-settings, .main.tab-live { overflow-y: auto; display: block; }
+.main.tab-memory, .main.tab-settings, .main.tab-live { overflow: hidden auto; overscroll-behavior: contain; display: block; }
 
 .nav { display: flex; gap: 4px; background: var(--surface); }
 .desktop .nav { flex-direction: column; align-items: center; padding: calc(14px + var(--titlebar-inset)) 8px 14px; border-right: 1px solid var(--line); }

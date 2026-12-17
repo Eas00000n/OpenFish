@@ -13,7 +13,7 @@ import { fmtCtx, ModelSetup } from './ModelSetup.tsx'
 function Section({ id, title, desc, children }: { id: string; title: string; desc?: string; children: ReactNode }) {
   return (
     <section className="set-section" id={id} aria-labelledby={id + '-h'}>
-      <h2 id={id + '-h'}>{title}</h2>
+      <h2 id={id + '-h'} tabIndex={-1}>{title}</h2>
       {desc && <p className="set-desc">{desc}</p>}
       {children}
     </section>
@@ -28,6 +28,18 @@ function Toggle({ label, desc, checked, onChange, disabled }: { label: string; d
       <span className="switch" aria-hidden="true" />
     </label>
   )
+}
+
+// Scroll only the settings pane. scrollIntoView() would also scroll every ancestor it can, the app shell included.
+function goTo(id: string) {
+  const el = document.getElementById(id)
+  let pane = el?.parentElement ?? null
+  while (pane && !/(auto|scroll)/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement
+  if (!el || !pane) return
+  const margin = parseFloat(getComputedStyle(el).scrollMarginTop) || 0
+  const top = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - margin
+  pane.scrollTo({ top: Math.max(0, top), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  el.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
 }
 
 const TOC: [string, string][] = [
@@ -45,7 +57,7 @@ export function Settings() {
     <div className="page settings-layout">
       <nav className="set-toc" aria-label="设置目录">
         {[...TOC, ...(desktopApp ? [['s-app', '桌面应用'] as [string, string]] : [])].map(([id, label]) => (
-          <a key={id} href={'#' + id} onClick={e => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }}>{label}</a>
+          <a key={id} href={'#' + id} onClick={e => { e.preventDefault(); goTo(id) }}>{label}</a>
         ))}
       </nav>
       <section className="settings" aria-labelledby="set-title">
@@ -316,6 +328,7 @@ const PARTS: [keyof ContextStats['parts'], string, string][] = [
   ['persona', '人设', 'p1'], ['tools', '工具说明', 'p2'], ['misc', '长期记忆和前情提要', 'p3'], ['messages', '最近的聊天', 'p4'], ['reserve', '留给回复的空间', 'p5'],
 ]
 const MIN_CTX = 16_000
+const CTX_PRESETS: [number, string][] = [[128_000, '省钱'], [256_000, '默认'], [512_000, '']]
 
 function ContextSection({ config }: { config: Config }) {
   const ctx = useStore(s => s.context)
@@ -342,7 +355,7 @@ function ContextSection({ config }: { config: Config }) {
     await save({ context: { maxTokens: n } }, true)
     saving.current = false
   }
-  const presets = [[32_000, '省钱'], [64_000, ''], [128_000, ''], [256_000, '默认'], [max, '最大']].filter(([v], i, a) => (v as number) <= max && a.findIndex(x => x[0] === v) === i) as [number, string][]
+  const presets: [number, string][] = [...CTX_PRESETS.filter(([v]) => v < max), [max, CTX_PRESETS.find(([v]) => v === max)?.[1] || '最大']]
   const compact = async () => {
     setBusy(true)
     try { await api.compact() } catch (e) { toast(errText(e), 'error') }
