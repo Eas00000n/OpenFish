@@ -15,7 +15,7 @@ test('whole app: start over HTTP, live remarks in chat, main reply knows what is
   const s = await startOpenFish({ home, port: 0, quiet: true, screens: { browser: drv } })
   const { app } = s
   try {
-    app.config.patch({ lang: 'zh-CN', provider: { apiKey: 'sk-test-not-real', vision: true }, human: { debounceMs: 50, typingSpeed: 1000 } }) // a new pet speaks the system language; this test reads her Chinese
+    app.config.patch({ ui: { language: 'zh-CN' }, provider: { apiKey: 'sk-test-not-real', vision: true }, human: { debounceMs: 50, typingSpeed: 1000 } }) // an unhatched pet follows the UI language; this test reads her Chinese
     const chats: LlmRequest[] = []
     let step = 0
     ;(app.llm as any).chat = async (r: LlmRequest) => {
