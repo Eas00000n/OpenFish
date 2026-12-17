@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, type ComputerStatus, type Knowledge, type PetPatch } from '../api.ts'
+import { api, type ComputerStatus, type Knowledge } from '../api.ts'
 import type { Config, ContextStats, Lang, ModelInfo, OnboardingQuestion, PetProvider, ProviderPreset, SkillInfo, ThinkingLevel } from '../api.ts'
 import { errText, focusPet, patchPet, saveSettings as save, set, setPet, toast, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
@@ -253,7 +253,7 @@ function PetModel({ config, name }: { config: Config; name: string }) {
   }, [pid, on, !!list])
   const apply = async (next: PetProvider | null) => {
     setBusy(true)
-    if (await patchPet(petId, { provider: next } as PetPatch)) {
+    if (await patchPet(petId, { provider: next })) {
       try { const c = await api.settings(petId); setPet(petId, { config: c }) } catch { /* the next boot brings it */ }
       toast(next ? t('好了，{name}以后用 {model}', { name, model: next.model }) : t('好了，{name}跟大家用一样的模型', { name }))
     }
