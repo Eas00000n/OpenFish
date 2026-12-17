@@ -19,14 +19,25 @@ export function declared(p: unknown): string | null {
 
 const short = (s?: string) => (s ?? '').replace(/\s+/g, ' ').trim()
 
-/** Judges the element under a click. null = the driver could not tell: fail closed. */
-export function judgeTarget(t: Target | null | undefined): Verdict {
+// Bare icons say nothing about what they do (on douyin the like heart is an unlabeled svg); the video itself is fine to click.
+const ICONISH = /^(svg|path|use|g|img|i|span|button|a|input|axbutton|axlink|axcheckbox|axmenuitem|axradiobutton|axgroup|axunknown)$/i
+const PLAIN = /^(video|canvas|axwebarea|axscrollarea)$/i
+export const POPUP_TEXT = /默认首页设置|cookie|隐私政策|下载客户端|打开App|开启通知|我知道了/i
+
+/**
+ * Judges the element under a click. null = the driver could not tell: fail closed.
+ * closingPopup: she says she is closing a popup and one is on the page; only then may an unlabeled icon (the X) be clicked freely.
+ */
+export function judgeTarget(t: Target | null | undefined, closingPopup = false): Verdict {
   if (!t) return { kind: 'public', what: '点一个看不清是什么的地方' }
   const label = short(t.label), role = short(t.role), href = short(t.href)
   const text = short(t.text).length <= 40 ? short(t.text) : '' // long text = a big container, its words say nothing about the button
   const words = [label, text, role].filter(Boolean).join(' | ')
   if (role === 'password' || NEVER_ZH.test(words) || NEVER_EN.test(label + ' ' + role) || NEVER_URL.test(href)) return { kind: 'never', why: `「${words || href}」是付款、密码或者账号设置一类的东西` }
   if (PUBLIC_ZH.test(words) || PUBLIC_EN.test(label + ' ' + role)) return { kind: 'public', what: `点「${words}」` }
+  const unlabeled = !label && !short(t.text)
+  if (unlabeled && !PLAIN.test(t.tag) && (ICONISH.test(t.tag) || (role && !PLAIN.test(role))) && !closingPopup)
+    return { kind: 'public', what: '点一个没有文字说明的按钮（可能是点赞、关注之类）' }
   return { kind: 'free' }
 }
 
@@ -48,9 +59,14 @@ const FREE_KEYS = new Set([
 ])
 export const ADDRESS_KEYS = new Set(['cmd+l', 'ctrl+l'])
 
-/** Keys: arrows and friends are free; Enter only right after free typing (search); letters may be site shortcuts (douyin: Z = like). */
+// Douyin's own tooltips (checked on www.douyin.com): 点赞 Z, 评论 X, 关注 G. B站 Q/W/E from its player (not rechecked).
+// Any other letter may be a shortcut too, so every letter asks.
+const SHORTCUTS: Record<string, string> = { z: '抖音的点赞快捷键', x: '抖音的评论快捷键', g: '抖音的关注快捷键', q: 'B站的点赞快捷键', w: 'B站的投币快捷键', e: 'B站的收藏快捷键' }
+
+/** Keys: arrows and friends are free; Enter only right after free typing (search); letters may be site shortcuts. */
 export function judgeKey(keys: string, afterFreeTyping: boolean): Verdict {
   const k = keys.trim().toLowerCase().replace(/\s+/g, '')
+  if (SHORTCUTS[k]) return { kind: 'public', what: `按 ${keys.toUpperCase()}（${SHORTCUTS[k]}）` }
   if (FREE_KEYS.has(k)) return { kind: 'free' }
   if ((k === 'enter' || k === 'return') && afterFreeTyping) return { kind: 'free' }
   if (k === 'enter' || k === 'return') return { kind: 'public', what: '按回车（可能会把东西发出去）' }

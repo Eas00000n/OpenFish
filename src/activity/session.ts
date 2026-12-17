@@ -5,7 +5,7 @@ import { saveFile } from '../core/files.ts'
 import { diff, prepare, toDriver, type Frame } from './image.ts'
 import { parseDecision, type Decision, type Step } from './parse.ts'
 import { systemPrompt, wrapUpPrompt } from './prompt.ts'
-import { ADDRESS_KEYS, declared, judgeKey, judgeTarget, judgeTyping, judgeUrl, type Target, type Verdict } from './safety.ts'
+import { ADDRESS_KEYS, POPUP_TEXT, declared, judgeKey, judgeTarget, judgeTyping, judgeUrl, type Target, type Verdict } from './safety.ts'
 import { detectCaptcha, detectLogin, pageText, videoInfo, type Site } from './sites.ts'
 
 export interface Limits { maxMs: number; maxCalls: number }
@@ -258,7 +258,8 @@ export function createSession(o: SessionOpts) {
         try {
           t = driver.at ? await driver.at(p.x, p.y) : null
         } catch {}
-        let v = judgeTarget(t)
+        const closing = /关闭|关掉|关上|close|叉|×|\bX\b/i.test(s.target ?? '') && (detectLogin(lastText) || POPUP_TEXT.test(lastText))
+        let v = judgeTarget(t, closing)
         const pub = declared(s.public)
         if (pub && v.kind === 'free') v = { kind: 'public', what: pub }
         const no = await gate(v, `点 ${s.target ?? ''}（${t?.label || t?.text || '看不清是什么'}）`)

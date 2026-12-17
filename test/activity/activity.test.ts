@@ -261,3 +261,28 @@ test('screenshot failures are retried; a driver that keeps failing ends in error
   await until(() => b.act.current()?.state === 'error', 5000)
   assert.match(b.act.current()!.note, /截不到图/)
 })
+
+test('unlabeled icons ask (a like heart without label); the X of a login popup does not; Z (douyin like key) asks', async () => {
+  let step = 0
+  const drv = fakeDriver()
+  drv.s.login = true
+  drv.s.targets.set('600,40', { tag: 'path', text: '' }) // the popup's X
+  drv.s.targets.set('600,200', { tag: 'path', text: '' }) // the heart, no label at all
+  const act0 = drv.act
+  drv.act = async (a) => { await act0(a); if (a.type === 'click' && a.y === 40) drv.s.login = false } // the X closes the popup
+  const { act, approvals } = boot((r) => {
+    if (isSummary(r)) return SUMMARY
+    step++
+    if (step === 1) return J({ actions: [{ type: 'click', x: 600, y: 40, target: '关闭登录框' }] })
+    if (step === 2) { return J({ actions: [{ type: 'click', x: 600, y: 200, target: '关闭弹窗' }] }) }
+    if (step === 3) return J({ actions: [{ type: 'key', keys: 'z' }] })
+    return J({ state: 'done' })
+  }, { driver: drv })
+  await act.start({ kind: 'douyin', goal: '' })
+  await until(() => act.current()?.state === 'done', 5000)
+  assert.equal(drv.s.acts.filter((a) => a.type === 'click').length, 1, '只点了登录框的 X')
+  assert.equal(approvals.length, 2)
+  assert.match(approvals[0].title, /没有文字说明/)
+  assert.match(approvals[1].title, /点赞快捷键/)
+  assert.ok(!drv.s.acts.some((a) => a.type === 'key' && a.keys === 'z'))
+})

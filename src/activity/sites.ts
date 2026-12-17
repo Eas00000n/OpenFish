@@ -22,8 +22,8 @@ export const DOUYIN: Site = {
   tips: [
     '网页版抖音，没登录也能刷推荐。',
     '一打开常常先是「精选」页（很多视频格子），左边栏点「推荐」才是一条一条刷的那种。',
-    '刚打开会弹登录框，右上角有个 X 可以关掉，Esc 关不掉。还可能有「我知道了」的提示和「默认首页设置」的小框，关掉就行，什么都别改。',
-    '下一个视频按方向键下（next），上一个按方向键上。',
+    '刚打开会弹登录框，右上角有个 X 可以关掉（点框外面和 Esc 都关不掉），点 X 时 target 写「关闭登录框」。还可能有「我知道了」的提示和「默认首页设置」的小框，关掉就行，什么都别改。',
+    '下一个视频按方向键下（next），上一个按方向键上，空格暂停。字母键是快捷键（Z 点赞、X 评论、G 关注），别乱按。',
     '没登录时点评论图标会弹验证码，别点评论区，看视频里飘的弹幕和页面上的文字就够了。',
     '视频左下角是作者和文案，右边一列是点赞、评论、收藏、分享，下面有播放进度。',
   ].join('\n'),
@@ -37,7 +37,7 @@ const SITES: (Site & { host: RegExp })[] = [
 ]
 
 export function siteFor(kind: Activity['kind'], url?: string): Site {
-  if (kind === 'douyin' && !url) return DOUYIN
+  if (kind === 'douyin') return { ...DOUYIN, url: url || DOUYIN.url }
   try {
     const host = new URL(url ?? '').hostname
     const s = SITES.find((x) => x.host.test(host))
