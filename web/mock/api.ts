@@ -207,6 +207,10 @@ function merge(a: any, b: any) { for (const k of Object.keys(b)) { if (b[k] && t
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const url = new URL(req.url!, 'http://x')
   const p = url.pathname, m = req.method
+  // like the real server: questions, knowledge levels and errors come in the UI language ("system" = what the browser asks for)
+  // (loaded at run time, so it is the same copy the server modules imported below use, not the one bundled into the vite config)
+  const { resolveLang, setLang } = await import('../../src/i18n/index.ts')
+  setLang(config.ui.language && config.ui.language !== 'system' ? config.ui.language : resolveLang(String(req.headers['accept-language'] || 'zh-CN').split(',')[0]))
   if (process.env.MOCK_PAIR === '1' && !paired && p.startsWith('/api/') && p !== '/api/pair') { fail(res, 401, '这台设备还没配对'); return true }
   if (p.startsWith('/files/')) {
     const f = files.get(p.slice(7))
