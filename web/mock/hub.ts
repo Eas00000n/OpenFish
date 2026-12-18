@@ -2,6 +2,7 @@
 // MOCK_PETS=0 turns it off (one pet, no groups), MOCK_PETS=many adds a pile of pets with long names for layout checks.
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ChatMessage, PetProfile, PetStatus, PetSummary, Room, RoomMessage, WireEvent } from '../../src/types.ts'
+import { avatarPicked, onUserText, sync } from './r4.ts'
 
 type Ctx = {
   emit(e: WireEvent): void
@@ -17,7 +18,7 @@ const mode = process.env.MOCK_PETS ?? '1'
 export const hubOn = mode !== '0'
 
 interface Pet { id: string; profile: PetProfile | null; status: PetStatus; messages: ChatMessage[]; muted: boolean; unread: number; order: number; createdAt: number; lang: string; onboarded: boolean; provider?: PetSummary['provider'] }
-const st = (activity: string, text: string, asleep = false): PetStatus => ({ activity, text, mood: '还行', moodEmoji: '', energy: 60, hunger: 40, affection: 50, asleep, since: now() - 30 * 60_000 })
+const st = (activity: string, text: string, asleep = false): PetStatus => ({ activity, text, mood: '还行', moodEmoji: '', energy: 60, hunger: 40, fullness: 60, affection: 50, asleep, since: now() - 30 * 60_000 })
 const prof = (name: string, avatar: string, tagline: string): PetProfile => ({ name, species: avatar.startsWith('/') ? 'dafeifish' : 'cat', avatar, tagline, userName: '你', bornAt: now() - 3 * 86400_000 })
 
 const pets: Pet[] = []
@@ -60,7 +61,10 @@ if (hubOn && pets.length) {
   r.lastMessage = { text: 'zzz…谁叫我', ts: t, from: pets[1].id }
 }
 
-const summary = (p: Pet): PetSummary => ({
+/** Round 4 (r4.ts) reads and changes the other pets through these. */
+export const hubPet = (pid: string) => pets.find(p => p.id === pid && p.onboarded) ?? null
+export const hubPetIds = () => pets.filter(p => p.onboarded).map(p => p.id)
+const summary = (p: Pet): PetSummary => (sync(p.id, p as any), {
   id: p.id, profile: p.profile, status: p.onboarded ? p.status : null, onboarded: p.onboarded, createdAt: p.createdAt, order: p.order, muted: p.muted, unread: p.unread,
   lastMessage: p.messages.length ? { text: p.messages[p.messages.length - 1].text || '[表情]', ts: p.messages[p.messages.length - 1].ts, role: p.messages[p.messages.length - 1].role } : undefined,
   lang: p.lang as PetSummary['lang'], provider: p.provider ?? null, awake: true,
@@ -212,9 +216,10 @@ export async function hubHandle(req: IncomingMessage, res: ServerResponse, url: 
     pet.messages.push(msg)
     ctx.emit({ type: 'message', message: msg, petId: pet.id })
     petReply(ctx, pet, msg.text)
+    onUserText(pet.id, msg.text)
     return ctx.json(res, msg), true
   }
-  if (p === '/api/status') return ctx.json(res, pet.status), true
+  if (p === '/api/status') return sync(pet.id, pet as any), ctx.json(res, pet.status), true
   if (p === '/api/life/today') return ctx.json(res, [{ ts: now() - 3600_000, text: pet.status.text || '睡觉', activity: pet.status.activity }]), true
   if (p === '/api/activity' && m === 'GET') return ctx.json(res, { current: null, recent: [] }), true
   if (p === '/api/onboarding' && m === 'POST') {
@@ -229,6 +234,7 @@ export async function hubHandle(req: IncomingMessage, res: ServerResponse, url: 
     const b = await ctx.read()
     if (!pet.profile) return ctx.fail(res, 400, '她还没出生'), true
     pet.profile.avatar = b.id ? `/art/avatars/${b.id}.webp` : b.fileId ? '/files/' + b.fileId : b.emoji ?? pet.profile.avatar
+    avatarPicked(pet.id)
     ctx.emit({ type: 'pets', pets: list(ctx) })
     return ctx.json(res, pet.profile), true
   }
@@ -246,5 +252,6 @@ export function tick(ctx: Ctx) {
   if (!hubOn || !pets.length) return
   const p = pets[0]
   p.status = { ...p.status, text: p.status.text === '趴在窗台上晒太阳' ? '在纸箱里打滚' : '趴在窗台上晒太阳', since: now() }
+  sync(p.id, p as any)
   ctx.emit({ type: 'status', status: p.status, petId: p.id })
 }

@@ -4,10 +4,11 @@ import type { Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type {
   Activity, AppEvent, WireEvent, Approval, ArchiveHit, ChatMessage, Config, ContextStats, LifeEvent, MemoryItem, OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ToolRun,
-  PetSummary, SkillInfo,
+  PetSummary, SkillInfo, Lang,
 } from '../../src/types.ts'
 import { readFileSync } from 'node:fs'
-import { hubHandle, hubOn, list as petList, roomList, tick } from './hub.ts'
+import { hubHandle, hubOn, hubPet, hubPetIds, list as petList, roomList, tick } from './hub.ts'
+import { avatarPicked, bindR4, onUserText, patchQuestions, r4Handle, sync, tick as r4tick, type R4Ctx } from './r4.ts'
 
 const fresh = process.env.MOCK_FRESH === '1'
 const now = () => Date.now()
@@ -46,7 +47,7 @@ let persona = '你是大肥鱼，一只有点懒、爱吃大白饭的鲸鱼女�
 
 const SCENES: [string, string][] = [['eat', '捧着一大碗白饭在吃'], ['anime', '窝在沙发上看《孤独摇滚！》'], ['game_tv', '拿着手柄玩《动物餐厅》'], ['window', '坐在窗边发呆'], ['phone', '躺着刷手机'], ['cook', '在厨房研究一道新菜']]
 let si = 0
-const status: PetStatus = { activity: 'eat', text: SCENES[0][1], mood: '挺开心', moodEmoji: '', energy: 72, hunger: 35, affection: 64, asleep: false, since: now() - 20 * 60_000 }
+const status: PetStatus = { activity: 'eat', text: SCENES[0][1], mood: '挺开心', moodEmoji: '', energy: 72, hunger: 35, fullness: 65, affection: 64, asleep: false, since: now() - 20 * 60_000 }
 const today: LifeEvent[] = [
   { ts: now() - 9 * 3600_000, text: '赖床到十点才起', activity: 'wake' },
   { ts: now() - 7 * 3600_000, text: '给阳台的植物浇水，发现冒了新芽', activity: 'plant' },
@@ -105,7 +106,19 @@ const clients = new Set<ServerResponse>()
 let paired = false
 const timers: ReturnType<typeof setTimeout>[] = []
 
-function emit(e: AppEvent | WireEvent) { for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`) }
+function emit(e: AppEvent | WireEvent) {
+  if (e.type === 'status' && !('petId' in e && e.petId)) sync('main', mainPet())
+  for (const c of clients) c.write(`data: ${JSON.stringify(e)}\n\n`)
+}
+// round 4 (mock/r4.ts): her body, feeding, gifts, sleep times, weather, wardrobe
+const mainPet = () => ({ profile, status, messages, lang: ((config as any).lang ?? 'zh-CN') as Lang })
+const r4ctx: R4Ctx = {
+  emit, json: (res, d, code) => json(res, d, code), fail: (res, c, e) => fail(res, c, e), read: async () => ({}),
+  pet: pid => pid === 'main' ? mainPet() : (hubPet(pid) as ReturnType<R4Ctx['pet']>) ?? null,
+  petIds: () => ['main', ...hubPetIds()],
+  pets: () => { if (hubOn && profile) emit({ type: 'pets', pets: petList(hubCtx) }) },
+}
+bindR4(r4ctx)
 // several pets and groups (mock/hub.ts)
 const hubCtx = {
   emit, json: (res: ServerResponse, d: unknown, code?: number) => json(res, d, code), fail: (res: ServerResponse, c: number, e: string) => fail(res, c, e),
@@ -220,7 +233,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   }
   if (!p.startsWith('/api/')) return false
   const read = async () => JSON.parse((await body(req)).toString() || '{}')
+  if (await r4Handle(req, res, url, { ...r4ctx, read })) return true
   if (await hubHandle(req, res, url, { ...hubCtx, read })) return true
+  if (p === '/api/boot' || p === '/api/status') sync('main', mainPet())
 
   if (p === '/api/boot') return json(res, {
     onboarded: config.onboarded, hasKey: !!config.provider.apiKey, profile, status: profile ? status : null,
@@ -241,7 +256,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     const b = await read()
     if (String(b.text).includes('失败')) return fail(res, 500, '她那边出了点问题，消息没收到'), true
     const msg: ChatMessage = { id: id('m'), role: 'user', text: b.text ?? '', images: (b.images ?? []).map((i: string) => ({ id: i, url: '/files/' + i })), sticker: b.sticker, ts: now(), turnId: id('t'), clientId: b.clientId }
-    messages.push(msg); emit({ type: 'message', message: msg }); reply(msg)
+    messages.push(msg); emit({ type: 'message', message: msg }); reply(msg); onUserText('main', msg.text)
     return json(res, msg), true
   }
   if (p === '/api/uploads') {
@@ -318,6 +333,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     const b = await read()
     if (!profile) return fail(res, 400, '她还没出生'), true
     profile.avatar = b.id ? `/art/avatars/${b.id}.webp` : b.fileId ? '/files/' + b.fileId : b.emoji ?? profile.avatar
+    avatarPicked('main')
     return json(res, profile), true
   }
   if (p === '/api/computer') return json(res, { browser: { ok: true }, desktop: { ok: false, why: '要在「系统设置 → 隐私与安全性」里给 OpenFish 打开「屏幕录制」和「辅助功能」' } }), true
@@ -342,7 +358,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     if (op === 'resume') runAct()
     return json(res, { current }), true
   }
-  if (p === '/api/onboarding' && m === 'GET') return json(res, await questions()), true
+  if (p === '/api/onboarding' && m === 'GET') return json(res, await patchQuestions(await questions())), true
   if (p === '/api/onboarding' && m === 'POST') {
     const { answers } = await read()
     await new Promise(r => setTimeout(r, 1200))
@@ -417,10 +433,13 @@ export function mockApi(): Plugin {
       // her day moves on, and now and then she speaks first
       setInterval(() => {
         si = (si + 1) % SCENES.length
-        Object.assign(status, { activity: SCENES[si][0], text: SCENES[si][1], since: now(), energy: Math.max(10, status.energy - 3), hunger: Math.min(95, status.hunger + 4) })
-        today.push({ ts: now(), text: SCENES[si][1], activity: SCENES[si][0] })
+        if (!status.asleep) {
+          Object.assign(status, { activity: SCENES[si][0], text: SCENES[si][1], since: now(), energy: Math.max(10, status.energy - 3), fullness: Math.max(5, (status.fullness ?? 65) - 4) })
+          today.push({ ts: now(), text: SCENES[si][1], activity: SCENES[si][0] })
+        }
         emit({ type: 'status', status })
         tick(hubCtx)
+        r4tick(r4ctx)
       }, Number(process.env.MOCK_SCENE_MS) || 45_000)
       if (process.env.MOCK_PROACTIVE_MS) setInterval(() => petSay('欸，你在吗', undefined, true), Number(process.env.MOCK_PROACTIVE_MS))
       server.middlewares.use((req, res, next) => {

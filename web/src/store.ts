@@ -2,8 +2,9 @@ import { useSyncExternalStore } from 'react'
 import { api, ApiError, apiPet, setApiPet, type PetPatch } from './api.ts'
 import type {
   Activity, AppEvent, Approval, Boot, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, LifeEvent, PetProfile, PetStatus, PetSummary,
-  Room, RoomMessage, ToolRun, WireEvent,
+  Room, RoomMessage, ToolRun, WireEvent, CareEvent, CareItem, CareRequest, WardrobeState, WeatherInfo,
 } from './api.ts'
+import { r4 } from './api-r4.ts'
 import { adoptServerUi, setScale, setTabIcon, setTheme } from './theme.ts'
 import { onBack } from './back.ts'
 import { setLangPref, t } from './i18n.ts'
@@ -38,12 +39,17 @@ export interface PetState {
   activities: Record<string, Activity> // every activity seen, to label her remarks
   newBelow: number
   loaded: boolean // messages fetched at least once
+  // round 4
+  careMenu: CareItem[] | null // her feed/gift menu (null until the room or the composer asked)
+  lastCare: CareEvent | null // the newest 'care' event: the room stage animates it
+  wardrobe: WardrobeState | null
 }
 const PET_KEYS = ['config', 'profile', 'status', 'context', 'knowledge', 'messages', 'hasMore', 'loadingOlder', 'tools', 'approvals', 'decided',
-  'typing', 'waiting', 'compaction', 'today', 'activity', 'activities', 'newBelow', 'loaded'] as const
+  'typing', 'waiting', 'compaction', 'today', 'activity', 'activities', 'newBelow', 'loaded', 'careMenu', 'lastCare', 'wardrobe'] as const
 const emptyPet = (): PetState => ({
   config: null, profile: null, status: null, context: null, knowledge: '', messages: [], hasMore: true, loadingOlder: false, tools: [],
   approvals: [], decided: {}, typing: false, waiting: 0, compaction: 'idle', today: [], activity: null, activities: {}, newBelow: 0, loaded: false,
+  careMenu: null, lastCare: null, wardrobe: null,
 })
 
 export interface RoomState {
@@ -78,6 +84,7 @@ export interface State extends PetState {
   order: string[] // own order of the list: 'p:<id>' / 'r:<id>'
   hatching: string // id of the egg being hatched, '' if none
   sheet: Sheet
+  weather: WeatherInfo | null // round 4: shared by all pets
 }
 
 const saved = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
@@ -89,7 +96,7 @@ let state: State = {
   phase: 'loading', local: true, bootError: '', conn: 'ok', unread: 0, unseen: 0, tab: 'chat', toasts: [],
   avatarPicker: false, liveOpen: saved('openfish:live') !== '0', listOpen: saved('openfish:list') !== '0',
   pets: [], rooms: [], petId: 'main', view: { kind: 'pet', id: 'main' }, per: { main: emptyPet() }, roomState: {}, order: savedOrder,
-  hatching: '', sheet: null,
+  hatching: '', sheet: null, weather: null,
 }
 const subs = new Set<() => void>()
 export const get = () => state
@@ -613,6 +620,9 @@ async function catchUp() {
     ])
     setTabIcon(state.profile?.avatar || '/art/avatar.webp')
     if (state.view && onScreen(state.view)) markRead(state.view)
+    // round 4 things the room shows, if it was open
+    if (state.weather) void refreshWeather()
+    for (const id of Object.keys(state.per)) if (state.per[id].wardrobe) void refreshWardrobe(id)
   } catch (e) {
     if (e instanceof ApiError && (e.status === 401 || e.status === 403)) set({ phase: 'pair' })
   }
@@ -644,6 +654,8 @@ function onEvent(e: WireEvent | AppEvent) {
       const v = state.view
       set({ pets: e.pets.map(p => v?.kind === 'pet' && v.id === p.id && onScreen(v) ? { ...p, unread: 0 } : p) })
       for (const p of e.pets) if (p.status && state.per[p.id]) setPet(p.id, x => x.status === p.status ? {} : { status: p.status })
+      // her avatar may follow her clothes (round 4): the list carries the new one
+      for (const p of e.pets) { const pr = state.per[p.id]?.profile; if (pr && p.profile && pr.avatar !== p.profile.avatar) setProfile({ ...pr, avatar: p.profile.avatar }, p.id) }
       return
     }
     case 'rooms': {
@@ -665,6 +677,7 @@ function onEvent(e: WireEvent | AppEvent) {
       }
       return
     }
+    case 'weather': set({ weather: e.weather }); return
     case 'room_typing':
       setRoom(e.roomId, s => {
         const typing = { ...s.typing }
@@ -717,11 +730,38 @@ function petEvent(id: string, e: AppEvent) {
       break
     case 'memory': if (id === state.petId) window.dispatchEvent(new CustomEvent('openfish:memory', { detail: e })); break
     case 'settings': applySettingsPatch(id, e.patch); break
+    case 'care': gotCare(id, e.care); break
+    case 'wardrobe': setPet(id, { wardrobe: e.wardrobe }); break
     case 'error':
       setPet(id, { waiting: 0 })
       toast(id === state.petId || state.pets.length < 2 ? e.message : t('{name}：{why}', { name: profileOf(id)?.name ?? '', why: e.message }), 'error')
       break
   }
+}
+
+// ---------- round 4: feeding and gifts, her clothes, the weather ----------
+function gotCare(id: string, c: CareEvent) {
+  setPet(id, s => ({
+    lastCare: c,
+    // a gift she keeps (or that waits by her pillow) counts one more on its sticker
+    careMenu: s.careMenu && c.kind === 'gift' && (c.outcome === 'kept' || c.outcome === 'asleep')
+      ? s.careMenu.map(x => x.id === c.item && x.kind === 'gift' ? { ...x, count: (x.count ?? 0) + 1 } : x) : s.careMenu,
+    status: s.status ? { ...s.status, energy: c.body.energy, fullness: c.body.fullness, hunger: 100 - c.body.fullness, affection: c.body.closeness } : s.status,
+  }))
+}
+export async function loadCareMenu(id = state.petId) {
+  try { const careMenu = await r4.careMenu(id); setPet(id, { careMenu }) } catch { /* an older server: no tray */ }
+}
+/** Hands her something from the room tray or the composer; the server's answer says what she did. Throws ApiError. */
+export const giveCare = (r: CareRequest, id = state.petId) => r4.care(r, id)
+export async function refreshWardrobe(id = state.petId) {
+  try { const wardrobe = await r4.wardrobe(id); setPet(id, { wardrobe }) } catch { /* an older server: no wardrobe */ }
+}
+export async function setWardrobe(p: { pin?: string | null; wear?: string; avatarFollows?: boolean }, id = state.petId) {
+  try { const wardrobe = await r4.setWardrobe(p, id); setPet(id, { wardrobe }); return wardrobe } catch (e) { toast(errText(e), 'error'); return null }
+}
+export async function refreshWeather() {
+  try { set({ weather: await r4.weather() }) } catch { /* an older server: no weather */ }
 }
 
 const SHARED_PARTS = ['ui', 'provider', 'tools', 'computer', 'server'] as const
