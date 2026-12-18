@@ -1,0 +1,83 @@
+{
+ "keys": [
+  "anime-snowcape",
+  "anime-tophat",
+  "cook-snowcape",
+  "cook-tophat",
+  "eat-snowcape",
+  "eat-tophat",
+  "grumpy-pj",
+  "sick-pj",
+  "sleep-pj",
+  "wake-pj",
+  "window-snowcape",
+  "window-tophat"
+ ],
+ "faces": {
+  "anime-snowcape": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "anime-tophat": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "cook-snowcape": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "cook-tophat": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "eat-snowcape": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "eat-tophat": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "grumpy-pj": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "sick-pj": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "sleep-pj": [
+   "frown",
+   "smile",
+   "peek"
+  ],
+  "wake-pj": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "window-snowcape": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "window-tophat": [
+   "surprise",
+   "happy",
+   "angry"
+  ]
+ },
+ "outfits": [
+  "pj",
+  "snowcape",
+  "tophat"
+ ]
+}
