@@ -10,7 +10,12 @@ export interface Block { start: number; end: number; scene: string; text: string
 export interface DayPlan {
   key: string; wake: number; sleep: number; nextWake: number; sick: boolean
   moodBase: number; moodWord: string; blocks: Block[]; lately: Record<keyof typeof LATELY, string>
+  /** When a message from her is fine: 45 min after waking to 45 min before bed, within her own "9:00 to 22:30" (shifted with her hours). */
+  window: [number, number]
 }
+/** Sleep settings for one plan (src/life/sleep.ts), in minutes from local midnight of the plan's date (may pass 1440).
+ *  Given times are used as they are: no random minutes. exact: no weekend lie-in either. nap: overrides the sheet's. */
+export interface PlanOverride { bedMin?: number; wakeMin?: number; nextWakeMin?: number; exact?: boolean; nap?: boolean }
 
 const { GENERIC, BREAKFAST, LUNCH, DINNER } = X
 
@@ -32,22 +37,35 @@ export function lately(s: Sheet, key: string): DayPlan['lately'] {
 
 function dayRng(s: Sheet, key: string) { return rng(s.seed ^ hash('day:' + key)) }
 
-export function wakeAt(s: Sheet, key: string): number {
+/** Her wake on that day from the hatch answer, in minutes from midnight of its date: a few random minutes, a lie-in on weekends. */
+export function wakeMinOf(s: Sheet, key: string, exact = false): number {
+  if (exact) return s.wakeMin
   const r = dayRng(s, key)
   const dow = new Date(midnightOf(key)).getDay()
   let m = s.wakeMin - 15 + Math.floor(r() * 50)
   if ((dow === 0 || dow === 6) && s.traits.lazy >= 40) m += 30 + Math.floor(r() * 40)
-  return at(key, m)
+  return m
+}
+export function wakeAt(s: Sheet, key: string, exact = false): number { return at(key, wakeMinOf(s, key, exact)) }
+
+/** Her usual hours start between 5:00 and 12:00; for other hours meals and the message window move with her wake. */
+export function hoursShift(wakeMin: number): number {
+  return wakeMin >= 5 * 60 && wakeMin <= 12 * 60 ? 0 : wakeMin - 8 * 60
 }
 
-export function planDay(s: Sheet, key: string): DayPlan {
+export function planDay(s: Sheet, key: string, ov?: PlanOverride | null): DayPlan {
   const r = dayRng(s, key)
   r(); r() // the draws wakeAt used
-  const wake = wakeAt(s, key)
   const nextKey = keyAfter(key)
-  const nextWake = wakeAt(s, nextKey)
+  const wake = ov?.wakeMin != null ? at(key, ov.wakeMin) : wakeAt(s, key, ov?.exact)
+  const nextWake = ov?.nextWakeMin != null ? at(nextKey, ov.nextWakeMin) : wakeAt(s, nextKey, ov?.exact)
   const sick = r() < 1 / 35
-  const sleep = at(key, s.sleepMin - 20 + Math.floor(r() * 45) - (sick ? 60 : 0))
+  const jitter = Math.floor(r() * 45)
+  let sleep = ov?.bedMin != null ? at(key, ov.bedMin) : at(key, s.sleepMin - (ov?.exact ? 0 : 20 - jitter) - (sick ? 60 : 0))
+  // a schedule that just changed can leave a short day: at least an hour up, and bed before the next wake
+  sleep = Math.max(Math.min(sleep, nextWake - 60 * MIN), Math.min(wake + 60 * MIN, nextWake - 60 * MIN))
+  const shift = hoursShift(Math.round((wake - at(key, 0)) / MIN))
+  const napper = ov?.nap ?? s.napper
   const lat = lately(s, key)
   // pool items are zh-CN keys: translated first, then the slots filled (same draws in every language)
   const lang = sheetLang(s)
@@ -85,17 +103,17 @@ export function planDay(s: Sheet, key: string): DayPlan {
     push(25 + Math.floor(r() * 20), 'eat', sick ? tFor(lang, X.sickMeal, vars) : tFor(lang, '{Meal}{what}', { ...vars, what: tr(pick(r, pool)) }), { meal: name })
   }
   const cooks = s.hobbies.includes('cook') ? 0.6 : 0.2
-  const lunchAt = Math.max(at(key, 11 * 60 + 45 + Math.floor(r() * 50)), wake + 150 * MIN)
-  const dinnerAt = at(key, 18 * 60 + Math.floor(r() * 60))
+  const lunchAt = Math.max(at(key, 11 * 60 + 45 + shift + Math.floor(r() * 50)), wake + 150 * MIN)
+  const dinnerAt = at(key, 18 * 60 + shift + Math.floor(r() * 60))
 
   push(15 + Math.floor(r() * 20), sick ? 'sick' : 'wake', sick ? X.wakeSick
     : s.quirks.some(q => q.includes(X.cantGetUp)) ? pick(r, X.wakeLate) : pick(r, X.wake))
-  if (wake < at(key, 10 * 60) && !(s.traits.lazy >= 65 && r() < 0.4)) meal(X.breakfast, BREAKFAST, r() < cooks / 2)
+  if (wake < at(key, 10 * 60 + shift) && !(s.traits.lazy >= 65 && r() < 0.4)) meal(X.breakfast, BREAKFAST, r() < cooks / 2)
   const cookLunch = r() < cooks
   fillUntil(lunchAt - (cookLunch ? 30 * MIN : 0))
-  meal(wake >= at(key, 10 * 60) ? X.brunch : X.lunch, LUNCH, cookLunch)
-  if (s.napper || sick || r() < 0.15) push(30 + Math.floor(r() * 60), 'sleep', sick ? X.sickNap : X.nap, { asleep: true })
-  const snackAt = at(key, 15 * 60 + Math.floor(r() * 60))
+  meal(wake >= at(key, 10 * 60 + shift) ? X.brunch : X.lunch, LUNCH, cookLunch)
+  if (ov?.nap === false ? sick : napper || sick || r() < 0.15) push(30 + Math.floor(r() * 60), 'sleep', sick ? X.sickNap : X.nap, { asleep: true })
+  const snackAt = at(key, 15 * 60 + shift + Math.floor(r() * 60))
   if (t < snackAt) { fillUntil(snackAt); push(15 + Math.floor(r() * 15), 'snack', sick ? X.sickSnack : X.snack) }
   const cookDinner = r() < cooks
   fillUntil(dinnerAt - (cookDinner ? 35 * MIN : 0))
@@ -114,7 +132,8 @@ export function planDay(s: Sheet, key: string): DayPlan {
   const mr = r()
   const [moodBase, moodWord] = sick ? [35, tr(X.moods[0])] : mr < 0.12 ? [42, tr(X.moods[1])]
     : mr < 0.25 ? [78, X.moods[2]] : mr < 0.6 ? [62, X.moods[3]] : [68, X.moods[4]]
-  return { key, wake, sleep, nextWake, sick, moodBase, moodWord, blocks, lately: lat }
+  const window: [number, number] = [Math.max(wake + 45 * MIN, at(key, 9 * 60 + shift)), Math.min(sleep - 45 * MIN, at(key, 22 * 60 + 30 + shift))]
+  return { key, wake, sleep, nextWake, sick, moodBase, moodWord, blocks, lately: lat, window }
 }
 
 export function keyAfter(key: string): string {
