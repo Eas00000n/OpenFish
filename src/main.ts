@@ -8,6 +8,8 @@ import { createTools } from './tools/index.ts'
 import { createLife } from './life/index.ts'
 import { createSkills } from './skills/index.ts'
 import { createRooms } from './rooms/index.ts'
+import { getWeather } from './weather/index.ts'
+import { createWardrobe } from './weather/wardrobe.ts'
 import { createHub, type CoreHub, type PetHandle } from './core/hub.ts'
 import { setLang, t } from './i18n/index.ts'
 import type { App, ConfigStore, Hub } from './types.ts'
@@ -20,6 +22,11 @@ export function createApp(home = defaultHome(), opts: { quiet?: boolean; config?
   app.skills = createSkills(app)
   app.memory = createMemory(app)
   app.life = createLife(app)
+  // round 4: one weather service for the whole data folder ('weather' events go out on the main pet's bus), clothes per pet
+  const main = (opts.petId ?? 'main') === 'main'
+  app.weather = getWeather(opts.hub?.home ?? home, main ? { emit: (w) => app.bus.emit({ type: 'weather', weather: w }) } : {})
+  if (opts.hub) opts.hub.weather = app.weather
+  app.wardrobe = createWardrobe(app)
   const agent = createAgent(app)
   app.agent = agent
   if (!app.tools.get('recall_history')) app.tools.register(recallHistoryTool())
