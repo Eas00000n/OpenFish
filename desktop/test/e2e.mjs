@@ -9,7 +9,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { importPath, screenShot, win32 } from './platform.mjs'
+import { iconShots, importPath, screenRect, screenShot, win32 } from './platform.mjs'
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)))
 const root = resolve(here, '..')
@@ -131,12 +131,36 @@ if (win32) {
 }
 await look('navy', '2c-chat-navy')
 await look('light', '2d-light-again')
+if (win32) iconShots(shots) // the window's icon (title bar, taskbar, Alt-Tab)
+// her room next to the chat (layered picture, feed and gift tray) and the input box: no system scrollbar in it
+const roomPanel = page.locator('section.live').first()
+if (await roomPanel.count()) await roomPanel.screenshot({ path: join(shots, '2d-room.png') }).catch((e) => console.log('  房间截图失败 ' + e.message.slice(0, 80)))
+const box = await page.evaluate(() => { const ta = document.querySelector('textarea[id^="composer-"]'); return ta ? { bar: ta.offsetWidth - ta.clientWidth, overflowY: getComputedStyle(ta).overflowY } : null })
+check(!!box && box.bar === 0, '输入框里没有系统滚动条 ' + JSON.stringify(box))
+await page.locator('textarea[id^="composer-"]').first().screenshot({ path: join(shots, '2d-composer.png') }).catch(() => {})
+// statistics page
+const statsBtn = page.locator('.nav .nav-btn').filter({ hasText: /统计|Stats/ }).first()
+if (await statsBtn.count()) {
+  await statsBtn.click()
+  await sleep(1500)
+  await page.screenshot({ path: join(shots, '2h-stats.png') })
+  screenShot(join(shots, '2h-stats-screen.png'))
+  await page.locator('.nav .nav-btn').first().click()
+  await sleep(500)
+} else check(false, '导航栏上没有「统计」')
 const settingsBtn = page.locator('.nav .nav-btn').filter({ hasText: /设置|Settings/ }).first()
 if (await settingsBtn.count()) {
   await settingsBtn.click()
   await sleep(1200)
   await page.screenshot({ path: join(shots, '2e-settings.png') })
   screenShot(join(shots, '2e-settings-screen.png'))
+  const chatapps = page.locator('#s-chatapps')
+  if (await chatapps.count()) {
+    await chatapps.scrollIntoViewIfNeeded()
+    await sleep(800)
+    await page.screenshot({ path: join(shots, '2e-settings-chatapps.png') })
+    screenShot(join(shots, '2e-settings-chatapps-screen.png'))
+  } else check(false, '设置里没有「聊天软件」')
   const computer = page.locator('#s-computer')
   if (await computer.count()) {
     await computer.scrollIntoViewIfNeeded()
@@ -159,6 +183,7 @@ if (await contactBtn.count()) {
   await contactBtn.click()
   await page.locator('.contact .ct-links a').first().waitFor({ timeout: 10000 })
   await page.screenshot({ path: join(shots, '2g-contact.png') })
+  screenShot(join(shots, '2g-contact-screen.png'))
   await page.locator('.contact .ct-links a').nth(2).click()
   await sleep(1000)
   const after = await app.evaluate(({ BrowserWindow }) => ({ opened: globalThis.__opened, windows: BrowserWindow.getAllWindows().length, url: BrowserWindow.getAllWindows()[0].webContents.getURL() }))
@@ -190,6 +215,8 @@ const shown = await (async () => { for (let i = 0; i < 20; i++) { const m = /通
 // OPENFISH_DESKTOP_SESSION=1: run in the signed-in user's session (win-lan.mjs --desktop), where both must really show
 if (process.env.OPENFISH_DESKTOP_SESSION === '1') {
   check(tray?.bounds?.width > 0, '托盘图标在任务栏上 ' + JSON.stringify(tray?.bounds))
+  const scale = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().scaleFactor)
+  screenRect(join(shots, 'tray-icon.png'), tray?.bounds, scale)
   check(shown.startsWith('通知显示了'), '通知：' + shown)
 } else console.log(`  托盘图标位置 ${JSON.stringify(tray?.bounds)}，通知：${shown}（没有桌面时只记下来，不算检查）`)
 if (!badge) {

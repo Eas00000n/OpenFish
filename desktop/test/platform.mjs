@@ -107,3 +107,70 @@ $bmp.Save(${psq(file)}, [System.Drawing.Imaging.ImageFormat]::Png)`)
     return false
   }
 }
+
+/** Windows: the icons as the system shows them, into <dir>: each exe's own icon (installer, app) and the icon of our
+ * windows (title bar, taskbar, Alt-Tab). Never the screen around them. */
+export function iconShots(dir, exes = []) {
+  if (!win32) return []
+  mkdirSync(dir, { recursive: true })
+  try {
+    const only = process.env.OPENFISH_SHOT_ROOT
+    const out = ps(`Add-Type -AssemblyName System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class OfIcon {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern IntPtr GetClassLongPtr(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+'@
+[void][OfIcon]::SetProcessDPIAware()
+$n = 0
+foreach ($e in @(${exes.map(psq).join(', ') || "''"})) {
+  if (-not $e -or -not (Test-Path $e)) { continue }
+  $ic = [System.Drawing.Icon]::ExtractAssociatedIcon($e)
+  $ic.ToBitmap().Save((Join-Path ${psq(dir)} ('icon-' + [IO.Path]::GetFileNameWithoutExtension($e) + '.png')), [System.Drawing.Imaging.ImageFormat]::Png); $n++
+}
+if (${psq(only ?? '')}) {
+  $ids = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(${psq(resolve(only ?? '.') + '\\')}, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { [uint32]$_.ProcessId })
+  $hs = New-Object System.Collections.ArrayList
+  [void][OfIcon]::EnumWindows({ param($h, $l) if ([OfIcon]::IsWindowVisible($h)) { $p = [uint32]0; [void][OfIcon]::GetWindowThreadProcessId($h, [ref]$p); if ($ids -contains $p) { [void]$hs.Add($h) } }; $true }, [IntPtr]::Zero)
+  foreach ($h in $hs) {
+    $hi = [OfIcon]::SendMessage($h, 0x7F, [IntPtr]1, [IntPtr]::Zero) # WM_GETICON, ICON_BIG
+    if ($hi -eq [IntPtr]::Zero) { $hi = [OfIcon]::GetClassLongPtr($h, -14) }
+    if ($hi -ne [IntPtr]::Zero) { [System.Drawing.Icon]::FromHandle($hi).ToBitmap().Save((Join-Path ${psq(dir)} 'icon-window.png'), [System.Drawing.Imaging.ImageFormat]::Png); $n++; break }
+  }
+}
+$n`).trim()
+    console.log(`  图标 ${out} 个 -> ${dir}`)
+    return Number(out)
+  } catch (e) {
+    console.log('  图标没取到：' + String(e.message).slice(0, 200))
+    return 0
+  }
+}
+
+/** Windows, a real desktop only: a picture of one small rectangle of the screen (in points, scaled to pixels), for
+ * our tray icon: nothing outside that rectangle is taken. */
+export function screenRect(file, rect, scale = 1) {
+  if (!win32 || !rect?.width) return false
+  mkdirSync(dirname(file), { recursive: true })
+  const r = [rect.x, rect.y, rect.width, rect.height].map((v) => Math.round(v * scale))
+  try {
+    ps(`Add-Type -AssemblyName System.Drawing
+Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();' -Name Dpi -Namespace OfRect
+[void][OfRect.Dpi]::SetProcessDPIAware()
+$bmp = New-Object System.Drawing.Bitmap ${r[2]}, ${r[3]}
+[System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(${r[0]}, ${r[1]}, 0, 0, $bmp.Size)
+$bmp.Save(${psq(file)}, [System.Drawing.Imaging.ImageFormat]::Png)`)
+    console.log('  截图（只截这一小块）' + file)
+    return true
+  } catch (e) {
+    console.log('  截图失败：' + String(e.message).slice(0, 200))
+    return false
+  }
+}

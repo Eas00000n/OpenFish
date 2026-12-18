@@ -156,16 +156,17 @@ const STEPS = {
     if (exe) say(`安装包：${exe}，${(statSync(join(desktop, 'release', exe)).size / 1048576).toFixed(1)} MB`)
     return ok && !!exe && existsSync(join(desktop, 'release', 'win-unpacked', 'OpenFish.exe'))
   },
-  smoke: () => appTest('smoke', 'node test/smoke-packaged.mjs release\\win-unpacked'),
+  // the packaged app's data folder has Chinese and a space in its path, like many people's user folders
+  smoke: () => appTest('smoke', 'node test/smoke-packaged.mjs release\\win-unpacked', 'smoke 大肥鱼的家'),
   e2e: () => appTest('e2e', 'node test/e2e.mjs'),
   multi: () => appTest('multi', 'node test/multi-pets.mjs'),
 }
 /** A test that starts the app with its own data folder in runs\<id>\<name>; the app's logs are kept in app-logs\<name>. */
-async function appTest(name, cmd) {
+async function appTest(name, cmd, folder = name) {
   // the dev build (desktop/out) comes from the dist step; without it in this run, build it first
   if (name !== 'smoke' && !existsSync(join(desktop, 'out', 'main.cjs')) && !(await all(['node scripts/build.mjs --web', desktop, {}, name]))) return false
-  const ok = await all([cmd, desktop, { E2E_DIR: join(run, name) }, name])
-  const logs = join(run, name, 'home', 'logs')
+  const ok = await all([cmd, desktop, { E2E_DIR: join(run, folder) }, name])
+  const logs = join(run, folder, 'home', 'logs')
   if (existsSync(logs)) cpSync(logs, join(run, 'app-logs', name), { recursive: true })
   return ok
 }

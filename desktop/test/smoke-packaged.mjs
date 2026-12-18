@@ -11,7 +11,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { appPids, importPath, packagedApp, quitApp, screenShot, sleep, win32 } from './platform.mjs'
+import { appPids, iconShots, importPath, packagedApp, quitApp, screenShot, sleep, win32 } from './platform.mjs'
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)))
 const { appPath, exe } = packagedApp(process.argv[2], here)
@@ -49,6 +49,8 @@ const waitFor = async (fn, ms = 20000) => { const end = Date.now() + ms; while (
 const replyAfter = (url, pet, ts) => waitFor(async () => (await call(url, `/api/messages?limit=20&pet=${pet}`)).body.find((m) => m.role === 'pet' && m.ts >= ts))
 
 check(ours().length === 0, '开始前没有在运行的 OpenFish')
+// the icons Windows shows for the app and for the installer next to it (release\OpenFish-<version>-win-x64.exe)
+if (win32 && !again) iconShots(shots, [exe, ...readdirSync(dirname(appPath)).filter((f) => /^OpenFish-.*-win-x64\.exe$/.test(f)).map((f) => join(dirname(appPath), f))])
 if (again) {
   const p = start()
   const url = await serverLine()
@@ -79,6 +81,15 @@ const sent = await call(url, '/api/messages', { text: '你好', images: [], clie
 const reply = await replyAfter(url, 'main', sent.body.ts)
 check(!!reply, '聊天有回复：' + (reply?.text ?? ''))
 
+// what the newer features keep in the data folder: token statistics (stats.db), chat-app accounts (channels.json, with
+// secrets: 0600 where there is such a thing, Windows has none and nothing may fail on it), the weather place
+const place = await call(url, '/api/weather/place', { place: { name: '杭州', lat: 30.27, lon: 120.15 } }, 'PUT')
+const chan = await call(url, '/api/channels/telegram?pet=main', { enabled: false, config: { token: '123456789:not-a-real-token' } }, 'PUT')
+const stats = await call(url, '/api/stats/tokens?days=7')
+check(place.status === 200 && chan.status === 200 && stats.status === 200, `天气地点、聊天软件、统计的接口都好用（${place.status} ${chan.status} ${stats.status}）` + (chan.status !== 200 ? ' ' + JSON.stringify(chan.body).slice(0, 120) : ''))
+check(stats.body?.total?.calls > 0 && stats.body.pets?.some((x) => x.petId === 'main'), '统计记下了她的调用：' + JSON.stringify(stats.body?.total))
+const files = ['stats.db', 'channels.json', 'weather.json'].map((f) => [f, existsSync(join(home, f))])
+check(files.every(([, ok]) => ok), '数据文件夹里有 ' + files.map(([f, ok]) => `${f}${ok ? '' : '（没有）'}`).join('、') + '：' + home)
 const comp = (await call(url, '/api/computer')).body
 check(comp?.browser?.ok === true, '她自己的浏览器可用 ' + JSON.stringify(comp?.browser))
 if (win32) check(comp?.desktop?.ok === false && comp.desktop.unsupported === true && /Windows/.test(comp.desktop.why), 'Windows 上「用真正的屏幕」明确说还没有：' + comp?.desktop?.why)
