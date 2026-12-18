@@ -113,7 +113,7 @@ async function mockSteps(page, L, lang, label) {
   }
   // disconnect asks first
   await tg.locator('button', { hasText: tl('断开并删除') }).click()
-  const dlg = page.locator('[role="dialog"]')
+  const dlg = page.locator('dialog[open], [role="dialog"], [role="alertdialog"]').first()
   await dlg.waitFor()
   check((await text(dlg)).includes(tl('解除配对')) || (await text(dlg)).includes('Telegram'), `${label}：断开之前先问`)
   await shot(page, `${L}-2-ask-remove`)

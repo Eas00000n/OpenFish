@@ -54,3 +54,5 @@
 .via-wechat i { background: #2b9a57; }
 .ch-code-form { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
 .ch-code-form input { width: 9em; font: 600 1.1rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .12em; }
+/* a form error sits under the fields, not in the middle of an empty box */
+.ch-card .state.error { padding: 2px 0; margin: 6px 0 10px; text-align: start; min-height: 0; }
