@@ -140,6 +140,8 @@ export interface ChannelDefinition {
   validate?(config: Record<string, string | boolean>, lang: Lang): string | null
   /** Short fingerprint of the account (e.g. bot id from the token) so the manager can refuse the same bot on two pets. */
   accountKey?(config: Record<string, string | boolean>): string | null
+  /** A link that sends the pairing code by itself (Telegram: https://t.me/<bot>?start=<code>); botName as given to ctx.setStatus. */
+  pairLink?(botName: string, code: string): string | null
   create(ctx: ChannelContext): ChannelAdapter
 }
 
