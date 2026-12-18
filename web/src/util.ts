@@ -1,24 +1,5 @@
-import type { PetProfile, PetStatus } from './api.ts'
+import type { PetProfile } from './api.ts'
 import { t, tk } from './i18n.ts'
-
-// ---------- art ----------
-const OUTFIT_SCENES = new Set(['anime', 'cook', 'eat', 'game_pc', 'game_tv', 'music', 'phone', 'plant', 'snack', 'sticker', 'tidy', 'window'])
-const PJ_SCENES = new Set(['sleep', 'wake', 'sick', 'grumpy'])
-const ALIASES: Record<string, string> = {
-  game: 'game_tv', pcgame: 'game_pc', work: 'game_pc', browse: 'game_pc', read: 'window', knit: 'window', daydream: 'window',
-  walk: 'window', chat: 'phone', journal: 'sticker', draw: 'sticker', drama: 'anime', nap: 'sleep', doze: 'sleep',
-}
-
-export function sceneFor(status: PetStatus | null, now = new Date(), whale = true): string {
-  if (!whale) return '/art/scenes/room.webp'
-  let a = status?.asleep ? 'sleep' : (status?.activity || 'room')
-  a = ALIASES[a] ?? a
-  if (PJ_SCENES.has(a)) return `/art/scenes/${a}-pj.webp`
-  if (!OUTFIT_SCENES.has(a)) return '/art/scenes/room.webp'
-  const m = now.getMonth()
-  const cold = m >= 10 || m <= 2
-  return `/art/scenes/${a}-${cold ? 'snowcape' : 'tophat'}.webp`
-}
 
 export const STICKERS: [string, string][] = Object.entries({
   hi: tk('打招呼'), morning: tk('早安'), night: tk('晚安'), hug: tk('抱抱'), love: tk('喜欢'), bixin: tk('比心'), haha: tk('笑死'), giggle: tk('偷笑'),

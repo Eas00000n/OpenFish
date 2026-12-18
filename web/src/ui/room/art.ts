@@ -104,3 +104,12 @@ export function footOrigin(a: LiveArt, k: string, w: number, h: number): string 
   const c = cover(ly.ar, w, h)
   return `${(ly.foot[0] * c.iw - c.ox).toFixed(1)}px ${(ly.foot[1] * c.ih - c.oy).toFixed(1)}px`
 }
+
+/** Her picture for a small window (the group's windows): room + her, or null for the empty room with her avatar. */
+export function scenePic(a: LiveArt | null | undefined, status: PetStatus | null, whale: boolean, now = new Date()): { bg: string; me: string } | null {
+  if (!a || !(status?.outfit ? status.outfit.art : whale)) return null
+  const sc = sceneOf(status)
+  const k = pick(a, sc, isPj(sc) ? '' : status?.outfit?.art ?? monthArt(now))
+  if (!k) return null
+  return a.flat.has(k) || !a.lay[k] ? { bg: url(k), me: '' } : { bg: url(k, 'bg'), me: url(k, 'base') }
+}

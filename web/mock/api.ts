@@ -132,7 +132,7 @@ function petSay(text: string, sticker?: string, proactive?: boolean, extra?: Par
 }
 
 // ---------- a pretend activity: frames from the room art, remarks in the chat ----------
-const FRAMES = ['/art/scenes/phone-tophat.webp', '/art/scenes/anime-tophat.webp', '/art/scenes/game_pc-tophat.webp', '/art/scenes/window-tophat.webp']
+const FRAMES = ['/art/live/phone-tophat.bg.webp', '/art/live/anime-tophat.bg.webp', '/art/live/game_pc-tophat.bg.webp', '/art/live/window-tophat.bg.webp']
 const REMARKS = ['这个小狗被洗澡的表情也太委屈了', '又是做饭的，看饿了', '这个舞我看了三遍还是没学会', '评论区比视频还好笑', '刷到一个讲深海鱼的，有一条长得好像我']
 let actTimer: ReturnType<typeof setInterval> | null = null
 function emitAct() { if (current) emit({ type: 'activity', activity: { ...current } }) }
@@ -346,7 +346,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     const a = current
     later(1500, () => {
       if (current !== a) return
-      if (a.kind === 'douyin' && process.env.MOCK_LOGIN !== '0') { a.state = 'waiting_user'; a.note = '抖音要先登录。在她的窗口里，用手机抖音扫一下二维码，登好了点「我弄好了，继续」。'; a.frame = '/art/scenes/phone-snowcape.webp?f=0'; emitAct() }
+      if (a.kind === 'douyin' && process.env.MOCK_LOGIN !== '0') { a.state = 'waiting_user'; a.note = '抖音要先登录。在她的窗口里，用手机抖音扫一下二维码，登好了点「我弄好了，继续」。'; a.frame = '/art/live/phone-snowcape.bg.webp?f=0'; emitAct() }
       else runAct()
     })
     return json(res, a), true

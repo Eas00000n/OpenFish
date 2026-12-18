@@ -10,7 +10,8 @@ import { Composer, type Member } from './Composer.tsx'
 import { Viewer, Dialog } from './Viewer.tsx'
 import { Divider, DIVIDER_GAP, GROUP_GAP, MsgBody, ReopenLive, SendState, Thought, TypingDots, useTimelineScroll } from './Chat.tsx'
 import { RoomAvatar, roomName } from './Convos.tsx'
-import { hm, isWhale, petName, sceneFor } from '../util.ts'
+import { hm, isWhale, petName } from '../util.ts'
+import { scenePic, useLiveArt } from './room/art.ts'
 import { coarsePointer } from '../util.ts'
 import { statusLine } from './Live.tsx'
 import { onBack } from '../back.ts'
@@ -242,12 +243,14 @@ function Window({ id, now, typing, tone }: { id: string; now: number; typing: bo
   const profile = useStore(() => profileOf(id))
   const status: PetStatus | null = useStore(s => s.per[id]?.status ?? s.pets.find(p => p.id === id)?.status ?? null)
   const name = petName(profile)
-  const whale = isWhale(profile)
+  const pic = scenePic(useLiveArt(), status, isWhale(profile), new Date(now))
+  const whale = !!pic
   return (
     <li className={'window tone-' + tone + (status?.asleep ? ' asleep' : '') + (typing ? ' typing' : '')}>
       <button type="button" className="window-btn" onClick={() => openPet(id)} aria-label={t('{line}。点一下和她单独聊', { line: statusLine(name, status) })}>
         <span className={'window-pane ' + (status?.asleep ? 'night' : dayPhase(new Date(now)))}>
-          <img src={sceneFor(status, new Date(now), whale)} alt="" loading="lazy" draggable={false} />
+          <img src={pic?.bg ?? '/art/scenes/room.webp'} alt="" loading="lazy" draggable={false} />
+          {pic?.me && <img src={pic.me} alt="" loading="lazy" draggable={false} />}
           {!whale && <span className="window-guest"><Avatar profile={profile} size={40} /></span>}
           <i className="window-tint" />
           {typing && <span className="window-dots" aria-hidden="true"><i /><i /><i /></span>}
