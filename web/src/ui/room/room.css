@@ -1,0 +1,66 @@
+/* Her room, round 4 (SPEC4 §7): the stage that reacts, the feed/gift tray, the meters with words, the wardrobe. */
+
+/* ---------- the tray (also in the chat composer) ---------- */
+.care-tray { --tile: 52px; position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.care-head { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; min-width: 0; }
+.care-tabs { display: flex; gap: 4px; min-width: 0; }
+.care-tabs button {
+  border: 0; background: none; padding: 5px 10px; border-radius: 99px; font-size: .9375rem; font-weight: 600; color: var(--text-2);
+  white-space: nowrap; -webkit-tap-highlight-color: transparent;
+}
+.care-tabs button:hover { color: var(--text); background: var(--surface-2); }
+.care-tabs button[aria-selected="true"] { color: var(--accent-text); background: var(--accent-soft); }
+.belly { display: inline-flex; align-items: center; gap: 4px; font-size: .8125rem; color: var(--text-2); white-space: nowrap; }
+.belly em { font-style: normal; margin-right: 3px; }
+.belly i { width: 9px; height: 13px; border: 1.5px dashed var(--line-strong); border-radius: 50%; transform: rotate(18deg); transition: background-color .25s, border-color .25s; }
+.belly i:nth-of-type(even) { transform: rotate(-14deg); }
+.belly i.on { background: var(--raised); border: 1.5px solid var(--text); }
+[data-theme="dark"] .belly i.on, [data-theme="navy"] .belly i.on { background: #fffdf6; border-color: #fffdf6; }
+.belly i.pop { animation: grain .4s ease-out; }
+@keyframes grain { 40% { transform: scale(1.5) rotate(0); } }
+.care-tray[data-tab="gift"] .belly { visibility: hidden; }
+.care-panels { display: grid; min-width: 0; }
+.care-panels > .care-grid { grid-area: 1 / 1; }
+.care-grid[hidden] { display: grid; visibility: hidden; }
+.care-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px 4px; align-content: start; min-width: 0; }
+.care-item {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; padding: 4px 2px 2px; border: 0; border-radius: 12px;
+  background: none; color: var(--text); font-size: .8125rem; line-height: 1.25; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.care-item:disabled { cursor: progress; }
+.care-tile {
+  display: grid; place-items: center; width: var(--tile); height: var(--tile); border-radius: 15px 13px 16px 12px; background: #fffdf6;
+  box-shadow: 0 0 0 1.5px rgba(39, 48, 92, .14), 2px 3px 0 rgba(3, 8, 30, .16); transform: rotate(-4deg); transition: transform .16s ease-out, opacity .16s;
+}
+[data-theme="dark"] .care-tile, [data-theme="navy"] .care-tile { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .1), 2px 3px 0 rgba(0, 0, 0, .45); }
+.care-item:nth-child(even) .care-tile { transform: rotate(3deg); }
+.care-item:nth-child(3n) .care-tile { transform: rotate(-1.5deg); }
+@media (hover: hover) { .care-item:hover .care-tile { transform: translateY(-3px) rotate(0); } }
+.care-item:active .care-tile { transform: scale(.93); }
+.care-item.gone .care-tile { opacity: 0; transform: scale(.5); transition: none; }
+.care-item.pending .care-tile { animation: carewait .9s ease-in-out infinite; }
+@keyframes carewait { 50% { transform: translateY(-4px) rotate(4deg); } }
+.care-ico { width: 72%; height: 72%; display: block; user-select: none; }
+.care-ico.emoji { display: grid; place-items: center; font-size: calc(var(--tile) * .5); line-height: 1; width: auto; height: auto; }
+.care-name { max-width: 100%; overflow-wrap: anywhere; text-align: center; color: var(--text-2); }
+.care-item .cnt {
+  position: absolute; top: -2px; left: calc(50% + 12px); min-width: 24px; padding: 1px 6px 2px; font-size: .75rem; font-style: normal; font-weight: 650; line-height: 1.2;
+  color: #27305c; background: #ffe9a3; border: 1.5px solid #27305c; border-radius: 12px 14px 11px 15px; transform: rotate(8deg); white-space: nowrap; pointer-events: none;
+}
+.care-item .cnt:empty { display: none; }
+.care-item .cnt.pop { animation: cnt .4s ease-out; }
+@keyframes cnt { 40% { transform: rotate(8deg) scale(1.35); } }
+.care-empty { margin: 4px 0; font-size: .875rem; }
+.care-tray.chat { --tile: 46px; }
+.care-tray.chat .care-grid { grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); }
+
+/* the sticker on its way to her (lives in <body>, above everything) */
+.morsel { position: fixed; z-index: 60; margin: 0; pointer-events: none; will-change: transform; display: grid; place-items: center; border-radius: 15px 13px 16px 12px;
+  background: #fffdf6; box-shadow: 0 0 0 1.5px rgba(39, 48, 92, .14), 3px 6px 0 rgba(3, 8, 30, .28); }
+.morsel img { width: 72%; height: 72%; }
+.morsel span { font-size: 26px; line-height: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .care-tile, .care-item:hover .care-tile { transition: none; }
+  .belly i.pop, .care-item .cnt.pop, .care-item.pending .care-tile { animation: none; }
+}
