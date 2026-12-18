@@ -76,6 +76,10 @@ test('in chat: 「以后 11 点半睡，7 点起」 and 「今晚 1 点睡」 go
     const toolMsg = mock.requests.at(-1)!.body.messages.filter((m: any) => m.role === 'tool').at(-1)
     assert.match(toolMsg.content, /以后每天 23:30 睡，7:00 起/)
     assert.ok(b.events.some((e) => e.type === 'status'), 'the panel hears of it')
+    // she can read it back, with the weather place
+    const own = await b.app.tools.get('openfish_settings')!.run({}, { app: b.app, turnId: 't', signal: new AbortController().signal })
+    assert.match(own.text, /作息：每天 23:30 睡，07:00 起/)
+    assert.match(own.text, /天气看的地方：还没设/)
     // it holds: tonight at 23:30, tomorrow at 07:00, the night after too
     assert.equal(hm(b.life.plan().sleep), '23:30')
     assert.equal(hm(b.life.plan().nextWake), '07:00')
