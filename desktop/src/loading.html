@@ -8,7 +8,8 @@
   body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #ffffff; color: #333; text-align: center; padding: 0 24px; box-sizing: border-box; }
   body.dark { background: #171717; color: #ddd; }
   body.navy { background: #071330; color: #dbe6ff; }
-  .whale { font-size: 56px; animation: b 2.4s ease-in-out infinite; }
+  .whale { line-height: 0; animation: b 2.4s ease-in-out infinite; }
+  .whale .logo { filter: drop-shadow(0 3px 8px rgba(0, 0, 0, .18)); }
   @keyframes b { 50% { transform: translateY(-6px) } }
   #err { max-width: 520px; white-space: pre-wrap; display: none; }
   body.error .whale { animation: none; }
@@ -17,7 +18,7 @@
 </style>
 </head>
 <body>
-  <div class="whale">🐋</div>
+  <div class="whale"><!--logo--><svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72"><defs><clipPath id="lcl"><rect x="2.25" y="2.25" width="67.5" height="67.5" rx="13.5"/></clipPath></defs><g clip-path="url(#lcl)"><svg x="2.25" y="2.25" width="67.5" height="67.5" viewBox="0 0 100 100"><!-- A plump white whale on a soft sky tile: one body, a round tail, an eye, a little spout. --><defs><linearGradient id="lbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a3cdff"/><stop offset="1" stop-color="#609ef1"/></linearGradient></defs><rect width="100" height="100" fill="url(#lbg)"/><g transform="translate(50 52) scale(.92) translate(-54 -50)"><g fill="#fff"><path d="M13 58C13 42 26 33 43 33C57 33 66 40 70 48C72 52 76 56 78 60C80 70 70 76 60 78C54 79 49 79 43 79C26 79 13 72 13 58Z"/><path d="M62 54C70 51 74 47 76.5 42L83.5 42C83.5 53 81 61 75 68Z"/><circle cx="80" cy="41" r="4"/><ellipse cx="73" cy="37" rx="8" ry="4.8" transform="rotate(32 73 37)"/><ellipse cx="87" cy="37" rx="8" ry="4.8" transform="rotate(-32 87 37)"/><path d="M36 30C36 25 34 21 30 19M36 30C36 25 38 21 42 19" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/></g><circle cx="27" cy="54" r="3.4" fill="#2f63b9"/><ellipse cx="30" cy="62" rx="4.2" ry="2.5" fill="#ffb4c3"/></g></svg></g><rect x="2.75" y="2.75" width="66.5" height="66.5" rx="13" fill="none" stroke="#000" stroke-opacity="0.12"/></svg><!--/logo--></div>
   <div id="wait">正在叫醒她……</div>
   <div id="err"></div>
 <script>

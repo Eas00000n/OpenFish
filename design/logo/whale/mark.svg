@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- the whale alone (menu bar): the eye is a hole -->
+  <g transform="translate(50 52) scale(1.32) translate(-51 -55)">
+    <path d="M13 58C13 42 26 33 43 33C57 33 66 40 70 48C72 52 76 56 78 60C80 70 70 76 60 78C54 79 49 79 43 79C26 79 13 72 13 58ZM27 50.5A3.6 3.6 0 1 0 27.01 50.5Z" fill-rule="evenodd"/>
+    <path d="M62 54C70 51 74 47 76.5 42L83.5 42C83.5 53 81 61 75 68Z"/>
+      <circle cx="80" cy="41" r="4"/>
+    <ellipse cx="73" cy="38" rx="8.5" ry="5.2" transform="rotate(32 73 38)"/>
+    <ellipse cx="87" cy="38" rx="8.5" ry="5.2" transform="rotate(-32 87 38)"/>
+  </g>
+</svg>
