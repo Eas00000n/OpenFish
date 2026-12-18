@@ -26,7 +26,7 @@ const qq: ChannelDefinition = {
     const t = (zh: string) => tFor(lang, zh)
     return {
       title: t('QQ'),
-      intro: t('用 QQ 官方的机器人跟她聊：她会作为一个机器人出现在你的 QQ 消息列表里，文字和图片都能互相发。') + ' ' +
+      intro: t('用 QQ 官方的机器人跟她聊：她会作为一个机器人出现在你的 QQ 消息列表里，文字和图片都能互相发。') + (lang === 'en' ? ' ' : '') +
         t('QQ 的规矩：你发消息以后 1 小时内她能回你；她想先找你时，QQ 可能会拦下来（你也可以在机器人资料卡里关掉「主动消息」）。'),
       steps: [
         { text: t('用电脑浏览器打开 QQ 开放平台，用手机 QQ 扫码登录（第一次会自动注册，没实名的 QQ 号要先按提示实名）。'), link: { url: 'https://q.qq.com/', label: t('打开 QQ 开放平台') } },
