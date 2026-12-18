@@ -34,7 +34,7 @@ Experimental: it uses WeChat's official interface for AI assistants (WeChat Claw
 2. On the WeChat card in "{{ui:设置}} → {{ui:聊天软件}}" click "{{ui:扫码登录}}", scan the QR code on the screen with WeChat on the phone and confirm there. If the phone shows a few digits, type them into the box next to the QR code.
 3. Once connected click "{{ui:配对}}" and send the 6 digits in the one-to-one chat with ClawBot in WeChat.
 WeChat's rules: you can only write within a day after their last WeChat message, at most 10 messages each time, so don't say too much at once. Beyond that, what you want to say first stays in OpenFish (the card says why) until they write to you in WeChat again. No group chats. Pictures work both ways; of voice messages you only get WeChat's own transcript; files and videos can't be opened.
-- "The WeChat login has expired": ask them to click "{{ui:扫码登录}}" and scan again; the pairing stays.
+- "The WeChat login has expired": ask them to click "{{ui:扫码登录}}" and scan again; if WeChat then treats them as a stranger, pair once more.
 - Can't reach WeChat's servers: check the network, or fill in a proxy under "{{ui:高级}}".
 
 ## Can't connect
