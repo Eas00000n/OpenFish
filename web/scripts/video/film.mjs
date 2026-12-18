@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { cpus } from 'node:os'
-import { FPS, BEAT_FRAMES, FILM, SHORT } from './shots.mjs'
+import { FPS, BEAT_FRAMES, FILM, SHORT, CUT90 } from './shots.mjs'
 import { music, effects, mixdown, SR } from './sound.mjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
@@ -334,7 +334,8 @@ export function measure(file) {
 }
 
 /** Music + effects → wav → two-pass loudness normalisation to −16 LUFS, true peak under −1.5 dBTP. */
-function makeSound(tl, wavOut) {
+function makeSound(tl, wavOut, { quiet = false } = {}) {
+  if (quiet) return quietSound(tl, wavOut)
   const dur = tl.frames / FPS
   const barF = BEAT_FRAMES * 4
   const energy = tl.acts.map((a) => [Math.round(a.f0 / barF), a.energy])
@@ -362,7 +363,28 @@ function makeSound(tl, wavOut) {
   return { events, first: m }
 }
 
-export async function makeFilms({ work, clips, root, chapter, short, long }) {
+// No music: only the interface sounds that mark a moment (her tap, food landing, a new outfit, hatching, waking up,
+// a message arriving, the logo), soft, with silence between; peaks set to about -15 dBFS, no loudness normalising.
+const QUIET = { logo: 0.8, tap: 1, land: 1, nope: 1, shimmer: 1, hatch: 1, wake: 1, notify: 1, send: 0.7 }
+function quietSound(tl, wavOut) {
+  const dur = tl.frames / FPS
+  const events = soundEvents(tl).filter((e) => QUIET[e.type]).map((e) => ({ ...e, gain: (e.gain ?? 1) * QUIET[e.type] }))
+  // one sound per moment: drop a sound that comes within 0.6 s of the one before it
+  const kept = []
+  for (const e of events.sort((a, b) => a.t - b.t)) if (!kept.length || e.t - kept.at(-1).t > 0.6) kept.push(e)
+  const fx = effects(dur, kept)
+  let peak = 0
+  for (const b of [fx.L, fx.R]) for (let i = 0; i < b.length; i++) peak = Math.max(peak, Math.abs(b[i]))
+  const g = Math.pow(10, -15 / 20) / (peak || 1)
+  const raw = wavOut.replace(/\.wav$/, '.raw.wav')
+  mixdown(raw, dur, { L: [], R: [] }, fx, { fadeIn: 0.05, fadeOut: 0.6, musicGain: 0, fxGain: g })
+  ff(['-i', raw, '-af', 'aresample=48000', '-c:a', 'pcm_s24le', wavOut])
+  rmSync(raw, { force: true })
+  writeFileSync(wavOut.replace(/\.wav$/, '.events.json'), JSON.stringify(kept.map((e) => ({ ...e, t: +e.t.toFixed(3) })), null, 0))
+  return { events: kept }
+}
+
+export async function makeFilms({ work, clips, root, chapter, short, long, cut }) {
   const out = join(work, 'film')
   mkdirSync(out, { recursive: true })
   const { loadPlaywright, launch } = await import('../browser.mjs')
@@ -370,8 +392,11 @@ export async function makeFilms({ work, clips, root, chapter, short, long }) {
   const browser = await launch(pw.chromium)
   const logoSvg = readFileSync(join(root, 'design/logo/whale/tile.svg'), 'utf8')
   const jobs = []
-  if (!short || long) jobs.push(['long', FILM, 'OpenFish 介绍视频.mp4'])
-  if (short || !long) jobs.push(['short', SHORT, 'OpenFish 介绍视频（短版）.mp4'])
+  if (cut) jobs.push(['cut90', CUT90, 'OpenFish 介绍视频 90秒.mp4'])
+  else {
+    if (!short || long) jobs.push(['long', FILM, 'OpenFish 介绍视频.mp4'])
+    if (short || !long) jobs.push(['short', SHORT, 'OpenFish 介绍视频（短版）.mp4'])
+  }
   try {
     for (const [name, list, title] of jobs) {
       const shots = list.map((s) => ({ ...s, clipsDir: clips }))
@@ -390,7 +415,7 @@ export async function makeFilms({ work, clips, root, chapter, short, long }) {
       await renderVideo(tl, video, { browser, logoSvg, range })
       console.log(`  picture in ${((Date.now() - t0) / 1000).toFixed(0)} s`)
       const wav = join(out, `${name}.wav`)
-      const { events } = makeSound(tl, wav)
+      const { events } = makeSound(tl, wav, { quiet: name === 'cut90' })
       const final = join(out, `${name}${range ? '-' + chapter : ''}.mp4`)
       const aIn = range ? ['-ss', String(range[0] / FPS), '-t', String((range[1] - range[0]) / FPS), '-i', wav] : ['-i', wav]
       ff(['-i', video, ...aIn, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-shortest', '-movflags', '+faststart', '-metadata', `title=${title.replace(/\.mp4$/, '')}`, final])

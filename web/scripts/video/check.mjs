@@ -11,7 +11,7 @@ export async function check({ work, file }) {
   const film = join(work, 'film')
   const out = join(work, 'check')
   mkdirSync(out, { recursive: true })
-  for (const name of file ? [file] : ['long', 'short']) {
+  for (const name of file ? [file] : ['long', 'short', 'cut90']) {
     const mp4 = name.endsWith('.mp4') ? name : join(film, `${name}.mp4`)
     if (!existsSync(mp4)) { console.log('no', mp4); continue }
     const base = join(out, name.replace(/\.mp4$/, '').split('/').pop())

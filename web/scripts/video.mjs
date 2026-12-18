@@ -7,6 +7,7 @@
 //   node web/scripts/video.mjs film            only cut, render and mix again from the recorded clips
 //   node web/scripts/video.mjs film --chapter=room   render one chapter alone (fast, for iterating)
 //   node web/scripts/video.mjs film --short    only the short cut
+//   node web/scripts/video.mjs film --cut      the 90-second cut: no music, a few soft interface sounds
 //   node web/scripts/video.mjs stills [--every=1] [--ids=a,b] [--short]   drawn stills of the cut on one sheet (no encoding)
 //   node web/scripts/video.mjs shots           write docs/showcase/video-shots.md from shots.mjs
 //   node web/scripts/video.mjs check           frames, contact sheet, spectrogram and loudness of the last film
@@ -59,7 +60,7 @@ if (cmd === 'record' || cmd === 'all') {
 
 if (cmd === 'film' || cmd === 'all') {
   const { makeFilms } = await import('./video/film.mjs')
-  await makeFilms({ work: WORK, clips, root, chapter: opt.chapter, short: !!opt.short, long: !!opt.long })
+  await makeFilms({ work: WORK, clips, root, chapter: opt.chapter, short: !!opt.short, long: !!opt.long, cut: !!opt.cut })
 }
 
 if (cmd === 'stills') {
