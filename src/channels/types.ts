@@ -58,7 +58,7 @@ export type InboundEvent =
 
 // ---------- what the manager asks an adapter to send ----------
 export interface ChannelButton { text: string; data: string } // data ≤ 60 ASCII chars, comes back in an 'action' event
-export interface OutImage { data: Buffer; mime: string; name: string }
+export interface OutImage { data: Buffer; mime: string; name: string; sticker?: boolean } // sticker: one of her stickers (webp); platforms with stickers may send it as one
 export interface SendOpts { replyTo?: string; buttons?: ChannelButton[][] }
 export interface Sent { messageId: string }
 
