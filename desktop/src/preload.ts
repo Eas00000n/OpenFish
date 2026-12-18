@@ -2,13 +2,15 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
 const mac = process.platform === 'darwin'
+const win32 = process.platform === 'win32'
 
 function mark() {
   const html = document.documentElement
   if (!html) return false
   html.dataset.shell = 'desktop'
   html.dataset.platform = process.platform
-  html.style.setProperty('--titlebar-inset', mac ? '32px' : '0px')
+  // macOS: room for the traffic lights; Windows: the strip the window buttons sit on (main.ts CAPTION_H + 1px line)
+  html.style.setProperty('--titlebar-inset', mac || win32 ? '32px' : '0px')
   // The window background follows the page theme, so nothing flashes on the next start.
   const report = () => {
     let pref: string | null = null

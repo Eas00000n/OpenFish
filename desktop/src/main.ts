@@ -21,8 +21,18 @@ const OUT = __dirname
 const ASSETS = join(OUT, 'assets')
 const HOME = process.env.OPENFISH_HOME || join(homedir(), '.openfish')
 const BG: Record<string, string> = { light: '#ffffff', dark: '#171717', navy: '#071330' }
+// Windows: the page draws its own title strip (web/src/styles.css, --surface / --text of each theme); the window
+// buttons sit on it as an overlay in the same colours. Height 31 + the strip's 1px line = --titlebar-inset 32px.
+const CAPTION: Record<string, { color: string; symbolColor: string }> = {
+  light: { color: '#f7f7f6', symbolColor: '#17181b' },
+  dark: { color: '#1d1d1d', symbolColor: '#efefef' },
+  navy: { color: '#06112c', symbolColor: '#f2f6ff' },
+}
+const CAPTION_H = 31
 
 app.setName('OpenFish')
+// Windows: notifications and the taskbar belong to the Start menu shortcut the installer made (same id as build.appId).
+if (win32) app.setAppUserModelId('app.openfish.desktop')
 if (process.env.OPENFISH_SHELL_DATA) app.setPath('userData', process.env.OPENFISH_SHELL_DATA)
 
 // ---------- small helpers ----------
@@ -68,12 +78,20 @@ function saveState(now = false) {
 const themeNow = () =>
   !state.themePref || state.themePref === 'system' || !state.theme ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : state.theme
 const bgNow = () => BG[themeNow()] ?? BG.light
+const captionNow = () => ({ ...(CAPTION[themeNow()] ?? CAPTION.light), height: CAPTION_H })
+/** Windows keeps 「开机时自动打开」 under the exe path plus its arguments: ask with the same ones it was set with. */
+const LOGIN_ARGS = win32 ? ['--hidden'] : undefined
+const openAtLoginNow = () => app.getLoginItemSettings(LOGIN_ARGS ? { args: LOGIN_ARGS } : undefined).openAtLogin
 
 // ---------- single instance ----------
+// `OpenFish --quit` asks the running copy to quit the normal way (Windows has no SIGTERM for that; tests and scripts use it).
+const quitRunning = process.argv.includes('--quit')
 if (!app.requestSingleInstanceLock()) {
   app.quit()
+} else if (quitRunning) {
+  app.exit(0) // nothing was running
 } else {
-  app.on('second-instance', () => showWindow())
+  app.on('second-instance', (_e, argv) => (argv.includes('--quit') ? app.quit() : showWindow()))
   void app.whenReady().then(boot)
 }
 
@@ -330,8 +348,29 @@ async function avatarImage(petId: string, avatar: string): Promise<Electron.Nati
 const unreadAll = () => pets.reduce((a, p) => a + (p.muted ? 0 : p.unread), 0) + rooms.reduce((a, r) => a + (r.muted ? 0 : r.unread), 0)
 function setBadge() {
   const n = unreadAll()
-  if (win32) win?.flashFrame(n > 0 && !win?.isFocused())
-  else app.setBadgeCount(n)
+  ;(globalThis as { __openfishUnread?: number }).__openfishUnread = n // tests read it where the system has no badge count
+  if (win32) {
+    // Windows: a red dot on the taskbar button and a flash while there is something unread
+    if (win && !win.isDestroyed()) {
+      win.setOverlayIcon(n > 0 ? redDot() : null, n > 0 ? t('OpenFish：{n} 条新消息', { n }) : '')
+      win.flashFrame(n > 0 && !win.isFocused())
+    }
+  } else app.setBadgeCount(n)
+}
+let dot: Electron.NativeImage | undefined
+/** A small red disc (32x32 BGRA) for the Windows taskbar overlay. */
+function redDot() {
+  if (dot) return dot
+  const s = 32, r = 13, buf = Buffer.alloc(s * s * 4)
+  for (let y = 0; y < s; y++)
+    for (let x = 0; x < s; x++) {
+      const d = Math.hypot(x + 0.5 - s / 2, y + 0.5 - s / 2)
+      const a = Math.max(0, Math.min(1, r + 0.5 - d)), ring = Math.max(0, Math.min(1, r + 2.5 - d)) - a
+      const i = (y * s + x) * 4
+      // B G R A, premultiplied: red inside, a thin white ring so it shows on dark taskbars
+      buf[i] = Math.round(0x3b * a + 255 * ring); buf[i + 1] = Math.round(0x30 * a + 255 * ring); buf[i + 2] = Math.round(0xff * a + 255 * ring); buf[i + 3] = Math.round(255 * (a + ring))
+    }
+  return (dot = nativeImage.createFromBitmap(buf, { width: s, height: s }))
 }
 /** Shows the window on one chat (the page follows #pet=<id> / #room=<id>). */
 function openChat(hash: string) {
@@ -342,10 +381,14 @@ function openChat(hash: string) {
 // ---------- window ----------
 function createWindow() {
   const s = validBounds(state.bounds)
+  // first start: 1120x780, but never bigger than the screen (small Windows laptops at 125-150 % have ~1100x650 to show)
+  const wa = screen.getPrimaryDisplay().workArea
+  const first = { width: Math.min(1120, wa.width - 24), height: Math.min(780, wa.height - 24) }
   win = new BrowserWindow({
-    ...(s ?? { width: 1120, height: 780 }),
+    ...(s ?? first),
     minWidth: 360, minHeight: 520, show: false, title: 'OpenFish', backgroundColor: bgNow(),
-    titleBarStyle: mac ? 'hiddenInset' : 'default', trafficLightPosition: mac ? { x: 14, y: 12 } : undefined,
+    // macOS: traffic lights over the page. Windows: no grey system title bar; the page's own strip with the window buttons on it.
+    ...(mac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 12 } } : win32 ? { titleBarStyle: 'hidden' as const, titleBarOverlay: captionNow() } : {}),
     autoHideMenuBar: !mac, icon: win32 ? join(ASSETS, 'icon.ico') : mac ? undefined : join(ASSETS, 'icon.png'),
     webPreferences: {
       preload: join(OUT, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -369,6 +412,15 @@ function createWindow() {
   win.on('resize', remember)
   win.on('move', remember)
   win.on('focus', () => setBadge())
+  if (win32) {
+    // the hidden title bar also hides the menu bar, so its keys are handled here
+    win.webContents.on('before-input-event', (e, i) => {
+      if (i.type !== 'keyDown' || !i.control || i.alt || i.meta) return
+      const k = i.key.toLowerCase()
+      if (k === 'q' && !i.shift) { e.preventDefault(); app.quit() }
+      else if (k === 'w' && !i.shift) { e.preventDefault(); win?.close() }
+    })
+  }
   win.on('close', (e) => {
     if (quitting) return
     e.preventDefault() // she stays alive in the tray and can write first
@@ -481,13 +533,14 @@ ipcMain.on('shell:theme', (e, theme: string, pref: string | null) => {
   state.theme = theme
   state.themePref = pref
   win?.setBackgroundColor(BG[theme])
+  if (win32) win?.setTitleBarOverlay(captionNow())
   saveState()
 })
-ipcMain.handle('shell:login:get', (e) => fromUs(e) && app.getLoginItemSettings().openAtLogin)
+ipcMain.handle('shell:login:get', (e) => fromUs(e) && openAtLoginNow())
 ipcMain.handle('shell:login:set', (e, on: boolean) => {
   if (!fromUs(e)) return false
   setOpenAtLogin(on)
-  return app.getLoginItemSettings().openAtLogin
+  return openAtLoginNow()
 })
 ipcMain.handle('shell:privacy', async (e, kind: string) => {
   if (!fromUs(e)) return false
@@ -518,7 +571,7 @@ ipcMain.handle('shell:her-browser', (e) => {
 })
 
 function setOpenAtLogin(on: boolean) {
-  app.setLoginItemSettings({ openAtLogin: !!on, args: win32 ? ['--hidden'] : undefined })
+  app.setLoginItemSettings({ openAtLogin: !!on, args: LOGIN_ARGS })
   updateTray()
   Menu.setApplicationMenu(buildMenu())
 }
@@ -528,7 +581,10 @@ function createTray() {
   const img = mac ? nativeImage.createFromPath(join(ASSETS, 'trayTemplate.png')) : nativeImage.createFromPath(join(ASSETS, win32 ? 'icon.ico' : 'tray.png'))
   if (mac) img.setTemplateImage(true)
   tray = new Tray(img)
-  if (!mac) tray.on('click', () => showWindow())
+  if (!mac) {
+    tray.on('click', () => showWindow())
+    tray.on('double-click', () => showWindow())
+  }
   updateTray()
 }
 
@@ -557,7 +613,7 @@ function updateTray() {
       label: pets.length > 1 ? t('暂停她们主动找你') : t('暂停她主动找你'), type: 'checkbox', checked: paused, enabled: !attached && !!serverUrl,
       click: () => void toggleProactive(!paused),
     },
-    { label: t('开机时自动打开'), type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => setOpenAtLogin(i.checked) },
+    { label: t('开机时自动打开'), type: 'checkbox', checked: openAtLoginNow(), click: (i) => setOpenAtLogin(i.checked) },
     { type: 'separator' },
     { label: t('退出 OpenFish'), click: () => app.quit() },
   )
@@ -587,7 +643,7 @@ function buildMenu() {
       submenu: [
         { label: t('关于 {name}', { name }), role: 'about' },
         { type: 'separator' },
-        { label: t('开机时自动打开'), type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => setOpenAtLogin(i.checked) },
+        { label: t('开机时自动打开'), type: 'checkbox', checked: openAtLoginNow(), click: (i) => setOpenAtLogin(i.checked) },
         { type: 'separator' },
         { label: t('隐藏 {name}', { name }), role: 'hide' },
         { label: t('隐藏其他'), role: 'hideOthers' },
@@ -600,7 +656,7 @@ function buildMenu() {
     template.push({
       label: t('文件'),
       submenu: [
-        { label: t('开机时自动打开'), type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => setOpenAtLogin(i.checked) },
+        { label: t('开机时自动打开'), type: 'checkbox', checked: openAtLoginNow(), click: (i) => setOpenAtLogin(i.checked) },
         { type: 'separator' },
         { label: t('关闭窗口'), accelerator: 'Ctrl+W', click: () => win?.close() },
         { label: t('退出'), accelerator: 'Ctrl+Q', click: () => app.quit() },

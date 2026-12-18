@@ -1,65 +1,131 @@
 // Smoke test of the packaged app (fuses forbid remote debugging, so no Playwright here): plain HTTP and process checks.
-// Usage: node test/smoke-packaged.mjs [release/mac-arm64/OpenFish.app]
-import { spawn, execFileSync } from 'node:child_process'
+// macOS and Windows: first start, hatch, chat, a second pet and a group, quit (nothing left running), start again with
+// everything still there, theme change survives, another port when ours is taken.
+// Usage: node test/smoke-packaged.mjs [release/mac-arm64/OpenFish.app | <Windows install folder or release/win-unpacked>]
+// SHOTS_DIR=<dir>: on Windows also pictures of the whole screen (window frame, taskbar, tray) along the way.
+// SMOKE_AGAIN=1 with the same E2E_DIR: after an uninstall and a new install, only checks that both pets and the group are
+// still there and that it quits cleanly.
+import { spawn } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, dirname, resolve } from 'node:path'
+import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { appPids, importPath, packagedApp, quitApp, screenShot, sleep, win32 } from './platform.mjs'
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)))
-const appPath = resolve(process.argv[2] ?? join(here, 'release/mac-arm64/OpenFish.app'))
-const exe = join(appPath, 'Contents/MacOS/OpenFish')
+const { appPath, exe } = packagedApp(process.argv[2], here)
 const base = process.env.E2E_DIR || mkdtempSync(join(tmpdir(), 'openfish-smoke-'))
 const home = join(base, 'home')
+const shots = process.env.SHOTS_DIR || join(base, 'shots')
 const PORT = Number(process.env.E2E_PORT || 5394)
+const again = process.env.SMOKE_AGAIN === '1'
 mkdirSync(home, { recursive: true })
-writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { port: PORT, lan: false } }))
+// Chinese UI whatever the system language (the Windows CI machine is English): the pictures must show Chinese text.
+if (!again) writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { port: PORT, lan: false }, ui: { language: 'zh-CN' } }))
 let fails = 0
 const check = (ok, what) => { console.log(`${ok ? '✓' : '✗'} ${what}`); if (!ok) fails++ }
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const { startMock } = await import(join(here, '../test/mock-llm.ts'))
+const { startMock } = await importPath(join(here, '../test/mock-llm.ts'))
 const mock = await startMock({ port: 0, quiet: true })
 const env = { ...process.env, OPENFISH_HOME: home, OPENFISH_SHELL_DATA: join(base, 'shell'), OPENFISH_BASE_URL: mock.url, OPENFISH_API_KEY: 'mock', OPENFISH_SHELL_NOFOCUS: '1', OPENFISH_WORKSPACE: join(base, 'files') }
-const ours = () => { try { return execFileSync('pgrep', ['-f', appPath]).toString().trim().split('\n').filter(Boolean).map(Number) } catch { return [] } }
+const ours = () => appPids(appPath)
+const desktopLog = () => (existsSync(join(home, 'logs/desktop.log')) ? readFileSync(join(home, 'logs/desktop.log'), 'utf8') : '')
 const serverLine = async () => {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 120; i++) {
     await sleep(250)
-    const log = existsSync(join(home, 'logs/desktop.log')) ? readFileSync(join(home, 'logs/desktop.log'), 'utf8') : ''
+    const log = desktopLog()
     const m = [...log.matchAll(/服务启动好了：(\S+)/g)].at(-1)
     if (m && log.lastIndexOf('服务启动好了') > log.lastIndexOf('[desktop] 启动')) return m[1]
   }
   return null
 }
 const start = (extra = {}) => spawn(exe, [], { env: { ...env, ...extra }, stdio: 'ignore' })
-async function quit(p) {
-  p.kill('SIGTERM')
-  for (let i = 0; i < 40 && ours().length; i++) await sleep(250)
-}
-const call = (url, path, body) => fetch(url + path, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', origin: url }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }))
+const quit = (p) => quitApp(p, exe, env, appPath)
+const call = (url, path, body, method) => fetch(url + path, { method: method ?? (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', origin: url }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }))
+const waitFor = async (fn, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await fn(); if (v) return v } catch {} await sleep(400) } return null }
+const replyAfter = (url, pet, ts) => waitFor(async () => (await call(url, `/api/messages?limit=20&pet=${pet}`)).body.find((m) => m.role === 'pet' && m.ts >= ts))
 
 check(ours().length === 0, '开始前没有在运行的 OpenFish')
+if (again) {
+  const p = start()
+  const url = await serverLine()
+  check(!!url, '重新安装以后启动 ' + url)
+  const pets = (await call(url, '/api/pets')).body ?? []
+  const rooms = (await call(url, '/api/rooms')).body ?? []
+  check(pets.length === 2 && pets.every((x) => x.onboarded), '卸载再装，两条鱼都还在：' + pets.map((x) => x.profile?.name).join('、'))
+  check(rooms.length === 1, '群也还在：' + rooms.map((r) => r.name).join('、'))
+  await sleep(3000)
+  screenShot(join(shots, 'packaged-5-after-reinstall.png'))
+  await quit(p)
+  check(ours().length === 0, '退出后没有残留进程')
+  await mock.close()
+  console.log(fails ? `\n${fails} 项没通过` : '\n全部通过')
+  process.exit(fails ? 1 : 0)
+}
 let p = start()
 let url = await serverLine()
 check(!!url && url.endsWith(':' + PORT), '打包后的 app 第一次启动，服务在 ' + url)
+await sleep(2500)
+screenShot(join(shots, 'packaged-1-first-run.png'))
+
+// first pet: hatch and chat
 const qs = (await call(url, '/api/onboarding')).body
-await call(url, '/api/onboarding', { answers: Object.fromEntries(qs.map((q) => [q.id, q.default ?? (q.options ? q.options[0].value : q.type === 'slider' ? q.min ?? 1 : '小明')])) })
+const hatched = await call(url, '/api/onboarding', { answers: Object.fromEntries(qs.map((q) => [q.id, q.default ?? (q.options ? q.options[0].value : q.type === 'slider' ? q.min ?? 1 : '小明')])) })
+check(hatched.status === 200, '孵出第一条 ' + (hatched.body?.profile?.name ?? hatched.status))
 const sent = await call(url, '/api/messages', { text: '你好', images: [], clientId: 's1' })
-let reply
-for (let i = 0; i < 40 && !reply; i++) { await sleep(500); reply = (await call(url, '/api/messages?limit=10')).body.find((m) => m.role === 'pet' && m.ts >= sent.body.ts) }
+const reply = await replyAfter(url, 'main', sent.body.ts)
 check(!!reply, '聊天有回复：' + (reply?.text ?? ''))
+
 const comp = (await call(url, '/api/computer')).body
-check(comp?.browser?.ok === true, '她自己的浏览器可用 ' + JSON.stringify(comp))
+check(comp?.browser?.ok === true, '她自己的浏览器可用 ' + JSON.stringify(comp?.browser))
+if (win32) check(comp?.desktop?.ok === false && comp.desktop.unsupported === true && /Windows/.test(comp.desktop.why), 'Windows 上「用真正的屏幕」明确说还没有：' + comp?.desktop?.why)
 const html = await fetch(url + '/').then((r) => r.text())
 check(html.includes('<div id="root"') || html.includes('<script'), '网页界面从 app 包里出来了')
-await quit(p)
-check(ours().length === 0, '退出（SIGTERM）后没有残留进程')
 
+// a second pet and a group
+const second = (await call(url, '/api/pets', {})).body
+await call(url, '/api/settings', { human: { proactive: 'off', debounceMs: 50, typingSpeed: 100 } }, 'PATCH')
+const hatched2 = await call(url, `/api/onboarding?pet=${second?.id}`, { answers: { name: '阿紫', userName: '小明' } })
+check(!!second?.id && hatched2.status === 200, '孵出第二条：' + (hatched2.body?.profile?.name ?? JSON.stringify(hatched2.body)))
+const sent2 = await call(url, `/api/messages?pet=${second.id}`, { text: '你是谁', images: [], clientId: 's2' })
+const reply2 = await replyAfter(url, second.id, sent2.body?.ts ?? 0)
+check(!!reply2, '第二条也会回：' + (reply2?.text ?? ''))
+const room = (await call(url, '/api/rooms', { name: '鱼塘', members: ['main', second.id] })).body
+await call(url, `/api/rooms/${room?.id}/messages`, { text: '大家晚上吃什么' })
+const roomReply = await waitFor(async () => (await call(url, `/api/rooms/${room.id}/messages`)).body.find((m) => m.from === 'main' || m.from === second.id), 40000)
+check(!!roomReply, '群里有人回：' + (roomReply?.text ?? ''))
+await sleep(1000)
+screenShot(join(shots, 'packaged-2-after-hatch.png'))
+
+await quit(p)
+check(ours().length === 0, '退出后没有残留进程')
+
+// start again: everything still there
 p = start()
 url = await serverLine()
 check(!!url, '第二次启动 ' + url)
+const pets = (await call(url, '/api/pets')).body ?? []
+const rooms = (await call(url, '/api/rooms')).body ?? []
+const history = (await call(url, '/api/messages?limit=50')).body ?? []
+check(pets.length === 2 && pets.some((x) => x.profile?.name === '阿紫') && pets.every((x) => x.onboarded), '两条鱼都还在：' + pets.map((x) => x.profile?.name).join('、'))
+check(rooms.length === 1 && rooms[0].name === '鱼塘', '群还在：' + rooms.map((r) => r.name).join('、'))
+check(history.some((m) => m.text === '你好') && history.some((m) => m.text === reply.text), `聊天记录还在（${history.length} 条）`)
+await sleep(3000)
+screenShot(join(shots, 'packaged-3-chat-light.png'))
+// the server's theme is what a device without its own choice shows: dark after the next start
+await call(url, '/api/settings', { ui: { theme: 'dark' } }, 'PATCH')
+await quit(p)
+check(ours().length === 0, '第二次退出后也没有残留进程')
+
+p = start()
+url = await serverLine()
+check(!!url, '第三次启动 ' + url)
+check((await call(url, '/api/boot')).body?.config?.ui?.theme === 'dark', '深色设置记住了')
+await sleep(3000)
+screenShot(join(shots, 'packaged-4-chat-dark.png'))
 await quit(p)
 
+// another port when ours is taken
 const blocker = createServer().listen(PORT, '127.0.0.1')
 await new Promise((r) => blocker.once('listening', r))
 p = start()
@@ -68,6 +134,7 @@ check(!!url && !url.endsWith(':' + PORT), '端口被占时换了一个 ' + url)
 await quit(p)
 blocker.close()
 check(ours().length === 0, '最后没有残留进程')
+if (fails) console.log('\n--- desktop.log（最后 40 行）---\n' + desktopLog().split('\n').slice(-40).join('\n'))
 await mock.close()
-console.log(fails ? `\n${fails} 项没通过` : '\n全部通过')
+console.log(fails ? `\n${fails} 项没通过` : '\n全部通过', '数据在', base)
 process.exit(fails ? 1 : 0)

@@ -34,7 +34,7 @@ function killTree(pid: number): void {
 export function runCommandTool(app: App): Tool {
   return {
     name: 'run_command',
-    description: '在工作区里运行一条终端命令，返回输出和退出码。每次都要主人同意。timeout 秒数默认 60，最多 600。',
+    description: '在工作区里运行一条终端命令，返回输出和退出码。每次都要主人同意。timeout 秒数默认 60，最多 600。' + (process.platform === 'win32' ? '这台电脑是 Windows，命令在 cmd.exe 里跑，不是 bash：用 dir、type、copy 这类命令，路径用反斜杠。' : ''),
     parameters: {
       type: 'object',
       properties: {

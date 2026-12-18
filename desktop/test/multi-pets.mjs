@@ -1,4 +1,4 @@
-// The desktop app (dev build) on an English Mac with three pets in three languages and a group: each answers as
+// The desktop app (dev build) on an English Mac (or English Windows) with three pets in three languages and a group: each answers as
 // herself, the group answers, the badge counts unread of non-muted pets and groups, rename, restart restores all.
 // Usage: node test/multi-pets.mjs   (mock model, throwaway data folder, port 5467)
 import { _electron as electron } from 'playwright-core'
@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { importPath } from './platform.mjs'
 const here = dirname(dirname(fileURLToPath(import.meta.url)))
 const root = dirname(here)
 const base = mkdtempSync(join(tmpdir(), 'openfish-multi-'))
@@ -14,7 +15,9 @@ let fails = 0
 const check = (ok, what) => { console.log(`${ok ? '✓' : '✗'} ${what}`); if (!ok) fails++ }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const waitFor = async (fn, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (await fn()) return true } catch {} await sleep(200) } return false }
-const { startMock } = await import(join(root, 'test/mock-llm.ts'))
+const { startMock } = await importPath(join(root, 'test/mock-llm.ts'))
+/** Unread on the dock badge; Windows has no badge count (a red dot on the taskbar button instead), the shell keeps the number. */
+const badgeOf = (app) => app.evaluate(({ app }) => (process.platform === 'win32' ? globalThis.__openfishUnread ?? 0 : app.getBadgeCount()))
 const mock = await startMock({ port: 0, quiet: true })
 const PORT = 5467
 mkdirSync(home, { recursive: true })
@@ -43,7 +46,7 @@ await api('POST', `/api/rooms/${room.id}/read`)
 // window hidden: unread of non-muted pets counts on the badge, a muted one does not
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
 await sleep(500)
-check((await app.evaluate(({ app }) => app.getBadgeCount())) === 0, 'badge 0 after reading everything')
+check((await badgeOf(app)) === 0, 'badge 0 after reading everything')
 await api('PATCH', '/api/pets/' + ids[2], { muted: true })
 await api('POST', '/api/messages?pet=' + ids[1], { text: '在吗' })
 await api('POST', '/api/messages?pet=' + ids[2], { text: 'hey' })
@@ -51,7 +54,7 @@ await waitFor(async () => (await api('GET', '/api/pets')).json.filter((p) => p.u
 await sleep(1500)
 const pets = (await api('GET', '/api/pets')).json
 const rooms = (await api('GET', '/api/rooms')).json
-const badge = await app.evaluate(({ app }) => app.getBadgeCount())
+const badge = await badgeOf(app)
 const want = pets.filter((p) => !p.muted).reduce((n, p) => n + p.unread, 0) + rooms.filter((r) => !r.muted).reduce((n, r) => n + r.unread, 0)
 check(badge > 0 && badge === want && pets.find((p) => p.muted).unread > 0, `badge ${badge} = unread of non-muted pets and groups (${pets.map((p) => p.profile?.name + ':' + p.unread + (p.muted ? '(muted)' : '')).join(' ')}, group ${rooms[0].unread})`)
 // rename, restart: all back

@@ -1,20 +1,21 @@
 // End-to-end check of the desktop app with the mock LLM and a throwaway data folder.
 // Usage: node test/e2e.mjs [path/to/OpenFish.app/Contents/MacOS/OpenFish]   (default: dev build via electron .)
+// macOS and Windows. SHOTS_DIR=<dir> keeps the pictures there (on Windows also of the whole screen: frame, taskbar, tray).
 // Steps: first run -> onboarding page shows, chat with the mock, close to tray (process stays), notification
 // path, quit (no process left), second start, port conflict (5210 busy -> another port), same-data detection.
 import { _electron as electron } from 'playwright-core'
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { execSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { importPath, screenShot, win32 } from './platform.mjs'
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)))
 const root = resolve(here, '..')
 const exe = process.argv[2]
 const base = process.env.E2E_DIR || mkdtempSync(join(tmpdir(), 'openfish-e2e-'))
-const shots = join(base, 'shots')
+const shots = process.env.SHOTS_DIR || join(base, 'shots')
 mkdirSync(shots, { recursive: true })
 const home = join(base, 'home')
 const shellData = join(base, 'shell')
@@ -25,7 +26,7 @@ const check = (ok, what) => {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const { startMock } = await import(join(root, 'test/mock-llm.ts'))
+const { startMock } = await importPath(join(root, 'test/mock-llm.ts'))
 const mock = await startMock({ port: 0, quiet: true })
 const env = {
   ...process.env, OPENFISH_HOME: home, OPENFISH_SHELL_DATA: shellData, OPENFISH_BASE_URL: mock.url, OPENFISH_API_KEY: 'mock',
@@ -34,7 +35,10 @@ const env = {
 // Owner's copy may use 5210; we pin our own port through the data folder's config.
 const PORT = Number(process.env.E2E_PORT || 5391)
 mkdirSync(home, { recursive: true })
-if (!existsSync(join(home, 'config.json'))) writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { port: PORT, lan: false } }))
+// Chinese UI whatever the system language (the Windows CI machine is English): the pictures must show Chinese text.
+if (!existsSync(join(home, 'config.json'))) writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { port: PORT, lan: false }, ui: { language: 'zh-CN' } }))
+/** Unread on the dock badge; Windows has no badge count (a red dot on the taskbar button instead), the shell keeps the number. */
+const badgeOf = (app) => app.evaluate(({ app }) => (process.platform === 'win32' ? globalThis.__openfishUnread ?? 0 : app.getBadgeCount()))
 
 const launch = (extraEnv = {}) =>
   electron.launch(exe ? { executablePath: exe, args: [], env: { ...env, ...extraEnv } } : { args: [here], cwd: here, env: { ...env, ...extraEnv } })
@@ -59,6 +63,7 @@ const shell = await page.evaluate(() => ({ shell: document.documentElement.datas
 check(shell.shell === 'desktop' && shell.api === 'object' && shell.node === 'undefined' && shell.proc === 'undefined', '桥接和隔离 ' + JSON.stringify(shell))
 check((await page.evaluate(() => window.openfishShell.openAtLogin.get())) === false, '开机自启默认关')
 await page.screenshot({ path: join(shots, '1-first-run.png') })
+screenShot(join(shots, '1-first-run-screen.png'))
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1004, 707))
 await sleep(800)
 const bounds = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds())
@@ -90,10 +95,55 @@ check(!!reply, '收到她的回复：' + (reply?.text ?? '').slice(0, 40))
 await sleep(1500)
 await page.screenshot({ path: join(shots, '2-chat.png') })
 
+// ---- 1b. how it looks: light, dark, settings (page pictures everywhere; whole-screen pictures on Windows)
+const look = async (theme, name) => {
+  await page.evaluate((th) => localStorage.setItem('openfish:theme', th), theme)
+  await page.reload()
+  await page.waitForLoadState('domcontentloaded')
+  await sleep(2000)
+  await page.screenshot({ path: join(shots, name + '.png') })
+  screenShot(join(shots, name + '-screen.png'))
+}
+if (win32) await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.showInactive(); w.moveTop() }) // in front for the screen pictures
+await look('light', '2a-chat-light')
+const chrome = await page.evaluate(() => {
+  const strip = document.querySelector('.shell-drag')
+  const cs = strip ? getComputedStyle(strip) : null
+  return { platform: document.documentElement.dataset.platform, inset: getComputedStyle(document.documentElement).getPropertyValue('--titlebar-inset').trim(), strip: cs ? [cs.display, cs.height, cs.backgroundColor] : null, font: getComputedStyle(document.body).fontFamily.slice(0, 60) }
+})
+console.log('  窗口顶部', JSON.stringify(chrome))
+if (win32) {
+  check(chrome.inset === '32px' && chrome.strip?.[0] === 'block' && chrome.strip?.[1] === '32px', 'Windows：页面自己画了 32px 的标题栏，窗口按钮在它上面 ' + JSON.stringify(chrome.strip))
+  const overlay = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMenuBarVisible())
+  check(overlay === false, 'Windows：没有灰色的系统菜单栏')
+}
+await look('dark', '2b-chat-dark')
+await look('navy', '2c-chat-navy')
+await look('light', '2d-light-again')
+const settingsBtn = page.locator('.nav .nav-btn').filter({ hasText: /设置|Settings/ }).first()
+if (await settingsBtn.count()) {
+  await settingsBtn.click()
+  await sleep(1200)
+  await page.screenshot({ path: join(shots, '2e-settings.png') })
+  screenShot(join(shots, '2e-settings-screen.png'))
+  const computer = page.locator('#s-computer')
+  if (await computer.count()) {
+    await computer.scrollIntoViewIfNeeded()
+    await sleep(800)
+    await page.screenshot({ path: join(shots, '2f-settings-computer.png') })
+    if (win32) {
+      const sw = await computer.evaluate((el) => { const rows = [...el.querySelectorAll('.toggle-row')]; const r = rows.find((x) => /真正的屏幕/.test(x.textContent)); return r ? { disabled: r.querySelector('input').disabled, text: r.textContent } : null })
+      check(sw?.disabled === true && /Windows/.test(sw.text), 'Windows：「让她用你真正的屏幕」是灰的，写着还没有 ' + (sw?.text ?? '').slice(0, 80))
+    }
+  }
+  await page.locator('.nav .nav-btn').first().click()
+  await sleep(500)
+}
+
 // ---- 2. close to tray: window hidden, server still answers, pet message while hidden -> notification + badge
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
 await sleep(800)
-const st = await app.evaluate(({ BrowserWindow, app }) => ({ visible: BrowserWindow.getAllWindows()[0]?.isVisible(), badge: app.getBadgeCount() }))
+const st = await app.evaluate(({ BrowserWindow }) => ({ visible: BrowserWindow.getAllWindows()[0]?.isVisible() }))
 check(st.visible === false, '关窗口后她还在托盘里（窗口隐藏，进程还在）')
 const still = await fetch(`http://localhost:${PORT}/api/status`).then((r) => r.status).catch((e) => String(e))
 check(still === 200 || still === 401 || still === 403, '关窗后服务还在 ' + still)
@@ -101,7 +151,7 @@ await api('/api/messages', { text: '在吗', images: [], clientId: 'e2e-2' })
 let badge = 0
 for (let i = 0; i < 40 && !badge; i++) {
   await sleep(500)
-  badge = await app.evaluate(({ app }) => (process.platform === 'win32' ? 1 : app.getBadgeCount()))
+  badge = await badgeOf(app)
 }
 check(badge > 0, '窗口不在前面时她回消息：角标 ' + badge)
 if (!badge) {

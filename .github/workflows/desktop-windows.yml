@@ -1,12 +1,27 @@
-# Builds the Windows installer of the desktop app. Manual trigger only (Actions -> 桌面版 Windows 安装包 -> Run workflow).
+# Builds and tests the Windows installer of the desktop app. Manual trigger only:
+#   gh workflow run desktop-windows.yml        (or Actions -> 桌面版 Windows 安装包 -> Run workflow)
+# The run: typecheck and unit tests on Windows, the installer, a silent per-user install, the packaged app with the mock
+# model (hatch, chat, a second pet and a group, quit and start again), the dev build's checks with screenshots, uninstall
+# (her data stays) and install again. Artifacts: the installer with its 打不开看这里 note, and the screenshots.
 name: 桌面版 Windows 安装包
 on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: desktop-windows
+  cancel-in-progress: true
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false' # no certificate: the installer is unsigned
+      SHOTS_DIR: ${{ runner.temp }}\shots
+      SMOKE_DIR: ${{ runner.temp }}\smoke
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,11 +36,91 @@ jobs:
       - name: 安装桌面版的依赖
         run: npm ci
         working-directory: desktop
-      - name: 打包
+      - name: 类型检查
+        run: |
+          npm run typecheck
+          npm run typecheck -w web
+          npm run typecheck --prefix desktop
+
+      - name: 打包安装程序
         run: npm run dist:win
         working-directory: desktop
+      - name: 安装（静默，装到当前用户，不要管理员）
+        run: |
+          $exe = Get-ChildItem desktop\release\OpenFish-*-win-x64.exe | Select-Object -First 1
+          "安装包：$($exe.Name)，$([math]::Round($exe.Length / 1MB, 1)) MB"
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList '/S' -PassThru -Wait
+          "安装程序退出码 $($p.ExitCode)"
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\OpenFish'
+          for ($i = 0; $i -lt 60 -and -not (Test-Path "$dir\OpenFish.exe"); $i++) { Start-Sleep 1 }
+          if (-not (Test-Path "$dir\OpenFish.exe")) { throw "没装上：$dir" }
+          if (Test-Path "$dir\resources\helper") { throw 'Windows 版不该带 Mac 的屏幕助手' }
+          $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'OpenFish.lnk'
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'OpenFish.lnk'
+          if (-not (Test-Path $desktop)) { throw "桌面没有快捷方式：$desktop" }
+          if (-not (Test-Path $menu)) { throw "开始菜单没有快捷方式：$menu" }
+          $key = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object DisplayName -eq 'OpenFish'
+          if (-not $key) { throw '“应用”列表里没有 OpenFish（当前用户）' }
+          "装在 $dir；桌面、开始菜单都有快捷方式；卸载项：$($key.UninstallString)"
+          "OPENFISH_DIR=$dir" >> $env:GITHUB_ENV
+          Get-ChildItem $dir | Format-Table Name, Length
+      - name: 检查装好的程序（模拟模型）
+        run: node test/smoke-packaged.mjs "$env:OPENFISH_DIR"
+        working-directory: desktop
+        env:
+          E2E_DIR: ${{ runner.temp }}\smoke
+      - name: 桌面版检查和截图（开发构建）
+        if: success() || failure()
+        run: node test/e2e.mjs
+        working-directory: desktop
+        env:
+          E2E_DIR: ${{ runner.temp }}\e2e
+      - name: 几条鱼和群聊、三种语言（开发构建）
+        if: success() || failure()
+        run: node test/multi-pets.mjs
+        working-directory: desktop
+      - name: 卸载：程序没了，她的数据还在；再装一次她还在
+        if: success() || failure()
+        run: |
+          $dir = $env:OPENFISH_DIR
+          $un = Join-Path $dir 'Uninstall OpenFish.exe'
+          if (-not (Test-Path $un)) { throw "没有卸载程序：$un" }
+          Start-Process -FilePath $un -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\OpenFish.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\OpenFish.exe") { throw '卸载以后程序还在' }
+          if (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'OpenFish.lnk')) { throw '卸载以后桌面快捷方式还在' }
+          if (-not (Test-Path "$env:SMOKE_DIR\home\hub.db")) { throw '卸载把她的数据删了' }
+          '卸载干净了，数据还在'
+          $exe = Get-ChildItem desktop\release\OpenFish-*-win-x64.exe | Select-Object -First 1
+          Start-Process -FilePath $exe.FullName -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 60 -and -not (Test-Path "$dir\OpenFish.exe"); $i++) { Start-Sleep 1 }
+          cd desktop
+          $env:E2E_DIR = $env:SMOKE_DIR
+          $env:SMOKE_AGAIN = '1'
+          node test/smoke-packaged.mjs "$dir"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: 单元测试
+        if: success() || failure()
+        run: npm test
+
+      - name: 安装包和说明放在一起
+        if: success() || failure()
+        run: |
+          New-Item -ItemType Directory -Force upload | Out-Null
+          Copy-Item desktop\release\OpenFish-*-win-x64.exe upload\
+          Copy-Item 'desktop\assets\打不开看这里-Windows.txt' 'upload\打不开看这里.txt'
+          Get-FileHash upload\*.exe -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
+        if: success() || failure()
         with:
           name: OpenFish-windows
-          path: desktop/release/*.exe
+          path: upload/
           if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots/
+          if-no-files-found: warn
+          retention-days: 14
