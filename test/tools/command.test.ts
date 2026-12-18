@@ -13,9 +13,12 @@ test('runs in the workspace, always asks, returns exit code', async () => {
   const a = t.ask('run_command', { command: 'ls' })
   assert.equal(a?.risk, 'command')
   assert.match(a!.detail, /ls/)
-  let r = await t.run('run_command', { command: unix ? 'pwd; echo 你好' : 'cd & echo 你好' })
+  // cmd without a console prints in the system's ANSI code page: Chinese comes through on a Chinese Windows (GBK),
+  // an English Windows (like the CI machine) has no way to show it at all
+  const hi = unix || /^zh/i.test(Intl.DateTimeFormat().resolvedOptions().locale) ? '你好' : 'hello'
+  let r = await t.run('run_command', { command: unix ? `pwd; echo ${hi}` : `cd & echo ${hi}` })
   assert.ok(!r.isError, r.text)
-  assert.ok(r.text.includes(fs.realpathSync(t.ws)) && r.text.includes('你好'), r.text)
+  assert.ok(r.text.includes(fs.realpathSync(t.ws)) && r.text.includes(hi), r.text)
   r = await t.run('run_command', { command: 'exit 3' })
   assert.ok(r.isError && /退出码 3/.test(r.text))
 })

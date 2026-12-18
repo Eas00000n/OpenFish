@@ -20,6 +20,9 @@ function mark() {
     ipcRenderer.send('shell:theme', html.dataset.theme ?? '', pref)
   }
   new MutationObserver(report).observe(html, { attributes: true, attributeFilter: ['data-theme'] })
+  // the page may have set its theme before this ran (boot.js in <head>): report what is there now and once it has loaded
+  if (html.dataset.theme) report()
+  document.addEventListener('DOMContentLoaded', report, { once: true })
   return true
 }
 if (!mark()) document.addEventListener('readystatechange', mark, { once: true })

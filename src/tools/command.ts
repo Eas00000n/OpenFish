@@ -57,8 +57,9 @@ export function runCommandTool(app: App): Tool {
       const shell = win ? process.env.ComSpec || 'cmd.exe' : fs.existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh'
       const started = Date.now()
       return new Promise((resolve) => {
-        // Windows: UTF-8 code page first, otherwise cmd prints Chinese as ? (English Windows) or GBK
-        const child = spawn(shell, win ? ['/d', '/s', '/c', `chcp 65001>nul & ${command}`] : ['-c', command], {
+        // Windows: cmd writes in the system's ANSI code page when its output is a pipe (GBK on Chinese Windows, which
+        // decodeText reads); there is no console here, so `chcp 65001` cannot change that.
+        const child = spawn(shell, win ? ['/d', '/s', '/c', command] : ['-c', command], {
           cwd, env: cleanEnv(), detached: !win, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, windowsVerbatimArguments: win,
         })
         const chunks: Buffer[] = []

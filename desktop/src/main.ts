@@ -555,13 +555,15 @@ function fromUs(e: { sender: WebContents; senderFrame?: Electron.WebFrameMain | 
 ipcMain.on('shell:info', (e) => {
   e.returnValue = { version: app.getVersion() }
 })
+let captionTheme = ''
 ipcMain.on('shell:theme', (e, theme: string, pref: string | null) => {
   if (!fromUs(e) || !BG[theme]) return
   state.theme = theme
   state.themePref = pref
   win?.setBackgroundColor(BG[theme])
-  if (win32 && win) {
-    const c = captionNow()
+  if (win32 && win && theme !== captionTheme) {
+    captionTheme = theme
+    const c = { ...CAPTION[theme], height: CAPTION_H } // what the page shows now (it may follow the server's choice, not its own)
     win.setTitleBarOverlay(c)
     log(`标题栏按钮换成 ${theme}（${c.color}）`)
   }
