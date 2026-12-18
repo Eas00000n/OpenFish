@@ -71,10 +71,41 @@ export function openStats(root: string, o: { now?: () => number; log?: (m: strin
   stores.set(key, { file, store })
   return store
 }
+/** Closes the store of one data folder (the hub's shutdown): no handle on <home>/stats.db stays open, so the folder can
+ * be moved or deleted right after (Windows refuses that for an open file). The next openStats() opens it again. */
+export function closeStats(root: string) {
+  const key = resolve(root)
+  const had = stores.get(key)
+  stores.delete(key)
+  users.delete(key)
+  if (had) try { had.store.close() } catch {}
+}
 /** Tests: forget open stores (as after a restart of the program). */
 export function closeAllStats() {
   for (const { store } of stores.values()) try { store.close() } catch {}
   stores.clear()
+  users.clear()
+}
+
+// The pets using a store: it is closed when the last one closes her database (a pet put to sleep by the hub, a test's
+// app), so a folder whose pets are all closed has no open stats.db either.
+const users = new Map<string, Set<object>>()
+function holdStats(root: string, app: { db?: { close(): void } }) {
+  const key = resolve(root)
+  let set = users.get(key)
+  if (!set) users.set(key, (set = new Set()))
+  if (set.has(app) || !app.db) return
+  set.add(app)
+  const db = app.db
+  const close = db.close.bind(db)
+  db.close = () => {
+    try {
+      close()
+    } finally {
+      const now = users.get(key)
+      if (now?.delete(app) && now.size === 0) closeStats(key)
+    }
+  }
 }
 
 function createStore(root: string, file: string, now: () => number, log: (m: string, e?: unknown) => void): StatsStore {
@@ -247,9 +278,11 @@ export function recordUsage(app: { home: string; petId?: string; log?: (s: strin
 }
 
 /** Opened when a pet is created, so the first fill-in of older days happens before her first new call. */
-export function attachStats(app: { home: string; petId?: string; log?: (s: string, m: string, e?: unknown) => void }) {
+export function attachStats(app: { home: string; petId?: string; db?: { close(): void }; log?: (s: string, m: string, e?: unknown) => void }) {
   try {
-    openStats(statsRoot(app.home, app.petId), { log: (m, e) => app.log?.('stats', m, e) })
+    const root = statsRoot(app.home, app.petId)
+    openStats(root, { log: (m, e) => app.log?.('stats', m, e) })
+    holdStats(root, app)
   } catch (e) {
     app.log?.('stats', '统计：打不开统计文件', e)
   }

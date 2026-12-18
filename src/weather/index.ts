@@ -191,6 +191,11 @@ function classify(e: unknown): ErrCode {
 
 const services = new Map<string, WeatherService>()
 
+/** The hub's shutdown: the folder's service stops refreshing (and writing weather.json); getWeather() starts a new one. */
+export function stopWeather(home: string) {
+  services.get(resolve(home))?.stop()
+}
+
 /** The one service of this data folder (all pets share it). A later call with emit sets where 'weather' events go. */
 export function getWeather(home: string, o: WeatherOpts = {}): WeatherService {
   const key = resolve(home)

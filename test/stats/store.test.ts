@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openDb } from '../../src/core/db.ts'
 import { addDays, closeAllStats, dayOf, kindOf, openStats, statsRoot, tokensOf, type PetRef } from '../../src/stats/index.ts'
@@ -124,9 +124,11 @@ test('first open fills in older days from each pet\'s own usage table (pets, mai
 })
 
 test('the data folder of a pet: <home> for the first one, <home> of <home>/pets/<id> for the others', () => {
-  assert.equal(statsRoot('/x/home'), '/x/home')
-  assert.equal(statsRoot('/x/home', 'main'), '/x/home')
-  assert.equal(statsRoot('/x/home/pets/p1', 'p1'), '/x/home')
+  // resolved, as statsRoot returns them (on Windows '/x/home' is 'C:\\x\\home')
+  const home = resolve('/x/home')
+  assert.equal(statsRoot('/x/home'), home)
+  assert.equal(statsRoot('/x/home', 'main'), home)
+  assert.equal(statsRoot(join('/x/home', 'pets', 'p1'), 'p1'), home)
 })
 
 test('every purpose used in src/ is sorted into a kind (a new one must be added to kindOf)', () => {

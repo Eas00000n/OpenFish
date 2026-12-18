@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import type { Activity, App, ConfigStore, Hub, HubEvent, Lang, PetProvider, PetSummary, WireEvent } from '../types.ts'
 import { createConfig, createPetConfig, cleanPetProvider } from './config.ts'
 import { kvSet } from './db.ts'
+import { closeStats } from '../stats/index.ts'
+import { stopWeather } from '../weather/index.ts'
 
 export const MAX_PETS = 12
 const MIN = 60_000
@@ -578,6 +580,9 @@ export function createHub(home: string, opts: HubOptions): CoreHub {
       try {
         db.close()
       } catch {}
+      // what all pets of this folder share: nothing of <home> may stay open or keep writing after shutdown
+      closeStats(home)
+      stopWeather(home)
     },
   }
   kvSet(db, 'hub.version', '3')
