@@ -66,6 +66,7 @@ export type AppEvent =
   | { type: 'care'; care: CareEvent } // round 4: she was fed / given something / ate what was offered in chat; the room stage animates it
   | { type: 'wardrobe'; wardrobe: WardrobeState } // round 4: her clothes or the wardrobe settings changed (a 'status' follows too)
   | { type: 'weather'; weather: WeatherInfo } // round 4: new forecast or place. Weather is shared: emitted on the MAIN pet's bus only (wire petId 'main'); pages treat it as global
+  | { type: 'channel'; channel: ChannelInfo } // chat apps: one channel of this pet changed (status, QR picture, pairing, owner, settings)
 export interface Bus { emit(e: AppEvent): void; on(fn: (e: AppEvent) => void): () => void }
 
 // ---------- chat ----------
@@ -75,6 +76,7 @@ export interface ChatMessage {
   thinking?: string // her chain of thought for this turn, only on the first pet bubble of the turn; shown folded
   activityId?: string // a live remark made during an activity
   care?: CareRef // round 4: a user bubble that is food/a drink/a gift handed over from the chat (or a gift from the room); shown as a card, text is what the model reads
+  via?: ChannelVia // chat apps: a user bubble that came from Telegram/QQ/WeChat (the page marks it). User bubbles only: her answers go back to where the user last wrote from
 }
 /** A longer computer-use session. It runs in its own small context; only her remarks and a short summary enter the main chat. */
 export interface Activity {
@@ -242,7 +244,7 @@ export interface LifeApi {
 
 // ---------- agent ----------
 export interface AgentApi {
-  send(m: { text: string; images: string[]; clientId?: string; sticker?: string; care?: CareRef }): ChatMessage // returns at once; the reply comes over the bus. care: stored in bubbles.care (JSON), round 4
+  send(m: { text: string; images: string[]; clientId?: string; sticker?: string; care?: CareRef; via?: ChannelVia }): ChatMessage // returns at once; the reply comes over the bus. care: stored in bubbles.care (JSON), round 4; via: bubbles.via (JSON), chat apps
   userTyping(active: boolean): void
   /** She speaks first. The instruction is a one-off note to the model, the result a normal pet message (or nothing if she says SKIP). */
   proactive(instruction: string): Promise<ChatMessage[]>
@@ -443,3 +445,27 @@ export interface TokenStats {
   days: TokenDay[] // every day from..to, zero days included, oldest first
   pets: TokenPetStats[] // biggest first; pets without use in the range are included (zero) when they still exist
 }
+
+// ---------- chat apps: Telegram, QQ, WeChat (SPEC4 §10, src/channels/) ----------
+export type ChannelKind = 'telegram' | 'qq' | 'wechat'
+/** off: not set up or switched off; starting/connecting; login: waiting for a QR scan; ok; error: text says what to do; unavailable: cannot be offered (text says why) */
+export type ChannelState = 'off' | 'starting' | 'connecting' | 'login' | 'ok' | 'error' | 'unavailable'
+export interface ChannelQr { image: string; state: 'wait' | 'scanned' | 'expired' | 'done'; expiresAt?: number } // image: data:image/png;base64,… or an https URL of the QR picture
+export interface ChannelVia { channel: ChannelKind; name?: string } // name: the platform user's display name
+/** GET /api/channels?pet=&lang= → ChannelInfo[] (one per installed adapter, set up or not). Secrets are masked (maskKey) or ''. */
+export interface ChannelInfo {
+  kind: ChannelKind
+  setup: import('./channels/types.ts').SetupForm // in the requested language
+  configured: boolean // the required fields are filled
+  enabled: boolean // the user's on/off switch (default on once configured)
+  config: Record<string, string | boolean> // secrets masked like '123••••abcd'
+  state: ChannelState; text: string // status in plain words (UI language)
+  botName?: string // the bot's own name/handle once connected, e.g. '@fatfish_bot'
+  qr?: ChannelQr | null
+  owner?: { id: string; name: string; since: number } | null // the paired account
+  pairing?: { code: string; expiresAt: number; link?: string } | null // shown while waiting; link: a deep link that sends the code (Telegram t.me/<bot>?start=<code>)
+  proactive: boolean // she may write first there (proactive messages and reminders); default on
+  groups: { id: string; title: string; at: number }[] // groups the bot was added to (she stays silent there)
+}
+/** PUT /api/channels/:kind?pet= body. Secret fields: '' or a masked value = keep the stored one. */
+export interface ChannelPatch { config?: Record<string, string | boolean>; enabled?: boolean; proactive?: boolean }
