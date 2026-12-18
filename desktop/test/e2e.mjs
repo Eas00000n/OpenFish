@@ -4,7 +4,7 @@
 // Steps: first run -> onboarding page shows, chat with the mock, close to tray (process stays), notification
 // path, quit (no process left), second start, port conflict (5210 busy -> another port), same-data detection.
 import { _electron as electron } from 'playwright-core'
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
@@ -126,7 +126,6 @@ if (win32) {
 }
 await look('dark', '2b-chat-dark')
 if (win32) {
-  const { readFileSync } = await import('node:fs')
   const lines = readFileSync(join(home, 'logs/desktop.log'), 'utf8').split('\n').filter((l) => l.includes('标题栏按钮'))
   check(lines.some((l) => l.includes('dark')), 'Windows：换深色时窗口按钮也跟着换 ' + lines.slice(-2).join(' | '))
 }
@@ -166,6 +165,15 @@ for (let i = 0; i < 40 && !badge; i++) {
   badge = await badgeOf(app)
 }
 check(badge > 0, '窗口不在前面时她回消息：角标 ' + badge)
+// the tray: its menu, and (where there is a real desktop) its icon and the notification for that message
+const tray = await app.evaluate(() => { const t = globalThis.__openfishTray; return t && { menu: t.menu, bounds: t.bounds() } })
+check(!!tray && tray.menu.includes('打开 OpenFish') && tray.menu.includes('退出 OpenFish'), '托盘菜单：' + tray?.menu.filter((x) => x !== '-').join(' | '))
+const shown = await (async () => { for (let i = 0; i < 20; i++) { const m = /通知(显示了|没显示出来)[^\n]*/.exec(readFileSync(join(home, 'logs/desktop.log'), 'utf8')); if (m) return m[0]; await sleep(250) } return '（没有消息）' })()
+// OPENFISH_DESKTOP_SESSION=1: run in the signed-in user's session (win-lan.mjs --desktop), where both must really show
+if (process.env.OPENFISH_DESKTOP_SESSION === '1') {
+  check(tray?.bounds?.width > 0, '托盘图标在任务栏上 ' + JSON.stringify(tray?.bounds))
+  check(shown.startsWith('通知显示了'), '通知：' + shown)
+} else console.log(`  托盘图标位置 ${JSON.stringify(tray?.bounds)}，通知：${shown}（没有桌面时只记下来，不算检查）`)
 if (!badge) {
   console.log(JSON.stringify((await fetch(`http://localhost:${PORT}/api/messages?limit=6`).then((r) => r.json())).map((m) => [m.role, m.text])))
   console.log('pets', JSON.stringify((await fetch(`http://localhost:${PORT}/api/pets`).then((r) => r.json())).map((p) => [p.id, p.unread, p.muted])))

@@ -325,6 +325,9 @@ async function flushNote(key: string) {
   const icon = await avatarImage(n.petId, n.icon)
   const note = new Notification({ title: n.title, body: lines.join('\n').slice(0, 300), silent: info.sound === false, ...(icon ? { icon } : {}) })
   note.on('click', () => openChat(n.hash))
+  // Windows shows a toast only for a program it knows (Start menu shortcut with our app id): say in the log what happened
+  note.on('show', () => log('通知显示了：' + n.title))
+  note.on('failed', (_e, err) => log('通知没显示出来', err))
   note.show()
   n.shown = note
 }
@@ -651,6 +654,8 @@ function updateTray() {
     { label: t('退出 OpenFish'), click: () => app.quit() },
   )
   tray.setContextMenu(Menu.buildFromTemplate(items))
+  // tests read what the tray offers and where its icon is (a menu cannot be opened from a script)
+  Object.assign(globalThis, { __openfishTray: { menu: items.map((i) => (i.type === 'separator' ? '-' : String(i.label ?? ''))), bounds: () => tray?.getBounds() } })
   const n = unreadAll()
   tray.setToolTip(n ? t('OpenFish：{n} 条新消息', { n }) : `OpenFish · ${statusLine(hatched[0])}`)
 }

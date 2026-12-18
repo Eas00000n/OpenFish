@@ -1,6 +1,6 @@
 // The desktop app (dev build) on an English Mac (or English Windows) with three pets in three languages and a group: each answers as
 // herself, the group answers, the badge counts unread of non-muted pets and groups, rename, restart restores all.
-// Usage: node test/multi-pets.mjs   (mock model, throwaway data folder, port 5467)
+// Usage: node test/multi-pets.mjs   (mock model, throwaway data folder or E2E_DIR, port 5467)
 import { _electron as electron } from 'playwright-core'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { importPath } from './platform.mjs'
 const here = dirname(dirname(fileURLToPath(import.meta.url)))
 const root = dirname(here)
-const base = mkdtempSync(join(tmpdir(), 'openfish-multi-'))
+const base = process.env.E2E_DIR || mkdtempSync(join(tmpdir(), 'openfish-multi-'))
 const home = join(base, 'home')
 let fails = 0
 const check = (ok, what) => { console.log(`${ok ? '✓' : '✗'} ${what}`); if (!ok) fails++ }

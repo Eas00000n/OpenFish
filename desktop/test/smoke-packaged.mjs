@@ -30,16 +30,19 @@ const mock = await startMock({ port: 0, quiet: true })
 const env = { ...process.env, OPENFISH_HOME: home, OPENFISH_SHELL_DATA: join(base, 'shell'), OPENFISH_BASE_URL: mock.url, OPENFISH_API_KEY: 'mock', OPENFISH_SHELL_NOFOCUS: '1', OPENFISH_WORKSPACE: join(base, 'files') }
 const ours = () => appPids(appPath)
 const desktopLog = () => (existsSync(join(home, 'logs/desktop.log')) ? readFileSync(join(home, 'logs/desktop.log'), 'utf8') : '')
+// the server's address from what this start wrote to the log (the last start's line is still there: on a slow
+// Windows the new process may not have written a word yet when we first look)
+let logMark = 0
 const serverLine = async () => {
   for (let i = 0; i < 120; i++) {
     await sleep(250)
-    const log = desktopLog()
+    const log = desktopLog().slice(logMark)
     const m = [...log.matchAll(/服务启动好了：(\S+)/g)].at(-1)
     if (m && log.lastIndexOf('服务启动好了') > log.lastIndexOf('[desktop] 启动')) return m[1]
   }
   return null
 }
-const start = (extra = {}) => spawn(exe, [], { env: { ...env, ...extra }, stdio: 'ignore' })
+const start = (extra = {}) => { logMark = desktopLog().length; return spawn(exe, [], { env: { ...env, ...extra }, stdio: 'ignore' }) }
 const quit = (p) => quitApp(p, exe, env, appPath)
 const call = (url, path, body, method) => fetch(url + path, { method: method ?? (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', origin: url }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }))
 const waitFor = async (fn, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await fn(); if (v) return v } catch {} await sleep(400) } return null }
@@ -91,9 +94,11 @@ const sent2 = await call(url, `/api/messages?pet=${second.id}`, { text: '你是�
 const reply2 = await replyAfter(url, second.id, sent2.body?.ts ?? 0)
 check(!!reply2, '第二条也会回：' + (reply2?.text ?? ''))
 
-// her help pages are in the package: every built-in skill loads, and she reads every topic of every skill through her
-// use_skill tool in all three languages (0.2.1 had none in the package: "怎么新建一个大肥鱼" -> use_skill failed).
-// The second pet is asked, so that the first one's chat history checked after the restart is not crowded out.
+// her help pages are in the package: every built-in skill loads, and she reads them through her use_skill tool
+// (0.2.1 had none in the package: "怎么新建一个大肥鱼" -> use_skill failed): every topic in Chinese, the contents page
+// and the pets page in Traditional Chinese and English (each answer takes a few seconds of "typing";
+// SMOKE_ALL_TOPICS=1 reads every topic in all three). The second pet is asked, so that the first one's chat history
+// checked after the restart is not crowded out.
 const skillsSrc = join(here, '../src/skills/builtin')
 const builtins = readdirSync(skillsSrc, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
 const skillList = (await call(url, '/api/skills')).body ?? []
@@ -117,7 +122,8 @@ for (const lang of ['zh-CN', 'zh-TW', 'en']) {
   let n = 0
   for (const name of builtins) {
     const dir = join(skillsSrc, name)
-    for (const f of readdirSync(dir).filter((x) => x.endsWith('.md'))) {
+    const all = lang === 'zh-CN' || process.env.SMOKE_ALL_TOPICS === '1'
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.md') && (all || x === 'SKILL.md' || x === 'pets.md'))) {
       const own = existsSync(join(dir, lang, f)) ? join(dir, lang, f) : join(dir, f)
       const want = heading(own)
       const got = await ask(second.id, `[mock:tool:use_skill][mock:args:${JSON.stringify({ name, file: f })}] 说明书 ${f}`)
@@ -125,7 +131,7 @@ for (const lang of ['zh-CN', 'zh-TW', 'en']) {
       if (!want || !got.replace(/\s+/g, ' ').includes(want)) bad.push(`${name}/${f}：想看到「${want}」，她说「${got.slice(0, 60)}」`)
     }
   }
-  check(n > 10 && bad.length === 0, `${lang}：${n} 个说明书主题都读得到` + (bad.length ? '\n    ' + bad.slice(0, 6).join('\n    ') : ''))
+  check(n >= (lang === 'zh-CN' ? 10 : 2) && bad.length === 0, `${lang}：${n} 个说明书主题都读得到` + (bad.length ? '\n    ' + bad.slice(0, 6).join('\n    ') : ''))
 }
 await call(url, `/api/pets/${second.id}`, { lang: 'zh-CN' }, 'PATCH')
 

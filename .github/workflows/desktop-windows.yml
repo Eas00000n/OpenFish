@@ -1,4 +1,5 @@
-# Builds and tests the Windows installer of the desktop app. Manual trigger only:
+# Builds and tests the Windows installer of the desktop app. Manual trigger only, and normally not used any more: the
+# same build and checks run on a Windows PC in the local network with `node desktop/scripts/win-lan.mjs --host user@pc`.
 #   gh workflow run desktop-windows.yml        (or Actions -> 桌面版 Windows 安装包 -> Run workflow)
 # The run: typecheck and unit tests on Windows, the installer, a silent per-user install, the packaged app with the mock
 # model (hatch, chat, a second pet and a group, quit and start again), the dev build's checks with screenshots, uninstall
