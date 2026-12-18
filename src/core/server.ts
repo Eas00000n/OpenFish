@@ -18,6 +18,7 @@ import { isProviderId, keySlot, presetList, presetOf } from './providers.ts'
 import { SettingsError, onSettingsApplied, updateSettings } from './settings.ts'
 import { userSticker } from './stickers.ts'
 import { handleLifeApi } from '../life/http.ts'
+import { handleWeatherApi } from '../weather/http.ts'
 
 const WEB_DIST = resolve(fileURLToPath(new URL('../../web/dist', import.meta.url)))
 const WEB_PUBLIC = resolve(fileURLToPath(new URL('../../web/public', import.meta.url)))
@@ -523,6 +524,21 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       case 'PUT /api/life/:id': {
         if (seg.length !== 3) break
         const out = await handleLifeApi(pet(), { method: m, id, query: q, body: m === 'GET' ? {} : await json(req) })
+        if (out === undefined) break
+        return send(res, 200, out)
+      }
+      // round 4: the shared weather place and this pet's wardrobe (src/weather/http.ts)
+      case 'GET /api/weather':
+      case 'PUT /api/weather':
+      case 'POST /api/weather':
+      case 'GET /api/weather/:id':
+      case 'PUT /api/weather/:id':
+      case 'POST /api/weather/:id':
+      case 'GET /api/wardrobe':
+      case 'PUT /api/wardrobe': {
+        if (seg.length > 3) break
+        const wid = seg[1] === 'wardrobe' ? 'wardrobe' : id
+        const out = await handleWeatherApi(pet(), { method: m, id: wid, query: q, body: m === 'GET' ? {} : await json(req) })
         if (out === undefined) break
         return send(res, 200, out)
       }
