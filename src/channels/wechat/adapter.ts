@@ -124,7 +124,7 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
     }
     const expire = () => {
       show('expired')
-      status('login', tFor(L(), '二维码过期了，点「扫码登录」再来一次。'))
+      status('login', tFor(L(), '二维码过期了，点「重新获取二维码」再来一次。'))
     }
     while (!signal.aborted) {
       if (ctx.now() > deadline) return expire()
@@ -154,7 +154,7 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
         if (!o.codeInput) {
           // the settings page has no box for the digits yet: end this login honestly, the 扫码登录 button comes back
           show('expired')
-          return status('login', tFor(L(), '手机微信要你在电脑上输入它显示的几位数字，OpenFish 还不能输入。过几分钟再点「扫码登录」重扫一次试试。'))
+          return status('login', tFor(L(), '手机微信要你在电脑上输入它显示的几位数字，OpenFish 还不能输入。过几分钟再点「重新获取二维码」重扫一次试试。'))
         }
         show('scanned')
         status('login', tFor(L(), '手机微信上出现了几位数字，把它填进来。'))

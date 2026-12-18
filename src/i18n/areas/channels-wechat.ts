@@ -9,7 +9,7 @@ export default {
     '把手机微信更新到最新版（8.0.70 以上），在「我 → 设置 → 插件」里找到「微信ClawBot」。微信是一批批开放的，找不到就是你的账号还没轮到。':
       'Update WeChat on your phone to the latest version (8.0.70 or later) and look for "WeChat ClawBot" under Me → Settings → Plugins. WeChat is opening it up in batches: if it isn\'t there, your account\'s turn hasn\'t come yet.',
     '点下面的「扫码登录」，用手机微信扫屏幕上的二维码，在手机上点「确认」。':
-      'Click "Scan to log in" below, scan the QR code on the screen with WeChat on your phone, then tap "Confirm" on the phone.',
+      'Click "Log in with QR code" below, scan the QR code on the screen with WeChat on your phone, then tap "Confirm" on the phone.',
     '连上以后，在微信里打开和 ClawBot 的单聊。点这里的「配对」，把那串数字发过去，她就认得你了。':
       'Once connected, open the one-to-one chat with ClawBot in WeChat. Click "Pair" here and send it the digits: then she knows it\'s you.',
     '微信的规矩：她只能在你上次发消息后的一天内回你，每次最多 {n} 条；不能进群。超过了，她想说的话会先留在 OpenFish 里。':
@@ -18,23 +18,23 @@ export default {
     '在微信里打开和 ClawBot 的单聊，把这串数字发过去': 'Open the one-to-one chat with ClawBot in WeChat and send it these digits',
     '代理地址不对，要像 http://127.0.0.1:7890 这样': 'That proxy address doesn\'t look right. It should look like http://127.0.0.1:7890',
     // status
-    '还没登录：点「扫码登录」，用手机微信扫一下。': 'Not logged in yet: click "Scan to log in" and scan it with WeChat on your phone.',
+    '还没登录：点「扫码登录」，用手机微信扫一下。': 'Not logged in yet: click "Log in with QR code" and scan it with WeChat on your phone.',
     '用手机微信扫这个二维码，然后在手机上点「确认」。': 'Scan this QR code with WeChat on your phone, then tap "Confirm" on the phone.',
     '扫好了，请在手机上点「确认」。': 'Scanned. Now tap "Confirm" on your phone.',
-    '二维码过期了，点「扫码登录」再来一次。': 'The QR code expired. Click "Scan to log in" to try again.',
-    '手机微信要你在电脑上输入它显示的几位数字，OpenFish 还不能输入。过几分钟再点「扫码登录」重扫一次试试。':
-      'WeChat on your phone wants the digits it shows typed in on the computer, and OpenFish can\'t take them yet. Wait a few minutes, then click "Scan to log in" and try again.',
+    '二维码过期了，点「重新获取二维码」再来一次。': 'The QR code expired. Click "Get a new QR code" to try again.',
+    '手机微信要你在电脑上输入它显示的几位数字，OpenFish 还不能输入。过几分钟再点「重新获取二维码」重扫一次试试。':
+      'WeChat on your phone wants the digits it shows typed in on the computer, and OpenFish can\'t take them yet. Wait a few minutes, then click "Get a new QR code" and try again.',
     '手机微信上出现了几位数字，把它填进来。': 'WeChat on your phone is showing some digits: type them in here.',
     '这个微信已经连在别处了。先在手机微信里把之前连的断开，再扫一次。': 'This WeChat is already connected somewhere else. Disconnect that first in WeChat on your phone, then scan again.',
     '拿不到微信的二维码。看看网络，或者在「高级」里填代理，再点一次「扫码登录」。':
-      'Couldn\'t get a QR code from WeChat. Check your network, or fill in a proxy under "Advanced", then click "Scan to log in" again.',
+      'Couldn\'t get a QR code from WeChat. Check your network, or fill in a proxy under "Advanced", then click "Log in with QR code" again.',
     '正在连微信……': 'Connecting to WeChat…',
     '已连上微信。先在微信里给她发一句话，微信才让她回你。': 'Connected to WeChat. Send her something in WeChat first: only then does WeChat let her answer.',
     '已连上微信。微信只让她在你上次发消息后的一天内回你，每次最多 {n} 条。': 'Connected to WeChat. WeChat only lets her write within a day after your last message, at most {n} messages each time.',
     '已连上微信。她这回已经发了 {n} 条，微信要等你再说一句才让她接着发。': 'Connected to WeChat. She has sent {n} messages this time; WeChat wants you to say something before she can send more.',
     '已连上微信。你超过一天没在微信里找她了，微信不让她先开口，她想说的话先留在 OpenFish 里；你在微信里发一句就好。':
       'Connected to WeChat. You haven\'t written to her there for over a day, and WeChat doesn\'t let her speak first, so what she wants to say stays in OpenFish. Just send her a line in WeChat.',
-    '微信那边的登录过期了，点「扫码登录」重新扫一次。': 'The WeChat login has expired. Click "Scan to log in" and scan again.',
+    '微信那边的登录过期了，点「扫码登录」重新扫一次。': 'The WeChat login has expired. Click "Log in with QR code" and scan again.',
     '连不上微信的服务器，会自己再试。可能是网断了，或者要用代理（在「高级」里填）。':
       'Can\'t reach WeChat\'s servers. It will keep trying. Maybe you\'re offline, or you need a proxy (under "Advanced").',
     '微信的服务器暂时出错了，会自己再试。': 'WeChat\'s servers are having trouble. It will keep trying.',
@@ -64,7 +64,7 @@ export default {
     '把手机微信更新到最新版（8.0.70 以上），在「我 → 设置 → 插件」里找到「微信ClawBot」。微信是一批批开放的，找不到就是你的账号还没轮到。':
       '把手機微信更新到最新版（8.0.70 以上），在「我 → 設定 → 外掛」裡找到「微信ClawBot」。微信是一批批開放的，找不到就是你的帳號還沒輪到。',
     '点下面的「扫码登录」，用手机微信扫屏幕上的二维码，在手机上点「确认」。':
-      '點下面的「掃 QR code 登入」，用手機微信掃螢幕上的 QR code，在手機上點「確認」。',
+      '點下面的「掃碼登入」，用手機微信掃螢幕上的 QR 碼，在手機上點「確認」。',
     '连上以后，在微信里打开和 ClawBot 的单聊。点这里的「配对」，把那串数字发过去，她就认得你了。':
       '連上以後，在微信裡打開和 ClawBot 的單聊。點這裡的「配對」，把那串數字傳過去，她就認得你了。',
     '微信的规矩：她只能在你上次发消息后的一天内回你，每次最多 {n} 条；不能进群。超过了，她想说的话会先留在 OpenFish 里。':
@@ -72,27 +72,27 @@ export default {
     '一般不用填。微信连不上时才填，例如 http://127.0.0.1:7890': '一般不用填。微信連不上時才填，例如 http://127.0.0.1:7890',
     '在微信里打开和 ClawBot 的单聊，把这串数字发过去': '在微信裡打開和 ClawBot 的單聊，把這串數字傳過去',
     '代理地址不对，要像 http://127.0.0.1:7890 这样': '代理位址不對，要像 http://127.0.0.1:7890 這樣',
-    '还没登录：点「扫码登录」，用手机微信扫一下。': '還沒登入：點「掃 QR code 登入」，用手機微信掃一下。',
-    '用手机微信扫这个二维码，然后在手机上点「确认」。': '用手機微信掃這個 QR code，然後在手機上點「確認」。',
+    '还没登录：点「扫码登录」，用手机微信扫一下。': '還沒登入：點「掃碼登入」，用手機微信掃一下。',
+    '用手机微信扫这个二维码，然后在手机上点「确认」。': '用手機微信掃這個 QR 碼，然後在手機上點「確認」。',
     '扫好了，请在手机上点「确认」。': '掃好了，請在手機上點「確認」。',
-    '二维码过期了，点「扫码登录」再来一次。': 'QR code 過期了，點「掃 QR code 登入」再來一次。',
-    '手机微信要你在电脑上输入它显示的几位数字，OpenFish 还不能输入。过几分钟再点「扫码登录」重扫一次试试。':
-      '手機微信要你在電腦上輸入它顯示的幾位數字，OpenFish 還不能輸入。過幾分鐘再點「掃 QR code 登入」重掃一次試試。',
+    '二维码过期了，点「重新获取二维码」再来一次。': 'QR 碼過期了，點「重新取得 QR 碼」再來一次。',
+    '手机微信要你在电脑上输入它显示的几位数字，OpenFish 还不能输入。过几分钟再点「重新获取二维码」重扫一次试试。':
+      '手機微信要你在電腦上輸入它顯示的幾位數字，OpenFish 還不能輸入。過幾分鐘再點「重新取得 QR 碼」重掃一次試試。',
     '手机微信上出现了几位数字，把它填进来。': '手機微信上出現了幾位數字，把它填進來。',
     '这个微信已经连在别处了。先在手机微信里把之前连的断开，再扫一次。': '這個微信已經連在別處了。先在手機微信裡把之前連的斷開，再掃一次。',
     '拿不到微信的二维码。看看网络，或者在「高级」里填代理，再点一次「扫码登录」。':
-      '拿不到微信的 QR code。看看網路，或者在「進階」裡填代理，再點一次「掃 QR code 登入」。',
+      '拿不到微信的 QR 碼。看看網路，或者在「進階」裡填代理，再點一次「掃碼登入」。',
     '正在连微信……': '正在連微信……',
     '已连上微信。先在微信里给她发一句话，微信才让她回你。': '已連上微信。先在微信裡給她傳一句話，微信才讓她回你。',
     '已连上微信。微信只让她在你上次发消息后的一天内回你，每次最多 {n} 条。': '已連上微信。微信只讓她在你上次傳訊息後的一天內回你，每次最多 {n} 則。',
     '已连上微信。她这回已经发了 {n} 条，微信要等你再说一句才让她接着发。': '已連上微信。她這回已經傳了 {n} 則，微信要等你再說一句才讓她接著傳。',
     '已连上微信。你超过一天没在微信里找她了，微信不让她先开口，她想说的话先留在 OpenFish 里；你在微信里发一句就好。':
       '已連上微信。你超過一天沒在微信裡找她了，微信不讓她先開口，她想說的話先留在 OpenFish 裡；你在微信裡傳一句就好。',
-    '微信那边的登录过期了，点「扫码登录」重新扫一次。': '微信那邊的登入過期了，點「掃 QR code 登入」重新掃一次。',
+    '微信那边的登录过期了，点「扫码登录」重新扫一次。': '微信那邊的登入過期了，點「掃碼登入」重新掃一次。',
     '连不上微信的服务器，会自己再试。可能是网断了，或者要用代理（在「高级」里填）。':
       '連不上微信的伺服器，會自己再試。可能是網路斷了，或者要用代理（在「進階」裡填）。',
     '微信的服务器暂时出错了，会自己再试。': '微信的伺服器暫時出錯了，會自己再試。',
-    '微信还没登录，先扫码。': '微信還沒登入，先掃 QR code。',
+    '微信还没登录，先扫码。': '微信還沒登入，先掃 QR 碼。',
     '微信只让她在你发消息后的一天内回你，现在发不出去。': '微信只讓她在你傳訊息後的一天內回你，現在傳不出去。',
     '这回她已经发了 {n} 条，微信要等你再说一句。': '這回她已經傳了 {n} 則，微信要等你再說一句。',
     '微信没让这条发出去：她这回说得太多了，或者离你上次发消息太久了。': '微信沒讓這則傳出去：她這回說得太多了，或者離你上次傳訊息太久了。',
