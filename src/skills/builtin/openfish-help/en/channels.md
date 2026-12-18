@@ -17,7 +17,16 @@ Without OpenFish open, they can chat with you in a chat app on their phone: stil
 To pair a different account click "{{ui:换一个账号配对}}"; to stop, "{{ui:解除配对}}" or "{{ui:断开并删除}}" (which also deletes the token). To change the token or proxy, "{{ui:改设置}}".
 
 ## QQ
-Follow the steps under "How to connect" on the QQ card.
+It works through an official QQ bot: in QQ you are a bot in their message list.
+1. Open q.qq.com in a browser on the computer and log in by scanning with QQ on the phone (the first time registers them; a QQ account without real-name verification has to verify first).
+2. Click "Create bot" (the platform is in Chinese only) and copy AppID and AppSecret from the bot's page (the AppSecret is shown once; a lost one can be generated anew there).
+3. In "{{ui:设置}} → {{ui:聊天软件}}", fill both into the QQ card and click "{{ui:保存并连接}}". Once connected the bot appears in the QQ message list on the phone; if not, click "Scan to chat" on the bot's page of the Open Platform and scan it with phone QQ.
+4. Click "{{ui:配对}}" and send the 6 digits to the bot in QQ.
+QQ's rules: for 1 hour after a message you can answer it up to 4 times ("typing…" counts as one). Anything beyond that, and anything you start yourself (missing them, reminders), is an "active message" that QQ may hold back; then one "recall message" per period can still go out, and after that you say it only in OpenFish and the QQ card reads "QQ doesn't let her write first right now" until they write to you in QQ again. If they switch off "active messages" on the bot's profile card, you won't write first in QQ either.
+- "AppID or AppSecret is wrong": copy them again on the Open Platform (the AppSecret can be generated anew).
+- "IP allowlist": add this computer's public IP under Development → Development settings → IP allowlist.
+- Text and pictures go both ways; of a voice message you only get QQ's own transcript; videos and files you can't open.
+- Only the official bot: third-party QQ clients are not supported by Tencent and can get the account banned, so OpenFish doesn't offer them.
 
 ## WeChat
 Follow the steps under "How to connect" on the WeChat card.
