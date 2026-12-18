@@ -42,6 +42,7 @@ export default {
     '你在机器人资料卡里关了「主动消息」，她只能等你先发消息': 'You switched off "active messages" on the bot\'s profile card, so she has to wait until you write',
     'QQ 现在不让她先发消息，等你下次给她发消息再说': 'QQ doesn\'t let her write first right now; it will go through the next time you write to her',
     '先填好 AppID 和 AppSecret': 'Fill in AppID and AppSecret first',
+    '一个 QQ 群': 'a QQ group',
   },
   'zh-TW': {
     'QQ': 'QQ',
@@ -85,5 +86,6 @@ export default {
     '你在机器人资料卡里关了「主动消息」，她只能等你先发消息': '你在機器人資料卡裡關了「主動訊息」，她只能等你先傳訊息',
     'QQ 现在不让她先发消息，等你下次给她发消息再说': 'QQ 現在不讓她先傳訊息，等你下次傳訊息給她再說',
     '先填好 AppID 和 AppSecret': '先填好 AppID 和 AppSecret',
+    '一个 QQ 群': '一個 QQ 群組',
   },
 }

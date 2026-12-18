@@ -3,6 +3,7 @@
 // (author.user_openid, content, attachments[{url, content_type, size, asr_refer_text}], message_type 0/3/103, msg_elements,
 //  message_scene.ext ["msg_idx=…", "ref_msg_idx=…"]). Group events are passed on as group chats; the manager keeps her silent there.
 import type { ChannelContext, InboundEvent, InboundImage } from '../types.ts'
+import { tFor } from '../../i18n/index.ts'
 
 export const MAX_IMAGE = 10 * 1024 * 1024
 
@@ -80,7 +81,7 @@ export async function toMessage(ctx: ChannelContext, t: string, d: any): Promise
   const ts = Date.parse(String(d.timestamp ?? ''))
   return {
     type: 'message',
-    chat: { id: chatId, type: group ? 'group' : 'direct' },
+    chat: group ? { id: chatId, type: 'group', title: tFor(ctx.lang(), '一个 QQ 群') } : { id: chatId, type: 'direct' }, // QQ events carry no group name
     from: { id: userId, name: typeof author.username === 'string' && author.username ? author.username : typeof d.member_nickname === 'string' && d.member_nickname ? d.member_nickname : undefined },
     messageId: d.id,
     ts: Number.isFinite(ts) ? ts : ctx.now(),

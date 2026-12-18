@@ -47,6 +47,11 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
   const peer = (id: string): W.PeerState => peers[id] ?? {}
   const setPeer = (id: string, p: W.PeerState) => {
     peers[id] = p
+    const ids = Object.keys(peers)
+    if (ids.length > 50) { // strangers write too: keep the 50 most recent
+      ids.sort((a, b) => (peers[b].lastUserAt ?? 0) - (peers[a].lastUserAt ?? 0))
+      for (const x of ids.slice(50)) if (x !== id) delete peers[x]
+    }
     ctx.state.set('peers', peers)
   }
 
@@ -59,7 +64,8 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
   }
   /** The ok line, with what QQ currently allows for writing first. */
   function okText(): string {
-    const list = Object.values(peers)
+    // the person who wrote last is almost always the owner (strangers get one line and are ignored)
+    const list = Object.values(peers).sort((a, b) => (b.lastUserAt ?? 0) - (a.lastUserAt ?? 0)).slice(0, 1)
     if (list.some((p) => p.userOff)) return tl('已连上 QQ。你在机器人资料卡里关了「主动消息」，她只在你发消息以后回你')
     const now = ctx.now()
     if (list.some((p) => p.blockedUntil && p.blockedUntil > now && p.blockedWhy !== 'rate'))
@@ -208,7 +214,7 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
     }
     if (t === 'GROUP_ADD_ROBOT') {
       const gid = String(d.group_openid ?? '')
-      if (gid) ctx.emit({ type: 'group_added', chat: { id: gid, type: 'group' }, ...(d.op_member_openid ? { by: { id: String(d.op_member_openid) } } : {}) } as InboundEvent)
+      if (gid) ctx.emit({ type: 'group_added', chat: { id: gid, type: 'group', title: tl('一个 QQ 群') }, ...(d.op_member_openid ? { by: { id: String(d.op_member_openid) } } : {}) } as InboundEvent)
       return
     }
     if (t === 'C2C_MSG_REJECT' || t === 'C2C_MSG_RECEIVE') {
