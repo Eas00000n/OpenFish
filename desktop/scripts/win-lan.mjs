@@ -11,12 +11,15 @@
 // (test/e2e.mjs, test/multi-pets.mjs), and copies the installer to desktop/release/ and the logs and pictures to
 // desktop/release/win-lan/<run>/.
 // It installs nothing on the PC outside that folder and never touches an installed OpenFish or its data: the tests run
-// with their own data folders and ports against the mock model. Nothing is installed or uninstalled with the installer.
+// with their own data folders and ports against the mock model. OpenFish's own installer is never run there; the steps
+// installer / installer-ui (only when asked for) install, upgrade and uninstall a separately named test build
+// ("OpenFishTest", own appId, program name and shortcuts) into folders under that folder (scripts/win-installer-test.mjs).
 //
 // Options:
 //   --host user@pc        or OPENFISH_WIN_HOST (no default on purpose: the address stays out of the repository)
 //   --ssh "-o Opt=x ..."  extra ssh/scp options, or OPENFISH_WIN_SSH (e.g. -p 2222, -i key, -o ControlPath=...)
-//   --steps a,b           some of install,typecheck,test,dist,smoke,e2e,multi (default all, in that order)
+//   --steps a,b           some of install,typecheck,test,dist,smoke,e2e,multi (default all, in that order), and
+//                         installer, installer-ui (the installer checks with the test build; installer-ui needs --desktop)
 //   --tree                send the working tree (tracked and new files, not ignored ones) instead of HEAD
 //   --again               send nothing: run the steps on the source the PC has from the last run
 //   --dir name            the folder under %USERPROFILE% (default openfish-build)
@@ -160,7 +163,7 @@ exit $code`, { stream: true })
 // ---- 4. bring back the installer, logs and pictures
 if (!flag('no-fetch')) {
   // logs, pictures and the app's own logs; not the tests' data folders (they stay on the PC, the last 5 runs)
-  for (const p of ['*.log', 'summary.json', 'shots', 'app-logs']) {
+  for (const p of ['*.log', 'summary.json', 'shots', 'app-logs', 'installer/*.log', 'installer/*.yml']) {
     try { scp('-r', remote(`runs/${runId}/${p}`), local) } catch { log(`没取回 ${p}`) }
   }
   const exe = result?.installer && result.installer.split('\\').pop()

@@ -42,31 +42,15 @@
 
   ; Called by the folder page whenever the path changes; Abort greys out "Install". OpenFish installs without admin
   ; rights, so a folder this user can't write to (Program Files, Windows, a drive that isn't there) is refused here
-  ; instead of failing halfway. The check makes and removes an empty test folder in the nearest folder that exists.
+  ; instead of failing halfway (the check itself: installer-dircheck.nsh, also run by desktop/scripts/win-installer-test.mjs).
+  !include "installer-dircheck.nsh"
   Function .onVerifyInstDir
-    Push $R0
-    Push $R1
-    StrCpy $R0 $INSTDIR
-    find:
-      IfFileExists "$R0\*.*" found
-      ${GetParent} $R0 $R1
-      StrCmp $R1 "" refuse
-      StrCmp $R1 $R0 refuse
-      StrCpy $R0 $R1
-      Goto find
-    found:
-      RMDir "$R0\.openfish-write-test"
-      ClearErrors
-      CreateDirectory "$R0\.openfish-write-test"
-      IfErrors refuse
-      IfFileExists "$R0\.openfish-write-test\*.*" 0 refuse
-      RMDir "$R0\.openfish-write-test"
-      Pop $R1
-      Pop $R0
-      Return
-    refuse:
-      Pop $R1
+    Push $INSTDIR
+    Call ofDirWritable
+    Exch $R0
+    StrCmp $R0 "1" +3
       Pop $R0
       Abort
+    Pop $R0
   FunctionEnd
 !endif

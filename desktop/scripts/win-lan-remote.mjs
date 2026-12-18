@@ -16,8 +16,10 @@ import { gunzipSync } from 'node:zlib'
 const base = dirname(fileURLToPath(import.meta.url))
 const arg = (name, dflt) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : dflt }
 const ALL = ['install', 'typecheck', 'test', 'dist', 'smoke', 'e2e', 'multi']
+// asked for by name only: the installer checks with a separate test build (scripts/win-installer-test.mjs)
+const EXTRA = ['installer', 'installer-ui']
 const steps = (arg('steps', ALL.join(',')) ?? '').split(',').map((s) => s.trim()).filter(Boolean)
-for (const s of steps) if (!ALL.includes(s)) throw new Error(`不认识的步骤 ${s}（有：${ALL.join(', ')}）`)
+for (const s of steps) if (!ALL.includes(s) && !EXTRA.includes(s)) throw new Error(`不认识的步骤 ${s}（有：${[...ALL, ...EXTRA].join(', ')}）`)
 const runId = arg('run', new Date().toISOString().replace(/[:.]/g, '-'))
 const run = join(base, 'runs', runId)
 const src = join(base, 'src')
@@ -160,6 +162,10 @@ const STEPS = {
   smoke: () => appTest('smoke', 'node test/smoke-packaged.mjs release\\win-unpacked', 'smoke 大肥鱼的家'),
   e2e: () => appTest('e2e', 'node test/e2e.mjs'),
   multi: () => appTest('multi', 'node test/multi-pets.mjs'),
+  // install / upgrade / uninstall with a separately named test build, never OpenFish itself; the folder page needs the
+  // desktop session (installer-ui, run with --desktop installer-ui)
+  installer: () => all([`node scripts/win-installer-test.mjs --out "${join(run, 'installer')}"`, desktop, {}, 'installer']),
+  'installer-ui': () => all([`node scripts/win-installer-test.mjs --ui --out "${join(run, 'installer')}"`, desktop, {}, 'installer-ui']),
 }
 /** A test that starts the app with its own data folder in runs\<id>\<name>; the app's logs are kept in app-logs\<name>. */
 async function appTest(name, cmd, folder = name) {

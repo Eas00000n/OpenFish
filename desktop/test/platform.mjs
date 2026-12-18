@@ -15,7 +15,8 @@ export const importPath = (p) => import(pathToFileURL(p).href)
 /** The packaged app: macOS release/mac-arm64/OpenFish.app, Windows the install folder or release/win-unpacked. */
 export function packagedApp(arg, here) {
   const appPath = resolve(arg ?? join(here, win32 ? 'release/win-unpacked' : 'release/mac-arm64/OpenFish.app'))
-  const exe = win32 ? join(appPath, 'OpenFish.exe') : join(appPath, 'Contents/MacOS/OpenFish')
+  // OPENFISH_APP_EXE: the separately named test build of the installer checks (scripts/win-installer-test.mjs)
+  const exe = win32 ? join(appPath, process.env.OPENFISH_APP_EXE || 'OpenFish.exe') : join(appPath, 'Contents/MacOS/OpenFish')
   if (!existsSync(exe)) throw new Error('找不到打包好的程序：' + exe)
   return { appPath, exe }
 }
