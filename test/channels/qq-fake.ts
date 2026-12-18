@@ -64,6 +64,8 @@ export interface FakeQQ {
   /** The user writes to the bot privately. Returns the message id. */
   userSays(openid: string, text: string, o?: { image?: string; username?: string; face?: boolean; raw?: any }): string
   dispatch(t: string, d: any): void
+  /** Every msg_id so far is past its 60 minutes (for runs on the real clock). */
+  expireAll(): void
   /** The platform forgets the current token (the next call with it gets 401). */
   revokeToken(): void
   /** Cut every websocket without a close frame (network drop). */
@@ -125,6 +127,7 @@ export async function startFakeQQ(o: { now: () => number; appId?: string; secret
       if (t === 'C2C_MSG_REJECT' || t === 'C2C_MSG_RECEIVE') peer(String(d.openid)).userOff = t === 'C2C_MSG_REJECT'
       for (const c of clients) if (c.identified) wsSend(c, { op: 0, id: 'evt_' + ev.s, ...ev })
     },
+    expireAll() { for (const ib of inbound.values()) ib.at = -Infinity },
     revokeToken() { currentToken = ''; previousToken = ''; tokenUntil = 0 },
     drop() { for (const c of clients) c.sock.destroy(); clients.clear() },
     op(op, d) { for (const c of clients) wsSend(c, { op, ...(d === undefined ? {} : { d }) }) },

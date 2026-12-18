@@ -16,7 +16,12 @@ import * as W from './window.ts'
 export const INTENTS = 1 << 25
 export const MAX_TEXT = 1500 // QQ has no published number; long texts fail with 40054007, so the manager splits earlier
 const MAX_UPLOAD = 5 * 1024 * 1024 // file_data (binary upload) limit
-const BACKOFF = [2_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000]
+// retries: 2 s, 5 s, 15 s … up to 5 min (tests shorten them with the same variables the other adapters read)
+function backoff(): number[] {
+  const base = Number(process.env.OPENFISH_CHANNEL_RETRY_MS) || 2000
+  const max = Math.max(base, Number(process.env.OPENFISH_CHANNEL_RETRY_MAX_MS) || 300_000)
+  return [1, 2.5, 7.5, 15, 30, 60, 150].map((k) => Math.min(max, Math.round(base * k)))
+}
 
 export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
   const appId = String(ctx.config.appId ?? '').trim()
@@ -71,7 +76,8 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
   }
   function scheduleRetry(ms?: number) {
     if (stopped || fatal) return
-    const wait = ms ?? BACKOFF[Math.min(attempt, BACKOFF.length - 1)]
+    const steps = backoff()
+    const wait = ms ?? steps[Math.min(attempt, steps.length - 1)]
     attempt++
     retry = setTimeout(() => { retry = null; void connect() }, wait)
     retry.unref?.()
@@ -89,7 +95,7 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
     if (is(e, ERR.banned)) return stopFor(tl('这个机器人被 QQ 封禁或下架了，暂时不能用'))
     if (isIpAllowlist(e)) {
       status('error', tl('QQ 不让这台电脑调用机器人：到 QQ 开放平台「开发管理 → 开发设置 → IP 白名单」里加上这台电脑的公网 IP'))
-      return scheduleRetry(5 * 60_000)
+      return scheduleRetry(backoff().at(-1)) // the owner has to change a setting first: try now and then
     }
     const proxyTrouble = e instanceof WsError ? e.code === 'proxy' : (e as { code?: string })?.code === 'proxy'
     status('error', proxyTrouble ? tl('连不上 QQ：代理地址连不通，检查一下「高级」里的代理') : tl('连不上 QQ，过一会儿会自己再试'))
@@ -176,7 +182,7 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
       seq = null
     }
     status('connecting', tl('正在连接 QQ…'))
-    scheduleRetry(attempt === 0 ? 1_000 : undefined)
+    scheduleRetry(attempt === 0 ? Math.min(1_000, backoff()[0]) : undefined)
   }
 
   // ---------- incoming ----------
