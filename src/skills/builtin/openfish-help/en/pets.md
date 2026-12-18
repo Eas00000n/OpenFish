@@ -1,5 +1,5 @@
 ---
-keywords: what to raise, raise a cat, write my own, several pets, more pets, another pet, new pet, hatch, egg, group, group chat, chat together, delete pet, other fish
+keywords: what to raise, raise a cat, write my own, several pets, more pets, another pet, new pet, hatch, egg, group, group chat, chat together, delete pet, other fish, new fish, make a new, create, add another, another one, second one, second pet, raise another, one more
 ---
 # Several pets, group chats
 - They can raise several at once, each one its own individual: own persona, avatar, memories, chats, brain size and daily rhythm. Hatching a new one means answering a few short questions, like the first time. "What do you want to raise?" has two choices: Big Fat Fish, or "Write my own" and type the creature (a cat, a penguin, a mushroom sprite, anything). Cats, foxes, dragons and bunnies hatched back when those were on the list are still there as they were.

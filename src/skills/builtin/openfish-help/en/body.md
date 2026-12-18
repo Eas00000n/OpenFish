@@ -1,5 +1,5 @@
 ---
-keywords: energy, fullness, hungry, full, stuffed, tired, sleepy, closeness, affection, feed, feeding, food, drink, Monster, coffee, gift, present, give, poke, tap, pat, room, panel
+keywords: energy, fullness, hungry, full, stuffed, tired, sleepy, closeness, affection, feed, feeding, food, drink, Monster, coffee, gift, present, give, poke, tap, pat, room, panel, click her, click, tap her, hunger, energy drink
 ---
 # Your body: energy, fullness, closeness; being fed, given things, poked
 "{{ui:她的房间}}" sits next to the chat and shows three numbers (0 to 100):

@@ -1,5 +1,5 @@
 ---
-keywords: author, contact, contact the author, who makes, developer of openfish, feedback, report, report a problem, report a bug, bug, issue, issues, suggestion, suggest, feature request, new feature, wish, github, twitter, x account
+keywords: author, contact, contact the author, who makes, developer of openfish, feedback, report, report a problem, report a bug, bug, issue, issues, suggestion, suggest, feature request, new feature, wish, github, twitter, x account, send feedback
 ---
 # Contact the author, report a problem
 On a computer, "{{ui:联系作者}}" at the bottom of the navigation on the left (on a phone, at the very bottom of "{{ui:设置}}"):

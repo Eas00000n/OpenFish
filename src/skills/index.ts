@@ -152,6 +152,13 @@ export function createSkills(app: App): SkillsApi {
     return f
   }
 
+  /** Latin keywords match whole words (plus plural/-ing/-ed), so 'ai' doesn't hit "raise" and 'feed' doesn't hit "feedback"; Chinese ones match anywhere. */
+  function hasWord(q: string, k: string): boolean {
+    if (!/^[a-z0-9][a-z0-9 '’.-]*$/.test(k)) return q.includes(k)
+    const esc = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(^|[^a-z0-9])${esc}(s|es|ed|ing)?(?=$|[^a-z0-9])`).test(q)
+  }
+
   /** A file name that isn't one: match it against the files' names and their `keywords:` lines (also works for a question). */
   function guess(s: Skill, query: string, lang: Lang): string | null {
     const q = query.toLowerCase()
@@ -162,7 +169,7 @@ export function createSkills(app: App): SkillsApi {
       let score = q.includes(base) || base.includes(q) ? 5 : 0
       const p = localized(s.dir, f, lang)
       const fm = p ? frontMatter(readText(p) ?? '') : null
-      for (const k of (fm?.fields.keywords ?? '').split(/[,，、]/).map((x) => x.trim().toLowerCase()).filter(Boolean)) if (q.includes(k)) score += k.length >= 3 ? 2 : 1
+      for (const k of (fm?.fields.keywords ?? '').split(/[,，、]/).map((x) => x.trim().toLowerCase()).filter(Boolean)) if (hasWord(q, k)) score += k.length >= 3 ? 2 : 1
       if (score > bestScore) (bestScore = score), (best = f)
     }
     return best

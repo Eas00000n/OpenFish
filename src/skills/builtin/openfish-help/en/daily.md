@@ -1,5 +1,5 @@
 ---
-keywords: typing, typing speed, slow, fast, reply speed, reach out, message first, clingy, annoying, disturb, sleep, bedtime, sleep schedule, what time, get up, stay up late, early night, nap, night, wake up, pause
+keywords: typing, typing speed, slow, fast, reply speed, reach out, message first, clingy, annoying, disturb, sleep, bedtime, sleep schedule, what time, get up, stay up late, early night, nap, night, wake up, pause, wake, wakes up, go to bed, go to sleep, bed, sleep later, sleep earlier
 ---
 # Daily rhythm and reaching out
 In "{{ui:设置}} → {{ui:像个真人}}":
