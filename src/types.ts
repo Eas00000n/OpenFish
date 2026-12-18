@@ -230,7 +230,7 @@ export interface LifeApi {
   /** Pokes from the room picture (canned reactions are drawn by the page); remembered for her next note. */
   poke?(r: PokeReport): void
   sleep?(): SleepSettings
-  /** Settings page and the set_bedtime tool. Throws an Error with a UI message when the times are out of bounds. */
+  /** Settings page and the set_bedtime tool (no approval card, either scope). Throws an Error with a UI message when a time is not HH:MM or the night is not 3 to 16 hours. */
   setSleep?(p: SleepPatch): SleepSettings
   start(): void // clocks and the proactive scheduler; calls app.agent.proactive()
   stop(): void
@@ -352,7 +352,7 @@ export interface CareEvent {
 /** POST /api/life/poke, batched by the page (at most every 2 s). part: from the zone grid of the art; 'off' = beside her; 'any' = no grid (other creatures). */
 export interface PokeReport { pokes: { part: 'head' | 'body' | 'feet' | 'tail' | 'off' | 'any'; ts: number }[]; woke?: boolean; annoyed?: boolean } // woke: ≥6 pokes in 6 s while asleep; annoyed: ≥8 in 6 s awake
 
-/** Per pet, in her life_kv 'sleep'. Times are local 'HH:MM'; bed may be after midnight ('00:30'). Missing = from the hatch answer (sheet). */
+/** Per pet, in her life_kv 'sleep'. Times are local 'HH:MM', free to the minute: bed may be after midnight ('01:00') or in the morning for a day-sleeper ('09:00' to '17:00'); the only bound is a night of 3 to 16 hours. Missing = from the hatch answer (sheet). */
 export interface SleepSettings {
   bed: string; wake: string; nap: boolean
   exact: boolean // true once the user (or set_bedtime 'always') set the times: no random ±minutes and no weekend lie-in any more
