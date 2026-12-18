@@ -135,7 +135,8 @@ if (win32) iconShots(shots) // the window's icon (title bar, taskbar, Alt-Tab)
 // her room next to the chat (layered picture, feed and gift tray) and the input box: no system scrollbar in it
 const roomPanel = page.locator('section.live').first()
 if (await roomPanel.count()) await roomPanel.screenshot({ path: join(shots, '2d-room.png') }).catch((e) => console.log('  房间截图失败 ' + e.message.slice(0, 80)))
-// a classic scrollbar takes ~17px of the width (offsetWidth also counts the border, so take that off; 1px of rounding at 150%)
+// the system's classic bar (arrows, grey track) takes ~17px of the width; the page's own thin rounded one is 10px
+// (web/src/styles.css). offsetWidth also counts the border, so that is taken off.
 // more lines than fit: a system scrollbar would show now
 await page.locator('textarea[id^="composer-"]').first().fill(Array.from({ length: 30 }, (_, i) => '第 ' + i + ' 行').join('\n'), { timeout: 5000 }).catch(() => {})
 await sleep(300)
@@ -149,7 +150,7 @@ const box = await page.evaluate(() => {
 })
 await page.locator('textarea[id^="composer-"]').first().screenshot({ path: join(shots, '2d-composer-long.png') }).catch(() => {})
 await page.locator('textarea[id^="composer-"]').first().fill('', { timeout: 5000 }).catch(() => {})
-check(!!box && box.bar <= 1, '输入框里没有系统滚动条（写了 30 行以后） ' + JSON.stringify(box))
+check(!!box && box.bar <= 11, '输入框里没有系统滚动条（写了 30 行以后，最多是页面自己那条 10px 的细滚动条） ' + JSON.stringify(box))
 await page.locator('textarea[id^="composer-"]').first().screenshot({ path: join(shots, '2d-composer.png') }).catch(() => {})
 // statistics page
 const statsBtn = page.locator('.nav .nav-btn').filter({ hasText: /统计|Stats/ }).first()
