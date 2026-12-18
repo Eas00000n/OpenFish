@@ -466,6 +466,7 @@ export interface ChannelInfo {
   pairing?: { code: string; expiresAt: number; link?: string } | null // shown while waiting; link: a deep link that sends the code (Telegram t.me/<bot>?start=<code>)
   proactive: boolean // she may write first there (proactive messages and reminders); default on
   groups: { id: string; title: string; at: number }[] // groups the bot was added to (she stays silent there)
+  rev?: number // grows with every change: an answer or event with a smaller rev is older than what the page shows
 }
 /** PUT /api/channels/:kind?pet= body. Secret fields: '' or a masked value = keep the stored one. */
 export interface ChannelPatch { config?: Record<string, string | boolean>; enabled?: boolean; proactive?: boolean }
