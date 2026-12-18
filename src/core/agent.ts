@@ -109,6 +109,8 @@ export function createAgent(app: App): CoreAgent {
         return await fn()
       } finally {
         busy = false
+        // a message that came while she was busy (greeting, compacting) found the queue taken: answer it now
+        if (pending.length && !closed && !timer) schedule()
       }
     })
     chain = run.catch(() => {})
