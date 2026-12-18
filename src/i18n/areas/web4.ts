@@ -20,7 +20,7 @@ export default {
     "精力 {n}": "Energy {n}",
     "亲近 {n}": "Closeness {n}",
     // hatch, question 7
-    "她最喜欢吃的是": "Her favourite food is",
+    "她最喜欢吃的是": "Her favorite food is",
     "写上你想的": "Write your own",
     "比如：螺蛳粉、烤冷面": "e.g. pho, mango sticky rice",
     // settings: sleep
