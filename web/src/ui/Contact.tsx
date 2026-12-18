@@ -22,8 +22,8 @@ const LINKS: { id: keyof typeof CONTACT; icon: IconName; title: string; desc: st
   { id: 'issues', icon: 'bug', title: tk('问题反馈'), desc: tk('遇到问题、想要新功能，在这里留一条（要有 GitHub 账号）') },
 ]
 
-/** The address as people read it: no https://, no trailing slash. */
-const shown = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '')
+/** The address as people read it: no https://, no trailing slash; on a narrow screen it breaks after a slash. */
+const shown = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '').split('/').flatMap((p, i) => i ? [<wbr key={i} />, '/' + p] : [p])
 
 const OS: Record<string, string> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }
 function osOfBrowser(): string {

@@ -22,7 +22,7 @@
 .ct-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .ct-text strong { font-weight: 650; font-size: 1rem; }
 .ct-desc { color: var(--text-2); font-size: .875rem; overflow-wrap: anywhere; }
-.ct-url { color: var(--accent-text); font-size: .8125rem; font-family: var(--mono); overflow-wrap: anywhere; }
+.ct-url { color: var(--accent-text); font-size: .8125rem; font-family: var(--mono); overflow-wrap: anywhere; word-break: normal; }
 .ct-go { flex: none; color: var(--text-2); display: grid; place-items: center; }
 .ct-link:hover .ct-go { color: var(--text); }
 
@@ -30,8 +30,8 @@
 .ct-version-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 8px; }
 .ct-version h2 { font-size: 1rem; }
 .ct-version .btn.ct-copied { color: var(--ok); border-color: var(--ok); }
-.ct-facts { margin: 0 0 8px; display: grid; gap: 4px; }
-.ct-facts > div { display: grid; grid-template-columns: minmax(84px, max-content) minmax(0, 1fr); gap: 12px; }
+.ct-facts { margin: 0 0 8px; display: grid; grid-template-columns: minmax(84px, max-content) minmax(0, 1fr); gap: 4px 14px; }
+.ct-facts > div { display: contents; }
 .ct-facts dt { color: var(--text-2); font-size: .875rem; }
 .ct-facts dd { margin: 0; font-size: .9375rem; overflow-wrap: anywhere; user-select: text; }
 .ct-version .hint { margin: 0; }
