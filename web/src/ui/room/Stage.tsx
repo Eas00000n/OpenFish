@@ -8,7 +8,7 @@ import { errText, toast, useStore } from '../../store.ts'
 import { isWhale, petName, reducedMotion } from '../../util.ts'
 import { t } from '../../i18n.ts'
 import { Avatar } from '../Avatar.tsx'
-import { footOrigin, isPj, monthArt, partAt, pick, sceneOf, spot, url, useLiveArt, type LiveArt, type Part } from './art.ts'
+import { bgUrl, footOrigin, isPj, monthArt, partAt, pick, sceneOf, spot, url, useLiveArt, type LiveArt, type Part } from './art.ts'
 import { carePools, pokePools, say, siteLines, type Talk } from './lines.ts'
 import { isMuted, setMuted, sfx, type Sfx } from './sound.ts'
 
@@ -59,7 +59,7 @@ export const Stage = forwardRef<StageHandle, { petId: string; onWardrobe?: () =>
   let pic: Pic | null = null
   if (whale && art) {
     const k = ov ? pick(art, 'grumpy', '') ?? pick(art, 'wake', '') ?? pick(art, real, outfit?.art ?? monthArt()) : pick(art, scene, isPj(scene) ? '' : outfit?.art ?? monthArt())
-    if (k) pic = art.flat.has(k) || !art.lay[k] ? { k, bg: url(k), me: '', layered: false } : { k, bg: url(k, 'bg'), me: url(k, 'base'), layered: true }
+    if (k) pic = art.flat.has(k) || !art.lay[k] ? { k, bg: url(k), me: '', layered: false } : { k, bg: bgUrl(art, k), me: url(k, 'base'), layered: true }
   }
   const guest = art !== undefined && !pic // other creatures, a scene without art, or no layered art: the empty room and her avatar
 

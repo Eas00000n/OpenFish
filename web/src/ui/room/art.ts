@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react'
 import type { PetStatus } from '../../api.ts'
 
 export interface Lay { faces: string[]; foot: [number, number]; ar: number; z?: { w: number; h: number; r: string } }
-export interface LiveArt { keys: Set<string>; faces: Record<string, string[]>; flat: Set<string>; lay: Record<string, Lay> }
+// bg: scenes that share another key's room picture (a new outfit in the same room) say whose: {"anime-summer": "anime-tophat"}
+export interface LiveArt { keys: Set<string>; faces: Record<string, string[]>; flat: Set<string>; lay: Record<string, Lay>; bg: Record<string, string> }
 
 let loading: Promise<LiveArt | null> | null = null
 let art: LiveArt | null | undefined
@@ -15,7 +16,7 @@ export function loadLiveArt(): Promise<LiveArt | null> {
     try {
       const [ix, lay] = await Promise.all(['/art/live/index.json', '/art/live/layout.json'].map(u => fetch(u).then(r => r.ok ? r.json() : null)))
       if (!ix?.keys?.length) return null
-      return { keys: new Set<string>(ix.keys), faces: ix.faces ?? {}, flat: new Set<string>(ix.flat ?? []), lay: lay ?? {} }
+      return { keys: new Set<string>(ix.keys), faces: ix.faces ?? {}, flat: new Set<string>(ix.flat ?? []), lay: lay ?? {}, bg: ix.bg ?? {} }
     } catch { return null }
   })().then(a => (art = a))
   return loading
@@ -27,6 +28,8 @@ export function useLiveArt(): LiveArt | null | undefined {
 }
 
 export const url = (k: string, layer?: string) => `/art/live/${k}${layer ? '.' + layer : ''}.webp`
+/** The room picture of a layered key (shared with another key when the index says so). */
+export const bgUrl = (a: LiveArt, k: string) => url(a.bg?.[k] ?? k, 'bg')
 
 // ---------- which picture ----------
 const PJ = new Set(['sleep', 'wake', 'sick', 'grumpy'])
@@ -111,5 +114,5 @@ export function scenePic(a: LiveArt | null | undefined, status: PetStatus | null
   const sc = sceneOf(status)
   const k = pick(a, sc, isPj(sc) ? '' : status?.outfit?.art ?? monthArt(now))
   if (!k) return null
-  return a.flat.has(k) || !a.lay[k] ? { bg: url(k), me: '' } : { bg: url(k, 'bg'), me: url(k, 'base') }
+  return a.flat.has(k) || !a.lay[k] ? { bg: url(k), me: '' } : { bg: bgUrl(a, k), me: url(k, 'base') }
 }

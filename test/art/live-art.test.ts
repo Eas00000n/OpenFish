@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 const LIVE = new URL('../../web/public/art/live/', import.meta.url)
 const CARE = new URL('../../web/public/art/care/', import.meta.url)
 
-interface Index { keys: string[]; faces: Record<string, string[]>; outfits: string[]; flat?: string[] }
+interface Index { keys: string[]; faces: Record<string, string[]>; outfits: string[]; flat?: string[]; bg?: Record<string, string> }
 interface Lay { faces: string[]; foot: [number, number]; ar: number; z: { w: number; h: number; r: string } }
 const index = JSON.parse(readFileSync(new URL('index.json', LIVE), 'utf8')) as Index
 const layout = JSON.parse(readFileSync(new URL('layout.json', LIVE), 'utf8')) as Record<string, Lay>
@@ -43,7 +43,9 @@ test('room art: every layered key has its room, her and each face at 1280×720; 
     }
     assert.ok(layout[k], `layout for ${k}`)
     assert.deepEqual(index.faces[k] ?? [], layout[k].faces, `faces of ${k}`)
-    const bg = webpSize(readFileSync(new URL(`${k}.bg.webp`, LIVE)))
+    const share = index.bg?.[k] // a new outfit in the same room uses that key's room picture instead of a copy
+    if (share) assert.ok(index.keys.includes(share) && !index.bg?.[share] && share.split('-')[0] === k.split('-')[0], `${k} shares the room of ${share}`)
+    const bg = webpSize(readFileSync(new URL(`${share ?? k}.bg.webp`, LIVE)))
     assert.deepEqual(bg && [bg.w, bg.h], [1280, 720], `${k}.bg`)
     for (const p of ['base', ...layout[k].faces]) {
       const s = webpSize(readFileSync(new URL(`${k}.${p}.webp`, LIVE)))
@@ -55,7 +57,7 @@ test('room art: every layered key has its room, her and each face at 1280×720; 
   const known = new Set(['index.json', 'layout.json'])
   for (const k of index.keys) {
     if (flat.has(k)) known.add(`${k}.webp`)
-    else for (const p of ['bg', 'base', ...layout[k].faces]) known.add(`${k}.${p}.webp`)
+    else for (const p of [...(index.bg?.[k] ? [] : ['bg']), 'base', ...layout[k].faces]) known.add(`${k}.${p}.webp`)
   }
   for (const f of readdirSync(LIVE)) assert.ok(known.has(f), `stray file ${f}`)
 })
@@ -115,4 +117,12 @@ test('art files carry no handle, name or address of the site', () => {
     assert.equal(b.includes('EXIF') || b.includes('XMP '), false, `${f} has metadata`)
     assert.equal(b.includes('bigfatfish'), false, f)
   }
+})
+
+test('room art: every outfit in the wardrobe of 大肥鱼 has its room pictures, so the wardrobe offers all seven', async () => {
+  const { OUTFITS, artFromIndex, outfitsFor } = await import('../../src/weather/outfits.ts')
+  const { has } = await import('../../src/i18n/index.ts')
+  const have = outfitsFor('whale', artFromIndex(index)).map(o => o.id)
+  assert.deepEqual(have, OUTFITS.filter(o => o.for === 'whale').map(o => o.id))
+  for (const o of OUTFITS) for (const l of ['en', 'zh-TW'] as const) assert.ok(has(l, o.name), `${o.name} in ${l}`)
 })
