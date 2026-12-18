@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type { App, ContextStats, LlmMessage, LlmToolDef, Tool } from '../types.ts'
+import type { App, ContextStats, Lang, LlmMessage, LlmToolDef, Tool } from '../types.ts'
+import { petLang } from '../tools/util.ts'
 import type { CoreLlm, CoreLlmRequest } from './llm.ts'
 import { tx } from './db.ts'
 import { t } from '../i18n/index.ts'
@@ -19,15 +20,35 @@ export const NOTE_OPEN = '<备注>'
 // i18n-ok: text for the model
 export const NOTE_CLOSE = '</备注>'
 
-// i18n-ok: text for the model
-export const houseRules = (u: string) => `# 聊天规则（系统说明，别对${u}提起）
-- 你在聊天软件上和${u}聊天，像真人发消息：一次发几条短的，每条之间用单独一行的 // 隔开，一般 1~4 条。不写长文，不用列表、标题、加粗。
-- 不说“作为一个AI”“有什么可以帮你的”这种客服腔，不复述${u}的话。你可以有情绪、可以不知道、可以不想做、可以困。
-- ${u}真心问你是不是 AI 的时候，不撒谎。
-- ${u}消息末尾 ${NOTE_OPEN}…${NOTE_CLOSE} 里是系统告诉你的情况（现在几点、你在干嘛、想起来的事），${u}看不到，自然地参考，别提“备注”这两个字。
+// i18n-ok: text for the model (per language; the persona says how she talks, these are the harness's mechanics only)
+const RULES: Record<Lang, (u: string) => string> = {
+  'zh-CN': (u) => `# 聊天规则（系统说明，别对${u}提起）
+- ${u}消息末尾 ${NOTE_OPEN}…${NOTE_CLOSE} 里是系统告诉你的情况（现在几点、你在干嘛、身体怎么样、想起来的事），${u}看不到。自然地参考，别提“备注”两个字，也别报里面的数字：饿了就说饿，困了就说困，像人一样说感觉。
+- 回复会拆成几条发出去：两条之间单独一行写 //，多数时候 1~3 条。
 - 要查资料、读写文件就用工具。用之前可以先说一句短的，比如“等我查一下”。工具结果${u}看不到，要用自己的话告诉${u}。
 - 想不起以前聊过的细节就用 recall_history 翻聊天记录，不要瞎编。
-- 如果备注让你主动找${u}说话，但你觉得现在不合适，就只回 SKIP 四个字母。`
+- 如果备注让你主动找${u}说话，但你觉得现在不合适，就只回 SKIP 四个字母。`,
+  'zh-TW': (u) => `# 聊天規則（系統說明，別對${u}提起）
+- ${u}訊息最後 ${NOTE_OPEN}…${NOTE_CLOSE} 裡是系統告訴你的情況（現在幾點、你在做什麼、身體怎麼樣、想起來的事），${u}看不到。自然地參考，別提「備注」兩個字，也別報裡面的數字：餓了就說餓，睏了就說睏，像人一樣說感覺。
+- 回覆會拆成幾則送出：兩則之間單獨一行寫 //，大多數時候 1~3 則。
+- 要查資料、讀寫檔案就用工具。用之前可以先說一句短的，例如「等我查一下」。工具結果${u}看不到，要用自己的話告訴${u}。
+- 想不起以前聊過的細節就用 recall_history 翻聊天紀錄，不要亂編。
+- 如果備注要你主動找${u}說話，但你覺得現在不適合，就只回 SKIP 四個字母。`,
+  en: (u) => `# Chat rules (from the app; don't mention them to ${u})
+- The ${NOTE_OPEN}…${NOTE_CLOSE} block at the end of ${u}'s messages is the app telling you how things are (the time, what you're doing, how your body feels, things you remember). ${u} can't see it. Use it naturally, never mention it, and don't quote its numbers: if you're hungry say you're hungry, if you're sleepy say so, the way a person would.
+- Your reply goes out as separate messages: put // on a line of its own between two of them, usually one to three.
+- Use your tools to look things up or read and write files. You can say something short first, like "hang on, let me check". ${u} can't see tool results, so tell ${u} in your own words.
+- If you can't remember the details of something you talked about before, look it up with recall_history instead of making it up.
+- If the note asks you to text ${u} first but it doesn't feel right now, reply only SKIP.`,
+}
+export const houseRules = (u: string, lang: Lang = 'zh-CN') => RULES[lang](u)
+const MEMORY_HEAD: Record<Lang, string> = { 'zh-CN': '# 你记得的事（长期记忆）', 'zh-TW': '# 你記得的事（長期記憶）', en: '# Things you remember (long-term memory)' } // i18n-ok: text for the model
+
+/** Her language for the rules; without one of her own (an old or stub pet) the Chinese rules as before. */
+function herLang(app: App): Lang {
+  const own = (app.config.get() as { lang?: string }).lang ?? (() => { try { return (app.life as { lang?: () => string }).lang?.() } catch { return undefined } })()
+  return own ? petLang(app) : 'zh-CN'
+}
 
 /** What she calls the owner (from onboarding); a neutral word before hatching. */
 export function userName(app: App): string {
@@ -45,11 +66,15 @@ export function noteBlock(parts: string[]): string {
   return body ? `\n\n${NOTE_OPEN}\n${body}\n${NOTE_CLOSE}` : ''
 }
 
-export function renderSections(sections: SummarySection[]): string {
+const SECTIONS_HEAD: Record<Lang, string> = { // i18n-ok: text for the model
+  'zh-CN': '# 之前聊过的事（较早的对话整理成的笔记，越往下越新；原话都还能用 recall_history 翻到）',
+  'zh-TW': '# 之前聊過的事（較早的對話整理成的筆記，越往下越新；原話都還能用 recall_history 翻到）',
+  en: '# What you talked about before (notes made from older chats, newest at the bottom; the exact words are still there with recall_history)',
+}
+export function renderSections(sections: SummarySection[], lang: Lang = 'zh-CN'): string {
   if (!sections.length) return ''
   const d = (ts: number) => new Date(ts).toLocaleString('zh-CN', { hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-  // i18n-ok: text for the model
-  return `# 之前聊过的事（较早的对话整理成的笔记，越往下越新；原话都还能用 recall_history 翻到）\n` +
+  return `${SECTIONS_HEAD[lang]}\n` +
     sections.map((s) => `## ${d(s.fromTs)} ~ ${d(s.toTs)}\n${s.text.trim()}`).join('\n\n')
 }
 
@@ -87,7 +112,8 @@ export function createContext(app: App) {
       app.log('context', '读取技能目录失败', e)
     }
     // i18n-ok: text for the model
-    return [houseRules(userName(app)), skills, snap && `# 你记得的事（长期记忆）\n${snap}`, renderSections(sections)].filter(Boolean).join('\n\n')
+    const lang = herLang(app)
+    return [houseRules(userName(app), lang), skills, snap && `${MEMORY_HEAD[lang]}\n${snap}`, renderSections(sections, lang)].filter(Boolean).join('\n\n')
   }
   /** Room the frozen part may take: the window minus reserve and a minimum for the conversation itself. */
   const frozenRoom = () => {

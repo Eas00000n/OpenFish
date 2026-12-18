@@ -28,11 +28,18 @@ interface Note {
   drowsy: string
 }
 
+/** 「你在看书」, but 「你窝在被子里玩手机」 (not 你在窝在) and 「你刚画了一张小画」 (not 你在画了). */
+export function zhDoing(s: string, tw = false): string {
+  if (/^[窝窩躺坐趴蹲靠站缩縮赖賴]在|^[躺坐趴蹲站][着著]/.test(s)) return `你${s}`
+  if (/^[^，,]{0,10}了/.test(s)) return `${tw ? '你剛' : '你刚'}${s}`
+  return `你在${s}`
+}
+
 /** The volatile 【现在】 note glued to the newest user message. */
 export const NOTE: Record<Lang, Note> = {
   'zh-CN': {
     now: (date, time, gap, doing, mood, extras) => `【现在】${date} ${time}${gap}。${doing}，心情：${mood.replace(/^心情/, '')}${extras.length ? '，' + extras.join('、') : ''}。`,
-    doing: text => `你在${text.replace(/^在/, '')}`,
+    doing: text => zhDoing(text.replace(/^在/, '')),
     acting: (text, U) => `你${text.replace(/^在/, '正在').replace('跟你说', '跟' + U + '说')}`,
     watching: x => `在追《${x}》`, playing: x => `在玩《${x}》`, listening: x => `常听${x}`,
     lately: (into, ev) => `这阵子${into.join('，')}。${ev ? `今天早些时候：${ev}。` : ''}`,
@@ -40,7 +47,7 @@ export const NOTE: Record<Lang, Note> = {
   },
   'zh-TW': {
     now: (date, time, gap, doing, mood, extras) => `【現在】${date} ${time}${gap}。${doing}，心情：${mood.replace(/^心情/, '')}${extras.length ? '，' + extras.join('、') : ''}。`,
-    doing: text => `你在${text.replace(/^在/, '')}`,
+    doing: text => zhDoing(text.replace(/^在/, ''), true),
     acting: (text, U) => `你${text.replace(/^在/, '正在').replace('跟你講', '跟' + U + '講')}`,
     watching: x => `在追《${x}》`, playing: x => `在玩《${x}》`, listening: x => `常聽${x}`,
     lately: (into, ev) => `最近${into.join('，')}。${ev ? `今天稍早：${ev}。` : ''}`,
