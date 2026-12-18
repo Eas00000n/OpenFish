@@ -370,7 +370,9 @@ export const Stage = forwardRef<StageHandle, { petId: string; onWardrobe?: () =>
   const w = weather?.now
   const sky = w ? SKY[w.cond] : 'clear'
   const choice = outfit && wardrobe?.choices.find(c => c.id === outfit.id)
-  const outfitName = choice?.name ?? outfit?.name ?? ''
+  // asleep (or just woken) she is drawn in her pyjamas: the label says so, not the day's outfit
+  const pj = !!pic && pic.k.endsWith('-pj')
+  const outfitName = pj ? t('睡衣') : choice?.name ?? outfit?.name ?? ''
   const hint = guest ? t('（点一下{name}会有反应）', { name }) : t('（点一下她会有反应）')
   const meSrc = shown ? faceOf(shown) : ''
   const origin = shown?.layered && art ? footOrigin(art, shown.k, sz.w, sz.h) : '50% 100%'
@@ -400,9 +402,9 @@ export const Stage = forwardRef<StageHandle, { petId: string; onWardrobe?: () =>
       <div className="stage-chips">
         {(outfit || w) && (
           <button type="button" className="chip outfit-chip" onClick={onWardrobe} disabled={!onWardrobe}
-            aria-label={outfitName ? t('今天穿：{name}。打开衣柜', { name: outfitName }) : t('打开衣柜')} title={t('衣柜')}>
+            aria-label={pj ? t('现在穿着睡衣。打开衣柜') : outfitName ? t('今天穿：{name}。打开衣柜', { name: outfitName }) : t('打开衣柜')} title={t('衣柜')}>
             {w && <span className="wx">{COND_EMOJI[w.cond] === '☀️' && !w.isDay ? '🌙' : COND_EMOJI[w.cond]} {Math.round(w.tempC)}°</span>}
-            {outfit && <span className="of"><span aria-hidden="true">{outfit.emoji}</span> {outfitName}</span>}
+            {outfit && <span className="of"><span aria-hidden="true">{pj ? '🌙' : outfit.emoji}</span> {outfitName}</span>}
           </button>
         )}
         <button type="button" className={'chip snd' + (mute ? ' off' : '')} onClick={toggleSound} aria-pressed={!mute}

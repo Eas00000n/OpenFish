@@ -223,6 +223,10 @@ const artKey = page => page.evaluate(() => document.querySelector('.room-stage .
   await page.waitForFunction(() => document.querySelector('.room-stage .art.on')?.dataset.k === 'sleep-pj', null, { timeout: 5000 }).catch(() => {})
   await page.waitForTimeout(400)
   await page.screenshot({ path: join(SHOTS, 'room-asleep.png') })
+  // in her pyjamas: the label on the picture says so, not the day's outfit
+  const pjLabel = (await page.locator('.outfit-chip .of').textContent().catch(() => '')).trim()
+  if (!pjLabel.includes('睡衣')) fail(label, `睡着穿睡衣，图上的标签却写着「${pjLabel}」`)
+  else ok(label, `睡着时图上写着「${pjLabel}」`)
   const [sx, sy] = await herPoint(page, 'b')
   await pokeAt(page, sx, sy)
   await page.waitForTimeout(150)
