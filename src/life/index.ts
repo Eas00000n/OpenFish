@@ -1,16 +1,20 @@
 // Her life: persona, onboarding, day, mood, sleep, proactive messages, reply shaping.
-import type { Activity, App, Lang, LifeApi, LifeEvent, MemoryItem, PetProfile, PetStatus } from '../types.ts'
+import type { Activity, App, Body, Lang, LifeApi, LifeEvent, MemoryItem, OutfitNow, PetProfile, PetStatus } from '../types.ts'
 import { LANGS, resolveLang, t, tFor } from '../i18n/index.ts'
 import { careNote, crisis, low, optIn, optOut, urgent } from './care.ts'
-import { type Block, type DayPlan, planDay } from './day.ts'
+import { type Block, type DayPlan, keyAfter, planDay } from './day.ts'
 import { type Sheet, briefOf, buildSheet, characterBlock, effectiveRelation, factTokens, hasOldKnowledge, introFor, knowledgeBlock, renderPersona, sheetLang, swapKnowledge, swapLang, swapRelation } from './persona.ts'
 import { HOBBIES } from './presets/index.ts'
-import { type Level, type ProRecord, chooseReason, gate } from './proactive.ts'
+import { type Level, type ProRecord, chooseReason, gate, hungryReason } from './proactive.ts'
 import { type KnowledgeLevel, knowledgeLevel, questions } from './questions.ts'
 import { shape } from './shape.ts'
 import { DAY, HOUR, MIN, at, clamp, dayKey, gapPhrase, hash, hhmm, noteDate, prevKey } from './util.ts'
 import { NOTE, POLISH, localName, polishHead, youWord } from './lang/index.ts'
 import { lc } from './persona-en.ts'
+import { bandsOf } from './bands.ts'
+import { createBody } from './body.ts'
+import { bodyNote } from './lang/body.ts'
+import { foodEmoji } from './presets/foods.ts'
 
 export interface LifeOpts { now?: () => number; random?: () => number }
 /** Who she is in at most 600 characters, for side prompts (the activity's own context). Reads the saved pet; works before createLife too. */
@@ -192,10 +196,34 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     if (block.asleep && S.wokeAt >= block.start) e -= 12
     const decay = S.moodAt ? 0.5 ** ((t - S.moodAt) / (4 * HOUR)) : 0
     const woken = block.asleep && S.wokeAt >= block.start ? -12 * Math.max(0, 1 - (t - S.wokeAt) / (2 * HOUR)) : 0
-    const energy = Math.round(clamp(e)), hunger = Math.round(clamp(h))
+    // what she was fed and given to drink on top of her planned day (round 4): one source for the panel and her note
+    const bo = bodyEng.boostAt(t)
+    const energy = Math.round(clamp(clamp(e) + bo.energy)), hunger = 100 - Math.round(clamp(100 - Math.round(clamp(h)) + bo.fullness))
     const mood = Math.round(clamp(plan.moodBase + S.mood * decay + woken + (hunger > 75 ? -8 : 0) + (energy < 25 ? -8 : 0) + (plan.sick ? -5 : 0)))
     return { energy, hunger, mood, plan, block }
   }
+
+  /** Her body right now: planned day + what she ate and drank; closeness is her affection. */
+  function body(t = now()): Body {
+    const v = vitals(t)
+    const b = { energy: v.energy, fullness: 100 - v.hunger, closeness: Math.round(clamp(S.affection)) }
+    return { ...b, bands: bandsOf(b) }
+  }
+  /** End of the first planned meal block that ends after `at`: a fullness boost lasts until her next real meal. */
+  function mealEnd(at0: number): number {
+    const { plan } = where(at0)
+    for (const p of [plan, planFor(keyAfter(plan.key))]) for (const b of p.blocks) if (b.meal && b.end > at0) return b.end
+    return at0 + DAY
+  }
+  const bodyEng = createBody({
+    app, now, lang, U: () => sheet.userName || tl('对方'), getKv, setKv, mealEnd, favEmoji: foodEmoji,
+    taste: () => ({ food: sheet.food, foods: sheet.foods ?? [], dislikes: sheet.dislikes ?? [] }),
+    body: () => body(), asleep: () => isAsleep(now()),
+    addCloseness: (dx: number) => { S.affection = clamp(S.affection + dx); save() },
+    nightKey: (t: number) => where(t).plan.key,
+    changed: () => emitStatus(),
+  })
+  try { app.tools?.register(bodyEng.tool) } catch (e) { app.log('life', 'eat_or_drink 没装上', String(e)) }
 
   /** Woken up and still up: someone talked to her during a sleep block not long ago. */
   function awakeOverride(t: number, block: Block): boolean {
@@ -234,9 +262,13 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       const night = new Date(t).getHours() < 7 || new Date(t).getHours() >= 22
       activity = night && !nap ? 'grumpy' : 'wake'; text = night && !nap ? tl('被吵醒了，迷迷糊糊的') : tl('刚被叫醒'); since = S.wokeAt
     } else if (chatting) { activity = 'phone'; text = tl('在跟{U}聊天', { U: U() }); since = Math.max(S.lastUserTs, S.lastPetTs) }
-    return { activity, text, mood, moodEmoji, energy: v.energy, hunger: v.hunger, affection: Math.round(S.affection),
+    const outfit = outfitNow()
+    return { activity, text, mood, moodEmoji, energy: v.energy, hunger: v.hunger, affection: Math.round(clamp(S.affection)), fullness: 100 - v.hunger,
       asleep: asleep && !busyWith && !doingAct, since, until: doingAct ? undefined : asleep || !busyWith ? block.end : undefined,
-      ...(busyWith ? { busyWith } : {}) }
+      ...(busyWith ? { busyWith } : {}), ...(outfit ? { outfit } : {}) }
+  }
+  function outfitNow(): OutfitNow | undefined {
+    try { return app.wardrobe?.current() } catch (e) { app.log('life', '衣柜出错', String(e)); return undefined }
   }
 
   function actText(a: Activity): string {
@@ -249,7 +281,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
 
   function emitStatus(force = false) {
     const s = status()
-    const key = [s.activity, s.text, s.mood, s.asleep, s.busyWith, Math.round(s.energy / 5), Math.round(s.hunger / 5), s.affection].join('|')
+    const key = [s.activity, s.text, s.mood, s.asleep, s.busyWith, s.energy, s.fullness, s.affection, s.outfit?.id, s.outfit?.art, s.outfit?.avatar].join('|')
     if (!force && key === lastEmitted) return
     lastEmitted = key
     app.bus.emit({ type: 'status', status: s })
@@ -284,8 +316,9 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const doing = act && act.state !== 'paused' ? N.acting(actText(act), U())
       : woken ? (v.block.end - v.block.start < 3 * HOUR ? tl('你在睡午觉，被消息叫醒了') : tl('你本来在睡觉，被消息吵醒了')) : N.doing(v.block.text)
     const [mood] = moodWord(v)
-    const extras = [v.energy < 25 && !woken ? tl('有点困') : '', v.hunger > 75 ? tl('有点饿') : ''].filter(Boolean)
-    const lines = [N.now(noteDate(l, t), hhmm(t), gap, doing, mood, extras)]
+    const lines = [N.now(noteDate(l, t), hhmm(t), gap, doing, mood, [])]
+    // her body in numbers and words, the same numbers as the panel; a hint only where it changes how she acts
+    lines.push(bodyNote(l, body(t), U(), { asleep: woken }))
     if (from && t - from > 2 * HOUR) {
       const lat = v.plan.lately
       const into = [sheet.hobbies.some(h => h === 'anime' || h === 'drama') ? N.watching(tl(lat.anime)) : '',
@@ -294,6 +327,10 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       lines.push(N.lately(into, ev?.event))
     }
     if (t < S.drowsyUntil) lines.push(N.drowsy)
+    lines.push(...bodyEng.takeNotes()) // fed / given something / poked in her room since the last note
+    if (!isAsleep(t)) {
+      try { const w = app.wardrobe?.note(S.lastUserText); if (w) lines.push(w) } catch (e) { app.log('life', '衣柜出错', String(e)) }
+    }
     const said = S.lastUserText
     if (crisis(said) && t - S.crisisAt < 10 * MIN) lines.push(careNote(l, 'crisis'))
     else if (S.crisisAt && t - S.crisisAt < DAY) lines.push(careNote(l, 'recent'))
@@ -364,8 +401,11 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const later = (a: number, b: number) => { S.nextProAt = t + (a + rand() * (b - a)) * MIN; save() }
     if (why) return later(20, 45)
     if (rand() < 0.5) return later(10, 30) // so she doesn't write the minute the gate opens
-    const reason = chooseReason({ now: t, rand, lang: lang(), U: sheet.userName || tl('对方'), lastTalk: Math.max(S.lastUserTs, S.lastPetTs), crisisAt: S.crisisAt,
-      history, memories: memories(), todayEvents: plan.blocks.filter(b => b.event && b.end <= t).map(b => b.event!), doing: block.text })
+    const full = body(t).fullness
+    const hungry = full <= 25 && !(S.crisisAt && t - S.crisisAt < DAY) && !nearMeal(plan, t) && !history.some(h => h.reason === 'hungry' && h.ts >= plan.wake)
+    const reason = hungry ? hungryReason(lang(), sheet.userName || tl('对方'), full)
+      : chooseReason({ now: t, rand, lang: lang(), U: sheet.userName || tl('对方'), lastTalk: Math.max(S.lastUserTs, S.lastPetTs), crisisAt: S.crisisAt,
+        history, memories: memories(), todayEvents: plan.blocks.filter(b => b.event && b.end <= t).map(b => b.event!), doing: block.text })
     proRunning = true
     let status: ProRecord['status'] = 'fail', text = ''
     try {
@@ -378,6 +418,11 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     db.prepare('insert into life_proactive(ts, status, reason, ref, text) values(?, ?, ?, ?, ?)').run(t, status, reason.kind, reason.ref ?? null, text)
     if (status === 'sent') { diary(tl('主动找{U}说话', { U: U() }), 'phone', t); S.lastPetTs = Math.max(S.lastPetTs, t) }
     later(30, 60)
+  }
+
+  /** Inside a planned meal or less than 40 minutes before one: she'll eat soon anyway. */
+  function nearMeal(plan: DayPlan, t: number): boolean {
+    return plan.blocks.some(b => b.meal && t >= b.start - 40 * MIN && t < b.end)
   }
 
   async function tick() {
@@ -512,6 +557,10 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       return next
     },
     status,
+    body: () => body(),
+    careMenu: () => bodyEng.careMenu(),
+    care: r => bodyEng.care(r),
+    poke: r => bodyEng.poke(r),
     today,
     nowNote,
     shapeReply,

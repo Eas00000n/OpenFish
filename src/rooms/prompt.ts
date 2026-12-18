@@ -2,6 +2,8 @@
 import type { Lang } from '../types.ts'
 import type { Relation } from './store.ts'
 import type { Why } from './choose.ts'
+import { bandsOf } from '../life/bands.ts'
+import { bodyShort } from '../life/lang/body.ts'
 
 const zh = (l: Lang) => l !== 'en'
 export const noteTags = (l: Lang) => (zh(l) ? ['<备注>', '</备注>'] : ['<note>', '</note>'])
@@ -74,15 +76,17 @@ export function whyNote(l: Lang, why: Why[], o: { user: string; from?: string })
   return why.map((w) => say[w]).filter(Boolean).join(' ')
 }
 
-export function nowLine(l: Lang, ts: number, status: { text: string; mood: string; asleep: boolean; energy: number } | null): string {
+export function nowLine(l: Lang, ts: number, status: { text: string; mood: string; asleep: boolean; energy: number; fullness?: number; hunger?: number; affection?: number } | null): string {
   const d = new Date(ts)
   const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`
+  // her body in a few words, the same bands as her 1:1 note (round 4)
+  const body = status ? bodyShort(l, bandsOf({ energy: status.energy, fullness: status.fullness ?? 100 - (status.hunger ?? 50), closeness: status.affection ?? 60 }), { asleep: status.asleep }) : []
   if (!zh(l)) {
     const day = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
-    return `[now] ${day} ${hm}.${status ? ` You're ${status.asleep ? 'asleep' : status.text}, mood: ${status.mood}${status.energy < 25 ? ', sleepy' : ''}.` : ''}`
+    return `[now] ${day} ${hm}.${status ? ` You're ${status.asleep ? 'asleep' : status.text}, mood: ${status.mood}${body.length ? ', ' + body.join(', ') : ''}.` : ''}`
   }
   const wk = '日一二三四五六'[d.getDay()]
-  return `【现在】${d.getMonth() + 1}月${d.getDate()}日 周${wk} ${hm}。${status ? `你${status.asleep ? '在睡觉' : status.text.replace(/^在/, '在')}，心情：${status.mood}${status.energy < 25 ? '，有点困' : ''}。` : ''}`
+  return `【现在】${d.getMonth() + 1}月${d.getDate()}日 周${wk} ${hm}。${status ? `你${status.asleep ? '在睡觉' : status.text.replace(/^在/, '在')}，心情：${status.mood}${body.length ? '，' + body.join('、') : ''}。` : ''}`
 }
 
 export function relationNote(l: Lang, name: string, r: Relation): string {

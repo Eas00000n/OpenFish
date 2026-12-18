@@ -2,6 +2,7 @@
 import type { Lang, MemoryItem } from '../types.ts'
 import { tFor, tk } from '../i18n/index.ts'
 import { DAY, HOUR, MIN, pick } from './util.ts'
+import { BODY } from './lang/body.ts'
 
 export type Level = 'off' | 'low' | 'normal' | 'high'
 export interface ProRecord { ts: number; status: 'sent' | 'skip' | 'fail'; reason: string; ref?: string }
@@ -108,4 +109,10 @@ export function chooseReason(i: ReasonInput): Reason {
   let x = i.rand() * total
   const chosen = options.find(o => (x -= o.w) < 0)?.r ?? pick(i.rand, options).r
   return { ...chosen, instruction: (chosen.instruction + T(I.tail)).replaceAll('{U}', i.U) }
+}
+
+/** She is hungry (fullness ≤ 25, not near a meal): ask for something to eat. At most once a day (index.ts checks). */
+export function hungryReason(lang: Lang, U: string, fullness: number): Reason {
+  const instruction = BODY[lang].hungry.replaceAll('{n}', String(Math.round(fullness))) + tFor(lang, I.tail, { U: '{U}' })
+  return { kind: 'hungry', instruction: instruction.replaceAll('{U}', U) }
 }
