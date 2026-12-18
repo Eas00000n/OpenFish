@@ -4,14 +4,14 @@
 // night: its bed for that plan, its wake for the next morning.
 //
 // Times inside a plan are "key minutes": minutes from local midnight of the plan's date, her day running from her wake
-// to her next wake. A wake before 05:00 belongs to the date before (05:00 is where dayKey turns), so it is + 1440.
+// to her next wake (a wake at 04:20 is on the plan's own date, though dayKey still names the day before until 05:00).
 // The plan of day K always ends where the plan of K+1 begins: plan(K).nextWake === plan(K+1).wake.
 import type { App, Lang, SleepPatch, SleepSettings, Tool, ToolResult } from '../types.ts'
 import { getLang, t, tFor } from '../i18n/index.ts'
 import { type DayPlan, type PlanOverride, keyAfter, planDay, wakeMinOf } from './day.ts'
 import { type Sheet, sheetLang } from './persona.ts'
 import { sleepLine } from './sleep-line.ts'
-import { DAY_START_H, MIN, at, clockOf, dayKey, pad, prevKey } from './util.ts'
+import { MIN, at, clockOf, dayKey, pad, prevKey } from './util.ts'
 
 export interface SleepKv { get<T>(k: string, d: T): T; set(k: string, v: unknown): void }
 export interface SleepOpts {
@@ -39,7 +39,6 @@ export interface Sleep {
 
 export const NIGHT_MIN_H = 3
 export const NIGHT_MAX_H = 16
-const DAY_START = DAY_START_H * 60
 const KEEP = 4 // past entries kept for plans of the last days
 
 /** 'H:MM' / 'HH:MM' / 'HH：MM' / '23.30' / '2330' -> minutes of the day, else null. */
@@ -53,8 +52,8 @@ export function parseClock(v: unknown): number | null {
   return (h % 24) * 60 + mm
 }
 export const fmtClock = (m: number) => `${pad(Math.floor(((m % 1440) + 1440) % 1440 / 60))}:${pad(((m % 60) + 60) % 60)}`
-/** A wake clock time in key minutes of its own day. */
-export const wakeKeyMin = (clock: number) => (clock < DAY_START ? clock + 1440 : clock)
+/** A wake clock time in key minutes of its own day: on its own date, also before 05:00 (life's where() then moves on to that plan). */
+export const wakeKeyMin = (clock: number) => clock
 /** Length of the night from bed to wake (clock times), in minutes: 1..1440. */
 export const nightLen = (bed: number, wake: number) => ((wake - bed) % 1440 + 1440) % 1440 || 1440
 
@@ -110,12 +109,14 @@ export function createSleep(app: App, kv: SleepKv, o: SleepOpts): Sleep {
     const e = eraFor(key)
     const out: PlanOverride = {}
     const before = night(prevKey(key)), n = night(key)
-    if (before.wakeExact) out.wakeMin = before.wake - 1440
-    if (n.wakeExact) out.nextWakeMin = n.wake - 1440
     if (n.bed != null) out.bedMin = n.bed
     if (e.exact) out.exact = true
     if (e.nap !== s.napper) out.nap = e.nap
-    return Object.keys(out).length ? out : null
+    if (!before.wakeExact && !n.wakeExact && !Object.keys(out).length) return null // the hatch answer, as before
+    // both ends always given: a night under other settings than the day around it still joins up
+    out.wakeMin = before.wake - 1440
+    out.nextWakeMin = n.wake - 1440
+    return out
   }
 
   const planOf = (key: string) => planDay(o.sheet(), key, override(key) ?? undefined)

@@ -77,11 +77,11 @@ export function planDay(s: Sheet, key: string, ov?: PlanOverride | null): DayPla
   let t = wake
   const push = (mins: number, scene: string, text: string, extra: Partial<Block> = {}) => {
     const end = Math.min(t + mins * MIN, sleep)
-    if (end > t) blocks.push({ start: t, end, scene, text: fill(text), ...extra })
-    t = end
+    if (end > t) { blocks.push({ start: t, end, scene, text: fill(text), ...extra }); t = end }
   }
   const hobbyDefs = HOBBIES.filter(h => s.hobbies.includes(h.key))
-  const fillUntil = (until: number) => {
+  const fillUntil = (end: number) => {
+    const until = Math.min(end, sleep) // a short day: meals at her usual hours may come after bed
     let last = blocks.at(-1)?.scene
     while (t < until - 15 * MIN) {
       const mins = Math.min(40 + Math.floor(r() * 70), Math.round((until - t) / MIN))
