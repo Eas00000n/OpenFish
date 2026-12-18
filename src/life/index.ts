@@ -15,6 +15,7 @@ import { bandsOf } from './bands.ts'
 import { createBody } from './body.ts'
 import { bodyNote } from './lang/body.ts'
 import { foodEmoji } from './presets/foods.ts'
+import { createSleep } from './sleep.ts'
 
 export interface LifeOpts { now?: () => number; random?: () => number }
 /** Who she is in at most 600 characters, for side prompts (the activity's own context). Reads the saved pet; works before createLife too. */
@@ -160,13 +161,18 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   const respectSleep = () => app.config.get().human?.respectSleep !== false
   const stayUp = (b: Block): Block => b.asleep ? { start: b.start, end: b.end, scene: 'phone', text: b.end - b.start >= 3 * HOUR ? tl('熬夜刷手机') : tl('躺着刷手机') } : b
   const plans = new Map<string, DayPlan>()
+  // her sleep times (round 4): the hatch answer until the user or set_bedtime changed them
+  const sleepCtl = createSleep(app, { get: getKv, set: setKv }, {
+    sheet: () => sheet, now, lang, U: () => sheet.userName || tl('对方'),
+    changed: () => { plans.clear(); emitStatus(true) },
+  })
   const planFor = (key: string) => {
     const up = !respectSleep()
     const id = key + (up ? ':up' : '') + ':' + lang()
     let p = plans.get(id)
     if (!p) {
       if (plans.size > 20) plans.clear()
-      p = planDay(sheet, key)
+      p = planDay(sheet, key, sleepCtl.override(key))
       if (up) p = { ...p, blocks: p.blocks.map(stayUp) }
       plans.set(id, p)
     }
@@ -328,6 +334,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     }
     if (t < S.drowsyUntil) lines.push(N.drowsy)
     lines.push(...bodyEng.takeNotes()) // fed / given something / poked in her room since the last note
+    try { const sl = sleepCtl.note(t, v.plan); if (sl) lines.push(sl) } catch (e) { app.log('life', '作息提示出错', String(e)) }
     if (!isAsleep(t)) {
       try { const w = app.wardrobe?.note(S.lastUserText); if (w) lines.push(w) } catch (e) { app.log('life', '衣柜出错', String(e)) }
     }
@@ -493,7 +500,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     questions,
     hatch,
     profile: () => getKv<PetProfile | null>('profile', null),
-    persona: () => { syncLang(); return getKv<string | null>('persona', null) ?? renderPersona(sheet) },
+    persona: () => { syncLang(); return sleepCtl.patchPersona(getKv<string | null>('persona', null) ?? renderPersona(sheet), sheet) },
     editPersona(text: string) {
       const v = (text ?? '').trim()
       setKv('persona', v || renderPersona(sheet, characterFor(sheet) ?? undefined))
@@ -561,6 +568,8 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     careMenu: () => bodyEng.careMenu(),
     care: r => bodyEng.care(r),
     poke: r => bodyEng.poke(r),
+    sleep: () => sleepCtl.settings(),
+    setSleep: p => sleepCtl.set(p),
     today,
     nowNote,
     shapeReply,
