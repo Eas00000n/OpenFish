@@ -300,7 +300,7 @@ export function createWeather(home: string, o: WeatherOpts & { onStop?: () => vo
       const base = s.replace(/市$/, '')
       tries.push(s)
       if (CITY_ALIAS[base]) tries.push(CITY_ALIAS[base])
-      if (!/[市县縣区區]$/.test(s)) tries.push(s + '市')
+      if (!/[市县縣区區]$/.test(s)) tries.push(s + '市') // i18n-ok: a city suffix for the geocoder
     }
     const uniq = [...new Set(tries)].slice(0, 4)
     const lists = await Promise.all(uniq.map((v) => geocode(v, lang).catch(() => null)))

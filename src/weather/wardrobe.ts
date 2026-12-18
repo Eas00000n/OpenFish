@@ -268,7 +268,7 @@ export function createWardrobe(app: App, o: WardrobeOpts = {}): Wardrobe {
       const list = available()
       const x = findOutfit(list, q)
       if (!x) {
-        const names = list.map((y) => `${y.id} ${tFor(lang, y.name)}`).join(lang === 'en' ? ', ' : '、')
+        const names = list.map((y) => `${y.id} ${tFor(lang, y.name)}`).join(lang === 'en' ? ', ' : '、') // i18n-ok: list separator
         return { text: tl('你的衣柜里没有「{q}」。有这些：{names}', { q, names }), isError: true }
       }
       if (a?.scope === 'always') {
