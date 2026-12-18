@@ -450,7 +450,7 @@ export interface TokenStats {
 export type ChannelKind = 'telegram' | 'qq' | 'wechat'
 /** off: not set up or switched off; starting/connecting; login: waiting for a QR scan; ok; error: text says what to do; unavailable: cannot be offered (text says why) */
 export type ChannelState = 'off' | 'starting' | 'connecting' | 'login' | 'ok' | 'error' | 'unavailable'
-export interface ChannelQr { image: string; state: 'wait' | 'scanned' | 'expired' | 'done'; expiresAt?: number } // image: data:image/png;base64,… or an https URL of the QR picture
+export interface ChannelQr { image: string; state: 'wait' | 'scanned' | 'expired' | 'done'; expiresAt?: number; askCode?: boolean } // image: data:image/…;base64,… or an https URL of the QR picture; askCode: the phone shows a few digits the user types into the page (POST /api/channels/:kind/login {code} -> adapter.submitLoginCode)
 export interface ChannelVia { channel: ChannelKind; name?: string } // name: the platform user's display name
 /** GET /api/channels?pet=&lang= → ChannelInfo[] (one per installed adapter, set up or not). Secrets are masked (maskKey) or ''. */
 export interface ChannelInfo {

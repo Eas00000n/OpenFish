@@ -87,6 +87,8 @@ export interface ChannelAdapter {
   answerAction?(actionId: string, text?: string): Promise<void>
   /** QR login (SetupForm.login 'qr'): get a fresh code and report it through ctx.setQr until done or expired. */
   startLogin?(): Promise<void>
+  /** The digits the phone showed during a QR login (the page shows a box while ChannelQr.askCode is true). */
+  submitLoginCode?(code: string): void | Promise<void>
   /** Forget the login (QR platforms): the next start needs a new scan. */
   logout?(): Promise<void>
   /** Platforms that may only answer within a window after the user's last message (proactive messages): false = don't try now. */
