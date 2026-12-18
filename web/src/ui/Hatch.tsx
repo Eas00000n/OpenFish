@@ -3,7 +3,7 @@ import { api, type OnboardingQuestion, type PetProfile } from '../api.ts'
 import { cancelHatch, errText, hatched, toast, useStore } from '../store.ts'
 import { onBack } from '../back.ts'
 import { SwimFish } from './Live.tsx'
-import { Hatching, Questions, type Answers } from './Onboarding.tsx'
+import { cleanAnswers, Hatching, Questions, type Answers } from './Onboarding.tsx'
 import { applyAvatar, AvatarChooser, type AvatarChoice } from './AvatarPicker.tsx'
 import { t } from '../i18n.ts'
 
@@ -33,9 +33,7 @@ export function Hatch({ id }: { id: string }) {
     setHatching(true); setErr('')
     const started = Date.now()
     try {
-      const a = { ...answers }
-      if (a.species !== 'custom') delete a.speciesCustom
-      let r = await api.hatch(a, id)
+      let r = await api.hatch(cleanAnswers(answers), id)
       if (avatar) {
         try { await applyAvatar(avatar); r = { ...r, profile: { ...r.profile, avatar: avatar.url || ('emoji' in avatar ? avatar.emoji : r.profile.avatar) } } }
         catch (e) { toast(t('头像没换成：{why}', { why: errText(e) }), 'error') }

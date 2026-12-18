@@ -10,6 +10,7 @@ import { LangHeading, LangPicker, SizePicker, ThemePicker } from './Look.tsx'
 import { applyAvatar, AvatarChooser, type AvatarChoice } from './AvatarPicker.tsx'
 import { t } from '../i18n.ts'
 import './onboarding.css'
+import './r4.css'
 
 const refresh = async () => { try { applyBoot(await api.boot()) } catch { /* boot() shows offline */ } }
 
@@ -59,9 +60,7 @@ export function Setup() {
     setHatching(true); setErr('')
     const started = Date.now()
     try {
-      const a = { ...answers }
-      if (a.species !== 'custom') delete a.speciesCustom
-      let r = await api.hatch(a)
+      let r = await api.hatch(cleanAnswers(answers))
       if (avatar) {
         try { await applyAvatar(avatar); r = { ...r, profile: { ...r.profile, avatar: avatar.url || ('emoji' in avatar ? avatar.emoji : r.profile.avatar) } } }
         catch (e) { toast(t('头像没换成：{reason}', { reason: errText(e) }), 'error') }
@@ -184,6 +183,20 @@ function Egg({ progress, hatching, hatched }: { progress: number; hatching?: boo
 
 export type Answers = Record<string, unknown>
 
+/** The text of a 「自己写」 choice lives in `<id>Custom`; it only goes out when that choice is still the picked one. */
+export function cleanAnswers(answers: Answers): Answers {
+  const a = { ...answers }
+  for (const k of Object.keys(a)) {
+    const m = k.match(/^(.+)Custom$/)
+    if (m && a[m[1]] !== 'custom') delete a[k]
+    else if (m) a[k] = String(a[k] ?? '').trim()
+  }
+  return a
+}
+const hasCustom = (q: OnboardingQuestion) => q.type === 'single' && !!q.options?.some(o => o.value === 'custom')
+/** A long single choice with pictures (her favourite food): a grid of tiles, 「自己写」 as a wide tile under them. */
+const tiles = (q: OnboardingQuestion) => q.type === 'single' && (q.options?.length ?? 0) > 6 && !!q.options?.some(o => o.emoji)
+
 export function Questions({ qs, i, setI, answers, setAnswers, onBack, onDone }: {
   qs: OnboardingQuestion[]; i: number; setI: (n: number) => void; answers: Answers; setAnswers: (f: (a: Answers) => Answers) => void
   onBack: () => void; onDone: () => void
@@ -192,7 +205,8 @@ export function Questions({ qs, i, setI, answers, setAnswers, onBack, onDone }: 
   const last = i === qs.length - 1
   const val = answers[q.id]
   const setVal = (v: unknown) => setAnswers(a => ({ ...a, [q.id]: v }))
-  const customMissing = q.id === 'species' && val === 'custom' && !String(answers.speciesCustom ?? '').trim()
+  const customKey = q.id + 'Custom'
+  const customMissing = hasCustom(q) && val === 'custom' && !String(answers[customKey] ?? '').trim()
   const blocked = customMissing || (val === undefined || val === '') && !q.optional
   const empty = val === undefined || val === '' || (Array.isArray(val) && !val.length)
   const next = () => { if (last) onDone(); else setI(i + 1) }
@@ -210,11 +224,12 @@ export function Questions({ qs, i, setI, answers, setAnswers, onBack, onDone }: 
         <h1 id="q-title">{q.title}</h1>
         {q.hint && <p className="q-hint">{q.hint}</p>}
         <QuestionInput q={q} value={val} onChange={setVal} answers={answers} qs={qs} />
-        {q.id === 'species' && val === 'custom' && (
+        {hasCustom(q) && val === 'custom' && (
           <label className="field custom-species">
-            <span className="field-label">{t('她是什么生物？')}</span>
-            <input className="q-text" value={(answers.speciesCustom as string) ?? ''} autoFocus maxLength={40} placeholder={t('比如：企鹅、小恐龙、蘑菇精')}
-              onChange={e => setAnswers(a => ({ ...a, speciesCustom: e.target.value }))} />
+            <span className="field-label">{q.id === 'species' ? t('她是什么生物？') : q.id === 'food' ? t('她最喜欢吃的是') : t('写上你想的')}</span>
+            <input className="q-text" value={(answers[customKey] as string) ?? ''} autoFocus maxLength={q.id === 'species' ? 40 : 20}
+              placeholder={q.id === 'species' ? t('比如：企鹅、小恐龙、蘑菇精') : q.id === 'food' ? t('比如：螺蛳粉、烤冷面') : ''}
+              onChange={e => setAnswers(a => ({ ...a, [customKey]: e.target.value }))} />
           </label>
         )}
         <div className="q-actions">
@@ -250,6 +265,23 @@ function QuestionInput({ q, value, onChange, answers, qs }: { q: OnboardingQuest
     case 'time':
       return <input className="q-text" type="time" aria-labelledby="q-title" value={(value as string) ?? ''} onChange={e => onChange(e.target.value)} />
     case 'single':
+      if (tiles(q)) {
+        const custom = q.options!.filter(o => o.value === 'custom'), rest = q.options!.filter(o => o.value !== 'custom')
+        const tile = (o: Opt, wide?: boolean) => (
+          <label key={o.value} className={'tile' + (wide ? ' wide' : '') + (value === o.value ? ' on' : '')}>
+            <input type="radio" name={q.id} checked={value === o.value} onChange={() => onChange(o.value)}
+              onClick={() => { if (value === o.value && q.optional) onChange('') }} />
+            <span className="tile-emoji" aria-hidden="true">{o.emoji || (o.value === 'custom' ? '✏️' : '·')}</span>
+            <span className="tile-label">{o.label}</span>
+          </label>
+        )
+        return (
+          <div className="tile-grid" role="radiogroup" aria-labelledby="q-title">
+            {rest.map(o => tile(o))}
+            {custom.map(o => tile(o, true))}
+          </div>
+        )
+      }
       return (
         // two choices (the species question) share the row instead of leaving an empty column next to them
         <div className={'choice-grid' + (q.options!.length === 2 ? ' two' : '')} role="radiogroup" aria-labelledby="q-title">
