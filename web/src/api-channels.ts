@@ -25,5 +25,6 @@ export const channelsApi = {
   cancelPair: (pet: string, kind: ChannelKind) => call<ChannelInfo>('DELETE', `/${kind}/pair`, pet),
   unpair: (pet: string, kind: ChannelKind) => call<ChannelInfo>('DELETE', `/${kind}/owner`, pet),
   login: (pet: string, kind: ChannelKind) => call<ChannelInfo>('POST', `/${kind}/login`, pet),
+  code: (pet: string, kind: ChannelKind, code: string) => call<ChannelInfo>('POST', `/${kind}/login`, pet, { code }),
   logout: (pet: string, kind: ChannelKind) => call<ChannelInfo>('POST', `/${kind}/logout`, pet),
 }

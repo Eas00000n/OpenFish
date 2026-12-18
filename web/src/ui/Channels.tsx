@@ -94,7 +94,7 @@ function ChannelCard({ c, petId, name, onChange }: { c: ChannelInfo; petId: stri
       {showForm && <SetupForm c={c} petId={petId} onSaved={x => { onChange(x); setEditing(false) }} onCancel={c.configured ? () => setEditing(false) : undefined} />}
       {c.configured && !editing && (
         <>
-          {s.login === 'qr' && c.state !== 'ok' && <QrLogin c={c} busy={busy === 'login'} onLogin={() => void run('login', () => channelsApi.login(petId, c.kind))} />}
+          {s.login === 'qr' && c.state !== 'ok' && <QrLogin c={c} petId={petId} busy={busy === 'login'} onLogin={() => void run('login', () => channelsApi.login(petId, c.kind))} onChange={onChange} />}
           <Pairing c={c} name={name} busy={busy} onPair={() => void run('pair', () => channelsApi.pair(petId, c.kind))}
             onCancel={() => void run('cancel', () => channelsApi.cancelPair(petId, c.kind))} onUnpair={() => setAsk('unpair')} />
           {c.groups.length > 0 && (
@@ -152,7 +152,11 @@ function SetupForm({ c, petId, onSaved, onCancel }: { c: ChannelInfo; petId: str
   const missing = s.fields.filter(f => f.required && f.kind !== 'toggle' && !String(vals[f.key] ?? '').trim() && !(f.kind === 'secret' && c.config[f.key]))
   const save = async () => {
     setBusy(true); setErr('')
-    try { onSaved(await channelsApi.save(petId, c.kind, { config: vals, enabled: true })) } catch (e) { setErr(errText(e)) }
+    try {
+      let r = await channelsApi.save(petId, c.kind, { config: vals, enabled: true })
+      if (s.login === 'qr' && !c.configured) r = await channelsApi.login(petId, c.kind) // a platform you log in to by scanning: show the code at once
+      onSaved(r)
+    } catch (e) { setErr(errText(e)) }
     setBusy(false)
   }
   const basic = s.fields.filter(f => !f.advanced), adv = s.fields.filter(f => f.advanced)
@@ -177,7 +181,7 @@ function SetupForm({ c, petId, onSaved, onCancel }: { c: ChannelInfo; petId: str
       )}
       {err && <p className="state error" role="alert">{err}</p>}
       <div className="row-actions">
-        <button type="submit" className="btn primary" disabled={busy || missing.length > 0}>{busy ? <><span className="spinner" />{t('正在连接……')}</> : t('保存并连接')}</button>
+        <button type="submit" className="btn primary" disabled={busy || missing.length > 0}>{busy ? <><span className="spinner" />{t('正在连接……')}</> : s.login === 'qr' && !c.configured ? t('扫码登录') : t('保存并连接')}</button>
         {onCancel && <button type="button" className="btn" onClick={onCancel}>{t('取消')}</button>}
       </div>
     </form>
@@ -254,14 +258,27 @@ function Pairing({ c, name, busy, onPair, onCancel, onUnpair }: { c: ChannelInfo
   )
 }
 
-function QrLogin({ c, busy, onLogin }: { c: ChannelInfo; busy: boolean; onLogin: () => void }) {
+function QrLogin({ c, petId, busy, onLogin, onChange }: { c: ChannelInfo; petId: string; busy: boolean; onLogin: () => void; onChange: (c: ChannelInfo) => void }) {
   const q = c.qr
+  const [code, setCode] = useState('')
+  const [sending, setSending] = useState(false)
+  const sendCode = async () => {
+    setSending(true)
+    try { onChange(await channelsApi.code(petId, c.kind, code)); setCode('') } catch (e) { toast(errText(e), 'error') }
+    setSending(false)
+  }
   const words: Record<string, string> = { wait: t('用手机扫这个码登录'), scanned: t('扫好了，在手机上点「确认登录」'), expired: t('二维码过期了'), done: t('登录好了') }
   return (
     <div className="ch-qr">
       {q && q.state !== 'expired' && q.state !== 'done' && <img src={q.image} alt={t('登录用的二维码')} width={180} height={180} />}
       <div>
-        {q && <p className="ch-qr-state" role="status">{words[q.state]}</p>}
+        {q && <p className="ch-qr-state" role="status">{q.askCode ? c.text || t('手机上出现了几位数字，把它填进来。') : words[q.state]}</p>}
+        {q?.askCode && (
+          <form className="ch-code-form" onSubmit={e => { e.preventDefault(); if (code.trim()) void sendCode() }}>
+            <input inputMode="numeric" autoComplete="one-time-code" maxLength={12} value={code} onChange={e => setCode(e.target.value)} aria-label={t('手机上显示的数字')} />
+            <button type="submit" className="btn small primary" disabled={sending || !code.trim()}>{t('提交')}</button>
+          </form>
+        )}
         <p className="hint">{t('二维码只在这台电脑上显示，你自己用手机扫，OpenFish 不会替你登录。')}</p>
         {(!q || q.state === 'expired') && <button type="button" className="btn primary small" disabled={busy} onClick={onLogin}>{busy ? <span className="spinner" /> : null}{q ? t('重新获取二维码') : t('扫码登录')}</button>}
       </div>

@@ -35,7 +35,7 @@ export async function handleChannelsApi(
   if (sub === 'pair' && m === 'POST') return ch.pair(petId, kind, lang)
   if (sub === 'pair' && m === 'DELETE') return ch.cancelPair(petId, kind)
   if (sub === 'owner' && m === 'DELETE') return ch.unpair(petId, kind)
-  if (sub === 'login' && m === 'POST') return ch.login(petId, kind)
+  if (sub === 'login' && m === 'POST') return ch.login(petId, kind, typeof r.body?.code === 'string' || typeof r.body?.code === 'number' ? String(r.body.code) : undefined)
   if (sub === 'logout' && m === 'POST') return ch.logout(petId, kind)
   return undefined
 }

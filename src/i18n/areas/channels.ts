@@ -106,6 +106,11 @@ export default {
     "二维码只在这台电脑上显示，你自己用手机扫，OpenFish 不会替你登录。": "The QR code only shows on this computer. You scan it yourself; OpenFish never logs in for you.",
     "重新获取二维码": "Get a new QR code",
     "扫码登录": "Log in with QR code",
+    "现在不用输数字": "No digits are needed right now.",
+    "手机上出现了几位数字，把它填进来。": "Your phone shows a few digits. Type them in here.",
+    "手机上显示的数字": "Digits shown on your phone",
+    "提交": "Submit",
+    '[图片]': '[picture]',
   },
   'zh-TW': {
     '聊天软件功能还没装好': '聊天軟體功能還沒裝好',
@@ -211,5 +216,10 @@ export default {
     "二维码只在这台电脑上显示，你自己用手机扫，OpenFish 不会替你登录。": "QR 碼只在這台電腦上顯示，你自己用手機掃，OpenFish 不會替你登入。",
     "重新获取二维码": "重新取得 QR 碼",
     "扫码登录": "掃碼登入",
+    "现在不用输数字": "現在不用輸數字",
+    "手机上出现了几位数字，把它填进来。": "手機上出現了幾位數字，把它填進來。",
+    "手机上显示的数字": "手機上顯示的數字",
+    "提交": "送出",
+    '[图片]': '[圖片]',
   },
 }

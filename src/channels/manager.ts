@@ -34,7 +34,7 @@ export interface ChannelsApi {
   pair(petId: string, kind: ChannelKind, lang?: Lang): ChannelInfo
   cancelPair(petId: string, kind: ChannelKind): ChannelInfo
   unpair(petId: string, kind: ChannelKind): ChannelInfo
-  login(petId: string, kind: ChannelKind): Promise<ChannelInfo>
+  login(petId: string, kind: ChannelKind, code?: string): Promise<ChannelInfo>
   logout(petId: string, kind: ChannelKind): Promise<ChannelInfo>
   shutdown(): Promise<void>
 }
@@ -78,11 +78,12 @@ export function splitText(text: string, max: number): string[] {
   return out
 }
 
-export async function createChannels(hub: CoreHub, o: { now?: () => number } = {}): Promise<ChannelsApi> {
+/** o.defs: tests hand in their own adapters instead of the installed ones. */
+export async function createChannels(hub: CoreHub, o: { now?: () => number; defs?: ChannelDefinition[] } = {}): Promise<ChannelsApi> {
   const now = o.now ?? Date.now
   const log = (msg: string, extra?: unknown) => hub.log('channels', msg, extra)
   const store: ChannelStore = openChannelStore(hub.home, log)
-  const loaded = await loadDefinitions(log)
+  const loaded = o.defs ? { defs: o.defs, broken: [] } : await loadDefinitions(log)
   const defs = new Map(loaded.defs.map((d) => [d.kind, d]))
   const accs = new Map<string, Acc>()
   const routes = new Map<string, ChannelKind>() // pet -> where the user last wrote from (none = the app)
@@ -421,7 +422,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
           if (ad.caps.images) last = (await ad.sendImage(chatId, m.image, m.buttons && !m.text ? { buttons: m.buttons } : undefined)).messageId
         }
         if (m.text) {
-          const parts = splitText(m.text, Math.max(100, ad.caps.maxText))
+          const parts = splitText(m.text, Math.max(20, ad.caps.maxText))
           for (let i = 0; i < parts.length; i++) {
             const last2 = i === parts.length - 1
             last = (await ad.sendText(chatId, parts[i], last2 && m.buttons && ad.caps.buttons ? { buttons: m.buttons } : undefined)).messageId
@@ -477,12 +478,17 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
     for (const a of targets) {
       stopTyping(a)
       const chatId = rec(a)!.owner!.chatId
+      const pics = a.adapter?.caps.images ?? false // a platform without pictures gets words instead
       if (m.text?.trim()) await sendOut(a, chatId, { text: m.text })
       for (const img of m.images ?? []) {
-        const f = readFileRef(app, img.id)
+        const f = pics ? readFileRef(app, img.id) : null
         if (f) await sendOut(a, chatId, { image: { data: Buffer.from(f.bytes), mime: f.mime, name: `${img.id}.${f.mime.split('/')[1] ?? 'png'}` } })
+        else await sendOut(a, chatId, { text: tFor(L, '[图片]') })
       }
-      if (m.sticker) await sendOut(a, chatId, stickerOut(app, m.sticker, L))
+      if (m.sticker) {
+        const st = stickerOut(app, m.sticker, L)
+        await sendOut(a, chatId, st.image && !pics ? { text: STICKERS[m.sticker] ? `[${tFor(L, STICKERS[m.sticker])}]` : '' } : st)
+      }
     }
   }
 
@@ -684,9 +690,16 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
       emitInfo(a)
       return info(petId, kind)
     },
-    async login(petId, kind) {
+    async login(petId, kind, code) {
       checkPet(petId)
       const a = acc(petId, checkKind(kind))
+      if (code !== undefined) {
+        if (!a.adapter?.submitLoginCode) throw new ChannelsError(400, tFor(uiLang(), '现在不用输数字'))
+        await a.adapter.submitLoginCode(String(code).replace(/\s+/g, '').slice(0, 12))
+        return info(petId, kind)
+      }
+      // a platform logged in by scanning may have nothing to fill in: the first 扫码登录 creates its record
+      if (!rec(a) && a.def.describe('zh-CN').login === 'qr') store.put(petId, kind, newRec())
       if (!a.adapter) await startAcc(a)
       if (!a.adapter?.startLogin) throw new ChannelsError(400, tFor(uiLang(), '这个聊天软件不用扫码'))
       try {
