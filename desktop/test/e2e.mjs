@@ -225,14 +225,15 @@ check(badge > 0, '窗口不在前面时她回消息：角标 ' + badge)
 // the tray: its menu, and (where there is a real desktop) its icon and the notification for that message
 const tray = await app.evaluate(() => { const t = globalThis.__openfishTray; return t && { menu: t.menu, bounds: t.bounds() } })
 check(!!tray && tray.menu.includes('打开 OpenFish') && tray.menu.includes('退出 OpenFish'), '托盘菜单：' + tray?.menu.filter((x) => x !== '-').join(' | '))
-const shown = await (async () => { for (let i = 0; i < 20; i++) { const m = /通知(显示了|没显示出来)[^\n]*/.exec(readFileSync(join(home, 'logs/desktop.log'), 'utf8')); if (m) return m[0]; await sleep(250) } return '（没有消息）' })()
-// OPENFISH_DESKTOP_SESSION=1: run in the signed-in user's session (win-lan.mjs --desktop), where both must really show
+// a test run never hands notifications to the system (desktop/src/identity.ts): the message is only written to the log
+const shown = await (async () => { for (let i = 0; i < 20; i++) { const m = /通知(显示了|没显示出来|（测试运行，没交给系统）)[^\n]*/.exec(readFileSync(join(home, 'logs/desktop.log'), 'utf8')); if (m) return m[0]; await sleep(250) } return '（没有消息）' })()
+// OPENFISH_DESKTOP_SESSION=1: run in the signed-in user's session (win-lan.mjs --desktop), where the tray icon must show
 if (process.env.OPENFISH_DESKTOP_SESSION === '1') {
   check(tray?.bounds?.width > 0, '托盘图标在任务栏上 ' + JSON.stringify(tray?.bounds))
   const scale = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().scaleFactor)
   screenRect(join(shots, 'tray-icon.png'), tray?.bounds, scale)
-  check(shown.startsWith('通知显示了'), '通知：' + shown)
-} else console.log(`  托盘图标位置 ${JSON.stringify(tray?.bounds)}，通知：${shown}（没有桌面时只记下来，不算检查）`)
+} else console.log(`  托盘图标位置 ${JSON.stringify(tray?.bounds)}（没有桌面时只记下来，不算检查）`)
+check(shown.startsWith('通知（测试运行'), '通知只写进日志，没交给系统（测试运行不能碰本机 OpenFish 的开始菜单快捷方式）：' + shown)
 if (!badge) {
   console.log(JSON.stringify((await fetch(`http://localhost:${PORT}/api/messages?limit=6`).then((r) => r.json())).map((m) => [m.role, m.text])))
   console.log('pets', JSON.stringify((await fetch(`http://localhost:${PORT}/api/pets`).then((r) => r.json())).map((p) => [p.id, p.unread, p.muted])))

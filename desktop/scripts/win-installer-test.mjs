@@ -50,7 +50,8 @@ const mustBeTest = (p) => { if (!/OpenFishTest/.test(p) || /\\OpenFish\.exe$/i.t
 const ps = (script) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + script], { encoding: 'utf8', windowsHide: true, timeout: 120_000 })
 const psq = (s) => `'${String(s).replace(/'/g, "''")}'`
 
-/** OpenFish things on this PC: uninstall entries, Software\<GUID> keys, shortcuts, program folders (times only). */
+/** OpenFish things on this PC: uninstall entries, Software\<GUID> keys (electron-builder keeps the program folder there as
+ * InstallLocation, not in the uninstall entry), shortcuts, program folders (times only). */
 function snapshot() {
   const json = ps(`$ErrorActionPreference = 'SilentlyContinue'
 $u = foreach ($root in 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall') {
@@ -59,7 +60,7 @@ $u = foreach ($root in 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uni
 $g = Get-ChildItem 'HKCU:\\Software' | ForEach-Object { $p = Get-ItemProperty $_.PSPath; if ($p.ShortcutName -like '*OpenFish*' -or $p.InstallLocation -like '*OpenFish*') { [pscustomobject]@{ key = $_.Name; location = $p.InstallLocation; shortcut = $p.ShortcutName } } }
 $sh = New-Object -ComObject WScript.Shell
 $l = foreach ($d in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'), [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms')) { Get-ChildItem -LiteralPath $d -Recurse -Filter *.lnk | Where-Object { $_.Name -like '*OpenFish*' } | ForEach-Object { [pscustomobject]@{ path = $_.FullName; size = $_.Length; time = $_.LastWriteTimeUtc.ToString('o'); target = $sh.CreateShortcut($_.FullName).TargetPath } } }
-$f = foreach ($x in $u) { if ($x.location -and (Test-Path -LiteralPath $x.location)) { [pscustomobject]@{ folder = $x.location; time = (Get-Item -LiteralPath $x.location).LastWriteTimeUtc.ToString('o') } } }
+$f = foreach ($x in @($u) + @($g)) { if ($x.location -and (Test-Path -LiteralPath $x.location)) { [pscustomobject]@{ folder = $x.location; time = (Get-Item -LiteralPath $x.location).LastWriteTimeUtc.ToString('o') } } }
 $d = foreach ($x in "$env:LOCALAPPDATA\\Programs\\${NAME}", "$env:LOCALAPPDATA\\Programs\\${ID.packageName}", "$env:APPDATA\\${NAME}") { if (Test-Path -LiteralPath $x) { $x } }
 [pscustomobject]@{ uninstall = @($u); keys = @($g); links = @($l); folders = @($f); defaults = @($d); openfish = @(Get-Process -Name OpenFish).Count } | ConvertTo-Json -Depth 4 -Compress`)
   return JSON.parse(json)
@@ -72,16 +73,19 @@ const ours = (s) => ({ uninstall: s.uninstall.filter(isTest), keys: s.keys.filte
 function install(setup, dir) {
   mustBeTest(setup)
   if (/\s/.test(setup)) throw new Error('安装包路径里不能有空格：' + setup)
-  // NSIS wants /D= last and without quotes, even with spaces in it: no quoting by Node
-  const args = dir ? ['/S', `/D=${dir}`] : ['/S']
+  // NSIS wants /D= last and without quotes, even with spaces in it: no quoting by Node. No desktop shortcut: nothing of
+  // the test build may show up on the desktop of the person whose PC this is (the Start menu one is checked instead)
+  const args = ['/S', '--no-desktop-shortcut', ...(dir ? [`/D=${dir}`] : [])]
   const t = Date.now()
   const r = spawnSync(setup, args, { windowsVerbatimArguments: true, timeout: 300_000, windowsHide: true })
   say(`  安装 ${setup.split('\\').pop()} ${args.join(' ')}：退出码 ${r.status}，${Math.round((Date.now() - t) / 1000)} 秒`)
   return r.status === 0
 }
 async function uninstall(what) {
-  const entry = ours(snapshot()).uninstall[0]
+  const o0 = ours(snapshot())
+  const entry = o0.uninstall[0]
   if (!entry) return check(false, `${what}：没有测试版的卸载项可卸`)
+  const location = o0.keys[0]?.location ?? ''
   const m = entry.uninstall.match(/^"([^"]+)"/) ?? entry.uninstall.match(/^(\S+\.exe)/i)
   const exe = mustBeTest(m[1])
   // the uninstaller copies itself to TEMP and returns at once: wait until its entry, keys, shortcuts and folder are gone
@@ -90,10 +94,10 @@ async function uninstall(what) {
   for (let i = 0; i < 120; i++) {
     await sleep(1000)
     s = ours(snapshot())
-    if (!s.uninstall.length && !s.keys.length && !s.links.length && !existsSync(entry.location + '\\' + ID.exe)) break
+    if (!s.uninstall.length && !s.keys.length && !s.links.length && !existsSync(join(location, ID.exe))) break
   }
   check(!s.uninstall.length && !s.keys.length && !s.links.length, `${what}：卸载以后卸载项、注册表、快捷方式都没了 ${JSON.stringify(s)}`)
-  check(!existsSync(join(entry.location, ID.exe)), `${what}：程序文件删掉了（${entry.location}）`)
+  check(!!location && !existsSync(join(location, ID.exe)), `${what}：程序文件删掉了（${location}）`)
   return true
 }
 const exeVersion = (exe) => ps(`(Get-Item -LiteralPath ${psq(exe)}).VersionInfo.ProductVersion`).trim()
@@ -164,8 +168,8 @@ if (!ui) {
     const s = snapshot()
     const o = ours(s)
     check(existsSync(join(dirA, ID.exe)), '程序装在选的文件夹里：' + dirA)
-    check(o.uninstall.length === 1 && o.uninstall[0].location === dirA && o.uninstall[0].version === '0.3.1', '一个卸载项，位置对：' + JSON.stringify(o.uninstall))
-    check(o.links.length >= 2 && o.links.every((l) => l.target === join(dirA, ID.exe)), '桌面和开始菜单的快捷方式指向它：' + o.links.map((l) => l.path).join(' | '))
+    check(o.uninstall.length === 1 && o.uninstall[0].version === '0.3.1' && o.keys.length === 1 && o.keys[0].location === dirA, '一个卸载项，记下的位置对：' + JSON.stringify([o.uninstall, o.keys]))
+    check(o.links.length === 1 && o.links.every((l) => l.target === join(dirA, ID.exe)), '开始菜单的快捷方式指向它（测试时不放桌面快捷方式）：' + o.links.map((l) => l.path).join(' | '))
     check(!s.defaults.length, '没有在默认位置再装一份：' + JSON.stringify(s.defaults))
     const smoke = spawnSync(process.execPath, ['test/smoke-packaged.mjs', dirA], { cwd: desktop, env: { ...process.env, OPENFISH_APP_EXE: ID.exe, E2E_DIR: join(out, 'smoke 装好的'), E2E_PORT: '5397', SHOTS_DIR: shots }, encoding: 'utf8', maxBuffer: 64 << 20, timeout: 900_000 })
     writeFileSync(join(out, 'smoke-installed.log'), (smoke.stdout ?? '') + (smoke.stderr ?? ''))
@@ -179,14 +183,14 @@ if (!ui) {
   const homeB = join(out, 'B 的数据')
   if (install(oldSetup, dirB)) {
     const o = ours(snapshot())
-    check(o.uninstall.length === 1 && o.uninstall[0].version === '0.3.0' && o.uninstall[0].location === dirB, '旧版装好了：' + JSON.stringify(o.uninstall))
+    check(o.uninstall.length === 1 && o.uninstall[0].version === '0.3.0' && o.keys[0]?.location === dirB, '旧版装好了：' + JSON.stringify([o.uninstall, o.keys]))
     await launch(dirB, homeB, 'hatch')
     const linksBefore = o.links.map((l) => l.path).sort()
     if (install(newSetup, null)) {
       const s = snapshot()
       const n = ours(s)
       check(n.uninstall.length === 1 && n.uninstall[0].version === '0.3.1', '升级以后只有一个卸载项，版本 0.3.1：' + JSON.stringify(n.uninstall))
-      check(n.uninstall[0]?.location === dirB, '还是原来的文件夹：' + n.uninstall[0]?.location)
+      check(n.keys[0]?.location === dirB, '还是原来的文件夹：' + n.keys[0]?.location)
       check(existsSync(join(dirB, ID.exe)) && exeVersion(join(dirB, ID.exe)).startsWith('0.3.1'), '原来文件夹里的程序换成了 0.3.1')
       check(!s.defaults.length && !existsSync(join(dirB, NAME)), '没有第二份：默认位置和旧文件夹下面都没有新的 ' + JSON.stringify(s.defaults))
       check(JSON.stringify(n.links.map((l) => l.path).sort()) === JSON.stringify(linksBefore) && n.links.every((l) => l.target === join(dirB, ID.exe)), '快捷方式还是那几个，指向原来的文件夹：' + n.links.map((l) => l.path).join(' | '))
@@ -253,7 +257,7 @@ $t = [OfUi]::Top(${pid}); $edit = [OfUi]::Kids($t) | Where-Object { [OfUi]::Cls(
   const clickNext = (pid) => ps(`${UI}
 $t = [OfUi]::Top(${pid}); [void][OfUi]::PostMessage([OfUi]::GetDlgItem($t, 1), 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)`)
 
-  const p = spawn(newSetup, [], { stdio: 'ignore' })
+  const p = spawn(newSetup, ['--no-desktop-shortcut'], { stdio: 'ignore' }) // nothing of the test build on that person's desktop
   const pid = p.pid
   try {
     let st = {}
@@ -293,9 +297,10 @@ $t = [OfUi]::Top(${pid}); [void][OfUi]::PostMessage([OfUi]::GetDlgItem($t, 1), 0
     check(st.texts.some((x) => /运行|Run/.test(x)), '最后一页有「运行 OpenFishTest」')
     check(existsSync(join(dirG, ID.exe)), '装进了选的文件夹：' + dirG)
     const o = ours(snapshot())
-    check(o.uninstall.length === 1 && o.uninstall[0].location === dirG, '卸载项的位置对：' + JSON.stringify(o.uninstall))
+    check(o.uninstall.length === 1 && o.keys[0]?.location === dirG, '一个卸载项，记下的位置对：' + JSON.stringify([o.uninstall, o.keys]))
   } finally {
-    // closed on the last page without pressing Finish: the test build is never started from here (it would use the real data folder)
+    // closed on the last page without pressing Finish: the test build is never started from here (started without the
+    // tests' data folders it would stop at once anyway, desktop/src/identity.ts)
     spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true })
   }
   await sleep(1000)

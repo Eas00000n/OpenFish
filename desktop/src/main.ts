@@ -1,5 +1,6 @@
 // OpenFish desktop shell: starts the server in a utility process, shows the web UI in a window,
 // keeps her alive in the menu bar / tray, shows system notifications and gives her her own browser window.
+import { testRun } from './identity.ts' // first: name, app id and folders are settled before anything else runs
 import {
   app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, screen, session, shell, utilityProcess,
   type MenuItemConstructorOptions, type UtilityProcess, type WebContents,
@@ -30,10 +31,11 @@ const CAPTION: Record<string, { color: string; symbolColor: string }> = {
 }
 const CAPTION_H = 31
 
-app.setName('OpenFish')
-// Windows: notifications and the taskbar belong to the Start menu shortcut the installer made (same id as build.appId).
-if (win32) app.setAppUserModelId('app.openfish.desktop')
-if (process.env.OPENFISH_SHELL_DATA) app.setPath('userData', process.env.OPENFISH_SHELL_DATA)
+// name, Windows app id (notifications and the taskbar belong to the Start menu shortcut the installer made, same id as
+// build.appId) and folders: src/identity.ts; a test run gets its own.
+/** Whether system notifications may be shown: never in a test run (see identity.ts: on Windows the first one would rewrite
+ * the Start menu shortcut of an OpenFish installed on the same computer). */
+const notifyOk = () => !testRun && Notification.isSupported()
 
 // ---------- small helpers ----------
 mkdirSync(join(HOME, 'logs'), { recursive: true })
@@ -81,7 +83,7 @@ const bgNow = () => BG[themeNow()] ?? BG.light
 const captionNow = () => ({ ...(CAPTION[themeNow()] ?? CAPTION.light), height: CAPTION_H })
 /** Windows keeps 「开机时自动打开」 under the exe path plus its arguments: ask with the same ones it was set with. */
 const LOGIN_ARGS = win32 ? ['--hidden'] : undefined
-const openAtLoginNow = () => app.getLoginItemSettings(LOGIN_ARGS ? { args: LOGIN_ARGS } : undefined).openAtLogin
+const openAtLoginNow = () => !testRun && app.getLoginItemSettings(LOGIN_ARGS ? { args: LOGIN_ARGS } : undefined).openAtLogin
 
 // ---------- single instance ----------
 // `OpenFish --quit` asks the running copy to quit the normal way (Windows has no SIGTERM for that; tests and scripts use it).
@@ -320,7 +322,9 @@ async function flushNote(key: string) {
   if (!n || !n.lines.length) return
   const lines = n.lines
   n.lines = []
-  if (info.notifications === false || !Notification.isSupported()) return
+  if (info.notifications === false) return
+  if (testRun) return log('通知（测试运行，没交给系统）：' + n.title)
+  if (!notifyOk()) return
   n.shown?.close()
   const icon = await avatarImage(n.petId, n.icon)
   const note = new Notification({ title: n.title, body: lines.join('\n').slice(0, 300), silent: info.sound === false, ...(icon ? { icon } : {}) })
@@ -435,7 +439,7 @@ function createWindow() {
       win.once('leave-full-screen', () => win?.hide())
       win.setFullScreen(false)
     } else win?.hide()
-    if (!state.trayHintShown && Notification.isSupported()) {
+    if (!state.trayHintShown && notifyOk()) {
       state.trayHintShown = true
       saveState()
       new Notification({
@@ -610,7 +614,9 @@ ipcMain.handle('shell:her-browser', (e) => {
 })
 
 function setOpenAtLogin(on: boolean) {
-  app.setLoginItemSettings({ openAtLogin: !!on, args: LOGIN_ARGS })
+  // a test run never writes the login items (Windows: the Run key of this user, shared with a real OpenFish)
+  if (testRun) log('开机时自动打开（测试运行，没改系统设置）：' + on)
+  else app.setLoginItemSettings({ openAtLogin: !!on, args: LOGIN_ARGS })
   updateTray()
   Menu.setApplicationMenu(buildMenu())
 }

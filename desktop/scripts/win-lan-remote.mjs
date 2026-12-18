@@ -4,7 +4,8 @@
 //   runs\<id>\  logs, summary.json, shots\ (pictures), smoke\ e2e\ multi\ (each test's throwaway data folder)
 //   cache\      npm, Electron and electron-builder downloads;  tmp\  TEMP for everything started here
 // It never touches an installed OpenFish, its data folder (%USERPROFILE%\.openfish) or port 5210: every test runs with
-// its own OPENFISH_HOME, OPENFISH_SHELL_DATA and port, against the mock model.
+// its own OPENFISH_HOME, OPENFISH_SHELL_DATA and port, against the mock model, and the app knows it is a test run
+// (desktop/src/identity.ts: its own app id and folders, no system notifications, no login items).
 // Usage (win-lan.mjs does this): node.exe <base>\win-lan-remote.mjs --tar <base>\incoming\src.tar --run <id> --steps a,b,c
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
