@@ -1,7 +1,7 @@
 {
   "name": "openfish-desktop",
   "productName": "OpenFish",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "OpenFish 桌面版",
   "main": "out/main.cjs",
