@@ -24,3 +24,25 @@ test('the first pet speaks the language picked on the first-run screen, not the 
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('a later egg keeps the language it was given, whatever the UI language is', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'openfish-egg2-'))
+  const s = await startOpenFish({ home, port: 0, quiet: true })
+  const call = async (path: string, method: string, body: unknown) =>
+    (await fetch(s.url + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json() as Promise<any>
+  try {
+    await call('/api/settings', 'PATCH', { ui: { language: 'zh-CN' } })
+    await call('/api/onboarding', 'POST', { answers: { userName: '小明' } })
+    const made = await call('/api/pets', 'POST', {})
+    const id = made.id ?? made.pet?.id
+    await call('/api/pets/' + id, 'PATCH', { lang: 'en' })
+    await call('/api/onboarding?pet=' + id, 'POST', { answers: { userName: '小明' } })
+    const pets = await (await fetch(s.url + '/api/pets')).json() as any
+    const p = (pets.pets ?? pets).find((x: any) => x.id === id)
+    assert.equal(p.lang, 'en')
+    assert.equal(p.profile?.name ?? p.name, 'Big Fat Fish')
+  } finally {
+    await s.stop()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
