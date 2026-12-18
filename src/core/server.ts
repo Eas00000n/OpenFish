@@ -18,6 +18,7 @@ import { isProviderId, keySlot, presetList, presetOf } from './providers.ts'
 import { SettingsError, onSettingsApplied, updateSettings } from './settings.ts'
 import { userSticker } from './stickers.ts'
 import { handleLifeApi } from '../life/http.ts'
+import { tokenStats } from '../stats/http.ts'
 import { handleWeatherApi } from '../weather/http.ts'
 
 const WEB_DIST = resolve(fileURLToPath(new URL('../../web/dist', import.meta.url)))
@@ -542,6 +543,10 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         if (out === undefined) break
         return send(res, 200, out)
       }
+      // round 4 (G): token use of all pets, per day (src/stats/)
+      case 'GET /api/stats/:id':
+        if (id !== 'tokens' || seg.length !== 3) break
+        return send(res, 200, tokenStats(hub, Number(q.get('days') ?? 7)))
       case 'POST /api/approvals/:id': {
         const d = (await json(req)).decision
         // without ?pet= the approval is looked up among the awake pets
