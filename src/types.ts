@@ -32,7 +32,7 @@ export interface Config {
   computer: { enabled: boolean; desktop: boolean; maxMinutes: number; selfStart?: boolean } // her own browser window / also the real desktop / session limit / may scroll Douyin by herself when idle (default false)
   server: { port: number; lan: boolean }
   onboarded: boolean
-  lang?: Lang; petProvider?: PetProvider | null // round 3, per pet: the language she speaks (set at hatch from the UI language); her own provider/model/thinking instead of the shared one
+  lang?: Lang; langChosen?: boolean; petProvider?: PetProvider | null // round 3, per pet: the language she speaks (set at hatch from the UI language); her own provider/model/thinking instead of the shared one
 }
 export interface PetProvider { id: string; model: string; thinking?: ThinkingLevel } // the key stays the shared one of that provider
 export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high'

@@ -46,3 +46,20 @@ test('a later egg keeps the language it was given, whatever the UI language is',
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('the first egg keeps a language that was set for her, even if the UI is in another one', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'openfish-egg3-'))
+  const s = await startOpenFish({ home, port: 0, quiet: true })
+  const call = async (path: string, method: string, body: unknown) =>
+    (await fetch(s.url + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json() as Promise<any>
+  try {
+    await call('/api/settings', 'PATCH', { ui: { language: 'en' } })
+    await call('/api/pets/main', 'PATCH', { lang: 'zh-CN' })
+    await call('/api/onboarding', 'POST', { answers: { userName: '小明' } })
+    assert.equal((s.app.config.get() as { lang?: string }).lang, 'zh-CN')
+    assert.equal(s.app.life.profile()?.name, '大肥鱼')
+  } finally {
+    await s.stop()
+    rmSync(home, { recursive: true, force: true })
+  }
+})

@@ -74,10 +74,10 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   const save = () => setKv('state', S)
   /** Her language: the pet's config, else the sheet; a pet from before round 3 speaks zh-CN, an unhatched egg the UI language. */
   function lang(): Lang {
-    const c = app.config.get() as { lang?: string; ui?: { language?: string } }
-    // the first egg follows the UI language: the first-run screen asks for it after the egg's config was written.
-    // Later eggs are made when that is settled, and may have been given a language of their own.
-    if (!getKv('profile', null) && (app.petId ?? 'main') === 'main') return resolveLang(c.ui?.language)
+    const c = app.config.get() as { lang?: string; langChosen?: boolean; ui?: { language?: string } }
+    // the first egg follows the UI language unless someone set hers: its config is written with a guess before the
+    // first-run screen asks for the language. Later eggs are made when that is settled.
+    if (!getKv('profile', null) && (app.petId ?? 'main') === 'main' && !c.langChosen) return resolveLang(c.ui?.language)
     if (c.lang && (LANGS as string[]).includes(c.lang)) return c.lang as Lang
     return sheetLang(sheet)
   }
@@ -467,7 +467,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     lang,
     setLang(l: Lang) {
       if (!(LANGS as string[]).includes(l)) throw new Error(t('不认识这种语言'))
-      if (l === lang() && sheetLang(sheet) === l) return ''
+      if (getKv('profile', null) && l === lang() && sheetLang(sheet) === l) return ''
       try { app.config.patch({ lang: l }) } catch { /* core may own this */ }
       if (!getKv('profile', null)) return ''
       return getKv('personaEdited', false) ? t('她以后用这种语言说话；你改过的人设留着，只加了一段说明说话语言') : t('她以后用这种语言说话，下一段聊天开始时生效')

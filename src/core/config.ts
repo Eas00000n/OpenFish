@@ -165,7 +165,7 @@ export const PET_SECTIONS = ['human', 'context', 'onboarded'] as const
 const LANGS = ['zh-CN', 'zh-TW', 'en']
 const THINK = ['off', 'low', 'medium', 'high']
 
-interface PetFile { human?: Config['human']; context?: Config['context']; onboarded?: boolean; lang?: Lang; provider?: PetProvider | null }
+interface PetFile { human?: Config['human']; context?: Config['context']; onboarded?: boolean; lang?: Lang; langChosen?: boolean; provider?: PetProvider | null } // langChosen: someone set her language; without it lang is only the guess made when her folder was created
 
 function readJson(file: string): any {
   try {
@@ -225,6 +225,7 @@ export function createPetConfig(shared: ConfigStore, dir: string, petId: string,
       out.onboarded = c.onboarded
     }
     out.lang = typeof o.lang === 'string' && LANGS.includes(o.lang) ? o.lang : (init.lang ?? 'zh-CN')
+    if (o.langChosen === true) out.langChosen = true
     out.provider = cleanPetProvider(o.provider)
     return out
   }
@@ -235,7 +236,7 @@ export function createPetConfig(shared: ConfigStore, dir: string, petId: string,
   const get = (): Config => {
     const base = shared.get()
     const c: Config = main ? base : { ...base, human: own.human!, context: own.context!, onboarded: !!own.onboarded }
-    return { ...withPetProvider(c, own.provider), lang: own.lang, petProvider: own.provider ?? null }
+    return { ...withPetProvider(c, own.provider), lang: own.lang, langChosen: !!own.langChosen, petProvider: own.provider ?? null }
   }
   return {
     get,
@@ -253,6 +254,7 @@ export function createPetConfig(shared: ConfigStore, dir: string, petId: string,
       }
       if (lang !== undefined && LANGS.includes(lang)) {
         own.lang = lang
+        own.langChosen = true
         changed = true
       }
       if (petProvider !== undefined) {
