@@ -1,0 +1,46 @@
+/* 联系作者 (Contact.tsx): a short hello, three links that say where they lead, and the version to paste into an issue. */
+.main.tab-contact { overflow: hidden auto; overscroll-behavior: contain; display: block; }
+.contact { max-width: 640px; }
+.ct-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ct-head .icon-btn { margin-left: -8px; }
+
+.ct-hello { display: flex; align-items: center; gap: 14px; margin: 0 0 20px; }
+.ct-hello img { width: 56px; height: 56px; flex: none; border-radius: 14px; display: block; }
+.ct-hello p { margin: 0; color: var(--text-2); font-size: 1rem; min-width: 0; overflow-wrap: anywhere; }
+
+.ct-links { list-style: none; margin: 0 0 22px; padding: 0; display: grid; gap: 10px; }
+.ct-link, .ct-entry {
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 72px; padding: 12px 14px 12px 12px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--raised); color: var(--text); text-decoration: none; text-align: left;
+  transition: background .15s, border-color .15s, transform .1s;
+}
+.ct-link:hover, .ct-entry:hover { background: var(--surface); border-color: var(--line-strong); }
+.ct-link:active, .ct-entry:active { transform: translateY(1px); }
+.ct-link:focus-visible, .ct-entry:focus-visible { outline-offset: 2px; border-radius: 14px; }
+.ct-ic { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: var(--surface-2); color: var(--text); }
+.ct-issues .ct-ic { background: var(--accent-soft); color: var(--accent-text); }
+.ct-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ct-text strong { font-weight: 650; font-size: 1rem; }
+.ct-desc { color: var(--text-2); font-size: .875rem; overflow-wrap: anywhere; }
+.ct-url { color: var(--accent-text); font-size: .8125rem; font-family: var(--mono); overflow-wrap: anywhere; }
+.ct-go { flex: none; color: var(--text-2); display: grid; place-items: center; }
+.ct-link:hover .ct-go { color: var(--text); }
+
+.ct-version { padding: 14px 16px 12px; border-radius: 14px; background: var(--surface-2); }
+.ct-version-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 8px; }
+.ct-version h2 { font-size: 1rem; }
+.ct-version .btn.ct-copied { color: var(--ok); border-color: var(--ok); }
+.ct-facts { margin: 0 0 8px; display: grid; gap: 4px; }
+.ct-facts > div { display: grid; grid-template-columns: minmax(84px, max-content) minmax(0, 1fr); gap: 12px; }
+.ct-facts dt { color: var(--text-2); font-size: .875rem; }
+.ct-facts dd { margin: 0; font-size: .9375rem; overflow-wrap: anywhere; user-select: text; }
+.ct-version .hint { margin: 0; }
+
+/* phone: the way in at the foot of 设置 */
+.ct-entry-wrap { padding: 0 14px calc(28px + env(safe-area-inset-bottom)); margin-top: -16px; }
+.ct-entry { font: inherit; cursor: pointer; min-height: 64px; color: var(--text); }
+.ct-entry > .icon:last-child { color: var(--text-2); }
+
+/* desktop rail: at the foot, under 新建 when that is there */
+.nav-contact { margin-top: auto; }
+.nav-new + .nav-contact { margin-top: 0; }
