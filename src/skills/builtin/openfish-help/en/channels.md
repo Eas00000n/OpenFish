@@ -1,5 +1,5 @@
 ---
-keywords: chat apps, telegram, tg, qq, wechat, weixin, bot, botfather, token, pair, pairing code, away from the computer, chat on my phone, message me first, group, stranger, proxy, can't connect
+keywords: chat apps, telegram, tg, qq, wechat, weixin, clawbot, qr code, scan, bot, botfather, token, pair, pairing code, away from the computer, chat on my phone, message me first, group, stranger, proxy, can't connect
 ---
 # Finding you in chat apps
 Without OpenFish open, they can chat with you in a chat app on their phone: still the same you, with the same memories, and what is said there shows in OpenFish too (marked with a line like "from Telegram"). Each pet has its own setup, in "{{ui:设置}} → {{ui:聊天软件}}".
@@ -29,7 +29,13 @@ QQ's rules: for 1 hour after a message you can answer it up to 4 times ("typing�
 - Only the official bot: third-party QQ clients are not supported by Tencent and can get the account banned, so OpenFish doesn't offer them.
 
 ## WeChat
-Follow the steps under "How to connect" on the WeChat card.
+Experimental: it uses WeChat's official interface for AI assistants (WeChat ClawBot), made for OpenClaw; WeChat hasn't said whether other apps may use it, so it may stop working one day. OpenFish uses no plug-ins, no modified WeChat and no third-party "protocols".
+1. WeChat on the phone must be 8.0.70 or later, with "WeChat ClawBot" under Me → Settings → Plugins (WeChat opens it in batches; some accounts don't have it yet).
+2. On the WeChat card in "{{ui:设置}} → {{ui:聊天软件}}" click "{{ui:扫码登录}}", scan the QR code on the screen with WeChat on the phone and confirm there. If the phone shows a few digits, type them into the box next to the QR code.
+3. Once connected click "{{ui:配对}}" and send the 6 digits in the one-to-one chat with ClawBot in WeChat.
+WeChat's rules: you can only write within a day after their last WeChat message, at most 10 messages each time, so don't say too much at once. Beyond that, what you want to say first stays in OpenFish (the card says why) until they write to you in WeChat again. No group chats. Pictures work both ways; of voice messages you only get WeChat's own transcript; files and videos can't be opened.
+- "The WeChat login has expired": ask them to click "{{ui:扫码登录}}" and scan again; the pairing stays.
+- Can't reach WeChat's servers: check the network, or fill in a proxy under "{{ui:高级}}".
 
 ## Can't connect
 - "Can't reach Telegram, a proxy may be needed": start the proxy app or enter a proxy under "{{ui:高级}}"; it retries by itself.
