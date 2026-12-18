@@ -2,6 +2,7 @@
 // change_setting changes a harmless one after the user clicked 允许 on a card. Keys, addresses and switches that
 // reach outside (LAN, computer use, workspace, approvals) are never hers to change: she says where to click.
 import fs from 'node:fs'
+import { desktopSupported } from '../computer/index.ts'
 import { fileURLToPath } from 'node:url'
 import { presetOf } from '../core/providers.ts'
 import { MIN_CONTEXT, SettingsError, updateSettings } from '../core/settings.ts'
@@ -299,7 +300,7 @@ export function selfTools(app: App): Tool[] {
         tFor(lang, '颜色：{theme}；字的大小：{size}（颜色和字的大小每台设备可以不一样，这是默认值）', { theme: tFor(lang, THEME_LABEL[i.ui.theme] ?? i.ui.theme), size: pct(i.ui.fontScale || 1) }),
         tFor(lang, '打字速度：每秒 {n} 个字；主动找你：{p}；到点就睡觉：{s}', { n: i.human.typingSpeed, p: tFor(lang, PRO_LABEL[i.human.proactive] ?? i.human.proactive), s: onOff(i.human.respectSleep) }),
         tFor(lang, '头像：{v}', { v: av ? tFor(lang, av.name) : avatarUrl.startsWith('/files/') ? tFor(lang, '主人传的图') : avatarUrl || '-' }),
-        tFor(lang, '她自己的浏览器窗口：{a}；让她用你真正的屏幕：{b}；每次最多用 {m} 分钟；闲着的时候可以自己去刷：{c}', { a: onOff(i.computer.enabled), b: onOff(i.computer.desktop), m: i.computer.maxMinutes, c: onOff(i.computer.selfStart) }),
+        tFor(lang, '她自己的浏览器窗口：{a}；让她用你真正的屏幕：{b}；每次最多用 {m} 分钟；闲着的时候可以自己去刷：{c}', { a: onOff(i.computer.enabled), b: desktopSupported() ? onOff(i.computer.desktop) : tFor(lang, '这台电脑（Windows）上还没有这个功能'), m: i.computer.maxMinutes, c: onOff(i.computer.selfStart) }),
         tFor(lang, '允许手机连接：{v}；动电脑上的东西之前：{a}', { v: onOff(i.server.lan), a: c.tools.approval === 'ask' ? tFor(lang, '先问我') : tFor(lang, '不用问') }),
         tFor(lang, '一共养了 {n} 条，群聊 {m} 个', { n: i.pets, m: i.rooms }),
       ]

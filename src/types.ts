@@ -104,7 +104,7 @@ export interface ActivityApi {
   brief?(): string // short Chinese note for the main chat's volatile tail: what she is doing and seeing now; '' when idle
   recent?(limit?: number): Activity[]
   frame?(): { data: Buffer; mime: string } | null // latest screenshot of the running activity
-  computerStatus?(): Promise<{ browser: { ok: boolean; why?: string }; desktop: { ok: boolean; why?: string } }>
+  computerStatus?(): Promise<{ browser: { ok: boolean; why?: string }; desktop: { ok: boolean; why?: string; unsupported?: boolean } }>
 }
 export interface ImageRef { id: string; url: string; width?: number; height?: number } // url: /files/<id>
 export interface ToolRun {

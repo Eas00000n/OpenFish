@@ -3,7 +3,8 @@
 // Watching and scrolling are free; anything other people can see asks the owner every time; payments and passwords never.
 import { t, tk } from '../i18n/index.ts'
 import type { App, Tool, ToolResult } from '../types.ts'
-import type { ActivityModule } from '../activity/index.ts'
+import { NO_DESKTOP_WIN, type ActivityModule } from '../activity/index.ts'
+import { desktopSupported } from '../computer/index.ts'
 import { prepare, toDriver, type Frame } from '../activity/image.ts'
 import { ADDRESS_KEYS, declared, judgeKey, judgeTarget, judgeTyping, judgeUrl, type Target, type Verdict } from '../activity/safety.ts'
 import { saveFile } from '../core/files.ts'
@@ -13,13 +14,15 @@ const mod = (app: App) => app.activity as ActivityModule | undefined
 const KIND_START: Record<string, string> = { douyin: tk('开始刷抖音'), browse: tk('开始逛网页'), desktop: tk('开始用电脑') }
 
 export function stage2Tools(app: App): Tool[] {
+  // Where there is no real-screen driver (Windows for now) she is not told about it at all.
+  const desk = desktopSupported()
   const startActivity: Tool = {
     name: 'start_activity',
-    description: '开始一段比较长的电脑活动，在你自己的浏览器窗口里慢慢看，边看边在聊天里随口说感受：douyin 是刷抖音，browse 是逛一个网站（给 url，比如 B站、贴吧），desktop 是用主人的电脑屏幕（要主人在设置里打开并同意）。开始后你会自己看、自己说，不用再调用别的工具。',
+    description: '开始一段比较长的电脑活动，在你自己的浏览器窗口里慢慢看，边看边在聊天里随口说感受：douyin 是刷抖音，browse 是逛一个网站（给 url，比如 B站、贴吧）' + (desk ? '，desktop 是用主人的电脑屏幕（要主人在设置里打开并同意）' : '') + '。开始后你会自己看、自己说，不用再调用别的工具。',
     parameters: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['douyin', 'browse', 'desktop'], description: '做什么' },
+        kind: { type: 'string', enum: desk ? ['douyin', 'browse', 'desktop'] : ['douyin', 'browse'], description: '做什么' },
         goal: { type: 'string', description: '为什么去看、想看点什么，一句话' },
         url: { type: 'string', description: 'browse 时要打开的网址' },
       },
@@ -63,12 +66,12 @@ export function stage2Tools(app: App): Tool[] {
 
   const computer: Tool = {
     name: 'computer',
-    description: '在你自己的浏览器窗口里（screen=browser，默认）或主人的电脑屏幕上（screen=desktop，要主人打开并同意）做一步：screenshot 看一眼，click / double_click 点（x、y 按你上一张截图的像素），scroll 滚动（dy 正数往下），key 按键，type 打字，open 打开网址，wait 等几秒。点赞、评论、关注、发送这类别人看得到的事要写 public，会先问主人；付款和密码不能碰。长时间刷视频用 start_activity。',
+    description: (desk ? '在你自己的浏览器窗口里（screen=browser，默认）或主人的电脑屏幕上（screen=desktop，要主人打开并同意）做一步：' : '在你自己的浏览器窗口里做一步：') + 'screenshot 看一眼，click / double_click 点（x、y 按你上一张截图的像素），scroll 滚动（dy 正数往下），key 按键，type 打字，open 打开网址，wait 等几秒。点赞、评论、关注、发送这类别人看得到的事要写 public，会先问主人；付款和密码不能碰。长时间刷视频用 start_activity。',
     parameters: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['screenshot', 'click', 'double_click', 'scroll', 'key', 'type', 'open', 'wait'] },
-        screen: { type: 'string', enum: ['browser', 'desktop'] },
+        screen: { type: 'string', enum: desk ? ['browser', 'desktop'] : ['browser'] },
         x: { type: 'number' },
         y: { type: 'number' },
         dy: { type: 'number' },
@@ -92,6 +95,7 @@ export function stage2Tools(app: App): Tool[] {
       const screen: 'browser' | 'desktop' = a.screen === 'desktop' ? 'desktop' : 'browser'
       const conf = app.config.get().computer
       if (!conf.enabled) return fail(t('电脑操作没打开（设置 → 电脑操作）。'))
+      if (screen === 'desktop' && !m.driver('desktop') && process.platform === 'win32') return fail(t(NO_DESKTOP_WIN))
       if (screen === 'desktop' && !conf.desktop) return fail(t('用主人电脑屏幕的功能没打开，要主人自己在设置里打开。'))
       const cur = m.current()
       if (cur && ['starting', 'running', 'waiting_user'].includes(cur.state) && (cur.kind === 'desktop') === (screen === 'desktop'))

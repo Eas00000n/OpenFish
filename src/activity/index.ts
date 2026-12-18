@@ -21,7 +21,7 @@ export type ActivityModule = ActivityApi & {
   brief(): string
   recent(limit?: number): Activity[]
   frame(): { data: Buffer; mime: string } | null
-  computerStatus(): Promise<{ browser: { ok: boolean; why?: string }; desktop: { ok: boolean; why?: string } }>
+  computerStatus(): Promise<{ browser: { ok: boolean; why?: string }; desktop: { ok: boolean; why?: string; unsupported?: boolean } }>
   shutdown(): Promise<void>
   /** The driver a single `computer` tool step uses. */
   driver(kind: 'browser' | 'desktop'): ScreenDriver | undefined
@@ -34,6 +34,8 @@ export type ActivityModule = ActivityApi & {
 
 const STOP_WORDS = /[别別]刷了|不要刷了|[别別]滑了|不要滑了|不滑了|[别別]看了|不要看了|不刷了|不看了|停下|停一下|停停|[关關]掉吧|[别別]玩了|去睡[觉覺]吧|stop|enough|quit (?:it|scrolling)|go to (?:bed|sleep)/i
 const ACTIVE: Activity['state'][] = ['starting', 'running', 'waiting_user', 'paused']
+/** Windows has no real-screen driver yet (src/computer/index.ts). */
+export const NO_DESKTOP_WIN = tk('Windows 版暂时还不能让她用你真正的屏幕，以后的版本会加上。刷抖音、逛网页用她自己的浏览器窗口就行。')
 
 export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModule {
   app.db.exec(`CREATE TABLE IF NOT EXISTS activities(
@@ -134,6 +136,7 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
       if (!conf.computer?.enabled) throw new Error(t('电脑操作没打开：去「设置 → 电脑操作」打开就行'))
       if (!conf.provider.vision) throw new Error(kind === 'douyin' ? t('刷抖音得用能看图的模型，现在的「{model}」看不了图。去「设置 → 模型」换一个能看图的，再叫她。', { model: conf.provider.model }) : t('看网页得用能看图的模型，现在的「{model}」看不了图。去「设置 → 模型」换一个能看图的，再叫她。', { model: conf.provider.model }))
       const screen = kind === 'desktop' ? 'desktop' : 'browser'
+      if (screen === 'desktop' && !driverFor('desktop') && process.platform === 'win32') throw new Error(t(NO_DESKTOP_WIN))
       if (screen === 'desktop' && !conf.computer.desktop) throw new Error(t('用你电脑屏幕的功能没打开：去「设置 → 电脑操作」打开「允许用整个屏幕」'))
       const driver = driverFor(screen)
       if (!driver) throw new Error(screen === 'browser' ? t('她自己的浏览器窗口只有在桌面版 OpenFish 里才有，网页版里用不了') : t('这台电脑上还用不了屏幕操作'))
@@ -199,6 +202,9 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
         }
       }
       const browser = conf.enabled ? await check(b, t('她自己的浏览器窗口只在桌面版 OpenFish 里有')) : { ok: false, why: t('电脑操作没打开（设置 → 电脑操作）') }
+      // Windows: not there at all (src/computer/index.ts), whatever the switch says; the settings page greys it out
+      if (!d && process.platform === 'win32')
+        return { browser, desktop: { ok: false, unsupported: true, why: t(NO_DESKTOP_WIN) } }
       const desk = conf.desktop ? await check(d, t('这台电脑上还用不了屏幕操作')) : { ok: false, why: t('默认关着：要在设置里打开「允许用整个屏幕」') }
       return { browser, desktop: desk }
     },

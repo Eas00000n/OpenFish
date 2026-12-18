@@ -17,7 +17,7 @@ export interface Boot {
 export interface KeyTest { providerId: string; baseUrl?: string; apiKey?: string; model: string; thinking?: ThinkingLevel }
 export interface AvatarOption { id: string; url: string; name: string }
 export type Knowledge = 'kid' | 'normal' | 'ai'
-export interface ComputerStatus { browser: { ok: boolean; why?: string }; desktop: { ok: boolean; why?: string } }
+export interface ComputerStatus { browser: { ok: boolean; why?: string }; desktop: { ok: boolean; why?: string; unsupported?: boolean } }
 
 export class ApiError extends Error {
   status: number

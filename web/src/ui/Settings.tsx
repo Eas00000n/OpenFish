@@ -523,10 +523,11 @@ function ComputerSection({ config, name }: { config: Config; name: string }) {
       <Toggle label={t('她自己的浏览器窗口')} checked={c.enabled} onChange={v => void save({ computer: { enabled: v } }, true)}
         desc={t('一个单独的窗口，和你自己的浏览器分开，登录也是分开的。要登录的网站，她会叫你来扫码。')} />
       {c.enabled && <Perm s={st?.browser} />}
-      <Toggle label={t('让她用你真正的屏幕')} checked={c.desktop}
+      {/* Windows has no real-screen driver yet: the switch stays off and says why */}
+      <Toggle label={t('让她用你真正的屏幕')} checked={c.desktop && !st?.desktop.unsupported} disabled={!!st?.desktop.unsupported}
         onChange={v => v ? setAsk(true) : void save({ computer: { desktop: false } }, true)}
-        desc={t('默认关着。打开以后，她能看到你屏幕上的所有东西，也能动你的鼠标和键盘。')} />
-      {c.desktop && (
+        desc={st?.desktop.unsupported ? st.desktop.why : t('默认关着。打开以后，她能看到你屏幕上的所有东西，也能动你的鼠标和键盘。')} />
+      {c.desktop && !st?.desktop.unsupported && (
         <>
           <Perm s={st?.desktop} />
           {st && !st.desktop.ok && sh?.openPrivacySettings && (

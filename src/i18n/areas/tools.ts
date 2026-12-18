@@ -282,6 +282,7 @@ export default {
     "做完了。": "Done.",
     "（中间省略 {n} 字）": "({n} characters left out in the middle)",
     "被打断了（超时或者主人叫停）": "Interrupted (timed out or stopped by the owner)",
+    '这台电脑（Windows）上还没有这个功能': 'not on this computer (Windows) yet',
   },
   'zh-TW': {
     "刷抖音": "滑抖音",
@@ -562,5 +563,6 @@ export default {
     "做完了。": "做完了。",
     "（中间省略 {n} 字）": "（中間省略 {n} 字）",
     "被打断了（超时或者主人叫停）": "被打斷了（超時或者主人叫停）",
+    '这台电脑（Windows）上还没有这个功能': '這台電腦（Windows）上還沒有這個功能',
   },
 } satisfies AreaDict
