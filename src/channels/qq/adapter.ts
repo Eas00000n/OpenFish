@@ -125,7 +125,7 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
     if (typeof p?.s === 'number') seq = p.s
     switch (p?.op) {
       case 10: {
-        const every = Math.max(5_000, Number(p.d?.heartbeat_interval) || 45_000)
+        const every = Math.max(1_000, Number(p.d?.heartbeat_interval) || 45_000)
         if (beat) clearInterval(beat)
         beat = setInterval(() => {
           if (!acked) return c.close(4009) // no answer to the last heartbeat: the line is dead, resume on a new one
@@ -208,7 +208,8 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
     if (t === 'C2C_MSG_REJECT' || t === 'C2C_MSG_RECEIVE') {
       const openid = String(d.openid ?? d.user_openid ?? '')
       if (!openid) return
-      setPeer(openid, { ...peer(openid), userOff: t === 'C2C_MSG_REJECT' })
+      // switched back on: also forget an earlier refusal, the user just said she may write first
+      setPeer(openid, t === 'C2C_MSG_REJECT' ? { ...peer(openid), userOff: true } : { ...W.activeWorked(peer(openid)), userOff: false })
       refreshOk()
     }
   }
