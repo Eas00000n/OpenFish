@@ -127,7 +127,11 @@ export interface LlmMessage {
   tool_call_id?: string; reasoning_content?: string
   provider_state?: { by: string; data: unknown } // opaque state only its own provider/model may get back (signed thinking blocks etc.); dropped for others
 }
-export interface LlmUsage { prompt: number; completion: number; cacheHit: number; cacheMiss: number }
+export interface LlmUsage {
+  prompt: number; completion: number; cacheHit: number; cacheMiss: number
+  cacheKnown?: boolean // round 4 (G): false = the provider did not say what hit the cache (cacheHit 0, cacheMiss = prompt then mean nothing)
+  reasoning?: number // round 4 (G): the thinking part of completion, when the provider reports it separately
+}
 export interface LlmRequest {
   messages: LlmMessage[]; tools?: LlmToolDef[]; model?: string; maxTokens?: number; json?: boolean
   thinking?: 'off' | 'low' | 'high'; signal?: AbortSignal; purpose: string // purpose: for the usage table, e.g. 'chat', 'memory.extract'
@@ -412,4 +416,30 @@ export interface WardrobeApi {
   setAvatarFollows(on: boolean): WardrobeState
   /** One or two lines for her per-turn note in her language ('' when nothing new to say): weather + what she wears. */
   note(userText: string): string
+}
+
+// ---------- round 4, package G: token statistics (SPEC4 §9) ----------
+/** Tokens over a day or a range. Input = hit + miss + unknown; unknown = input of calls whose provider did not say
+ *  what hit the cache (never shown as "0 hit"). output includes reasoning (the thinking part, when reported). */
+export interface TokenCounts { calls: number; hit: number; miss: number; unknown: number; output: number; reasoning: number }
+export interface TokenDay extends TokenCounts { day: string } // 'YYYY-MM-DD', local day of the computer running OpenFish
+/** What the tokens went to: chat (incl. proactive messages), group (group chats), memory, tidy (compaction), activity
+ *  (Douyin, Bilibili, her browser), other (persona and the rest). */
+export type TokenKind = 'chat' | 'group' | 'memory' | 'tidy' | 'activity' | 'other'
+export interface TokenPetStats {
+  petId: string; name: string; species: string
+  avatar: string // as PetProfile.avatar ('' = unknown: the page shows her initial; a deleted pet's own uploaded picture is gone)
+  deleted: boolean // sent away: her past use stays counted and visible
+  total: TokenCounts
+  days: TokenDay[] // only days with use, oldest first
+  kinds: { kind: TokenKind; tokens: number }[] // input + output per kind, biggest first
+}
+/** GET /api/stats/tokens?days=1|7|30|0 (0 = everything). Hub-wide (no ?pet=). */
+export interface TokenStats {
+  from: string; to: string; today: string // inclusive local days of the range
+  first: string // first day with any counted use ('' = nothing yet)
+  countedFrom: string // the day the counter started; days before it come from the pets' own call records when there were any
+  total: TokenCounts
+  days: TokenDay[] // every day from..to, zero days included, oldest first
+  pets: TokenPetStats[] // biggest first; pets without use in the range are included (zero) when they still exist
 }
