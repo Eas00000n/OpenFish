@@ -1,6 +1,7 @@
 import type { KnowledgeLevel, OnboardingQuestion } from '../types.ts'
-import { t, tk } from '../i18n/index.ts'
+import { getLang, t, tk } from '../i18n/index.ts'
 import { HOBBIES, OFFERED, PRESETS } from './presets/index.ts'
+import { FOOD_CHOICES } from './presets/foods.ts'
 import './lang/index.ts'
 
 export const TRAITS = [
@@ -40,6 +41,9 @@ export const RELATIONS: { value: string; label: string; emoji: string; desc: str
   { value: 'lover', label: tk('恋人'), emoji: '💗', desc: tk('不能和「傻子（小孩）」一起选'), excludes: { knowledge: ['kid'] } },
 ]
 
+/** Option labels start with a capital in English ('Hot pot'); she says the same names in lower case. */
+const cap = (x: string) => (getLang() === 'en' ? x.charAt(0).toUpperCase() + x.slice(1) : x)
+
 type Opt = { value: string; label: string; desc?: string; emoji?: string; excludes?: Record<string, string[]> }
 const tr = <T extends Opt>(o: T): T => ({ ...o, label: t(o.label), ...(o.desc ? { desc: t(o.desc) } : {}) })
 
@@ -60,7 +64,10 @@ export function questions(): OnboardingQuestion[] {
       default: Object.fromEntries(TRAITS.map(x => [x.key, 50])) },
     { id: 'knowledge', title: t('她懂多少东西？'), type: 'single', optional: true, default: 'normal', options: KNOWLEDGE.map(tr),
       hint: t('以后在设置里也能改。让她干活的时候，不懂的她会去查') },
-    { id: 'food', title: t('她最喜欢吃什么？'), type: 'text', optional: true, default: '', placeholder: t('不填的话大肥鱼爱吃大白饭') },
+    { id: 'food', title: t('她最喜欢吃什么？'), type: 'single', optional: true, default: '',
+      hint: t('不选的话大肥鱼爱吃大白饭；选「自己写」可以写别的'), placeholder: t('比如：螺蛳粉、芒果糯米饭'),
+      options: [...FOOD_CHOICES.map(f => ({ value: f.id, label: cap(t(f.zh)), emoji: f.emoji })),
+        { value: 'custom', label: t('自己写'), emoji: '✏️', desc: t('写一样她最爱吃的') }] },
     { id: 'hobbies', title: t('她平时喜欢干嘛？'), type: 'multi', optional: true, default: [], hint: t('可以多选，不选就随缘'),
       options: HOBBIES.map(h => ({ value: h.key, label: t(h.label), emoji: h.emoji })) },
     { id: 'sleep', title: t('她的作息'), type: 'single', optional: true, default: 'normal', options: SLEEP.map(({ value, label, emoji, desc }) => tr({ value, label, emoji, desc })) },

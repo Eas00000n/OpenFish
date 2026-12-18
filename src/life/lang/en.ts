@@ -87,7 +87,7 @@ export default {
   '一只鲸鱼女孩，个子小小的，头两侧有一对鲸鳍形状的耳朵，身后有一条小小的鲸鱼尾鳍，平时像普通女孩子一样过日子':
     'a whale girl. You\'re small, with a pair of whale-fin ears on the sides of your head and a little whale tail fluke behind you',
   '大白饭': 'plain white rice', '溏心蛋': 'jammy eggs', '烤红薯': 'baked sweet potatoes', '草莓牛奶': 'strawberry milk', '海苔': 'seaweed snacks',
-  '饭团': 'rice balls', '番茄炒蛋': 'mac and cheese', '关东煮': 'instant ramen',
+  '饭团': 'rice balls', '番茄炒蛋': 'tomato and egg stir-fry', '关东煮': 'instant ramen',
   '深蓝色长卷发，发尾渐变成亮蓝色': 'long wavy navy hair fading to bright blue at the ends', '深蓝色齐肩短发，发尾翘起来': 'shoulder-length navy hair that flips out at the ends',
   '深蓝色长发扎成低马尾': 'long navy hair in a low ponytail', '头顶一根弯弯的呆毛': 'one curly strand sticking up on top', '刘海上别着一个小鲸鱼发夹': 'a little whale clip in the bangs',
   '耳朵旁边别着蓝色蝴蝶结': 'a blue bow by one ear', '一双亮晶晶的蓝色大眼睛': 'big sparkly blue eyes', '下垂眼，看起来总是没睡醒': 'droopy eyes, always looks half asleep',
@@ -237,4 +237,7 @@ export default {
   '喝了杯热水': 'had a cup of hot water', '吃了点{snack}': 'snacked on some {snack}', '饿了，偷偷吃了点{snack}当夜宵': 'got hungry and sneaked some {snack} as a late-night snack',
   '洗漱完躺在床上刷手机': 'ready for bed, scrolling the phone', '关了灯，抱着枕头玩一会儿手机': 'lights off, hugging a pillow, on the phone a bit longer',
   '生病了，没什么精神': 'sick, no energy', '有点蔫，说不上为什么': 'a bit flat, not sure why', '平平常常': 'just a normal day', '心情特别好': 'in a really good mood',
+  // ---------- hatch question 7: common favourite foods (src/life/presets/foods.ts) ----------
+  '饺子': 'dumplings', '拉面': 'ramen', '炸鸡': 'fried chicken', '寿司': 'sushi', '麻辣烫': 'spicy hot pot skewers', '小龙虾': 'crayfish',
+  '汉堡': 'burgers', '草莓蛋糕': 'strawberry cake', '西瓜': 'watermelon', '煎饼果子': 'jianbing (Chinese crepes)',
 } satisfies Dict

@@ -1,4 +1,3 @@
-// i18n-prompts: her persona line about sleep is written per language here; notes and tool results go through tFor.
 // Her sleep times, per pet (life_kv 'sleep'). Free to the minute; the only bound is a night of 3 to 16 hours.
 // Missing = the hatch answer (with its random ± minutes and weekend lie-in). Set by the user (settings page) or by her
 // (tool set_bedtime, when the user asks in chat): then exact, no random minutes, no lie-in. A 'tonight' change is one
@@ -8,9 +7,10 @@
 // to her next wake. A wake before 05:00 belongs to the date before (05:00 is where dayKey turns), so it is + 1440.
 // The plan of day K always ends where the plan of K+1 begins: plan(K).nextWake === plan(K+1).wake.
 import type { App, Lang, SleepPatch, SleepSettings, Tool, ToolResult } from '../types.ts'
-import { t, tFor } from '../i18n/index.ts'
+import { getLang, t, tFor } from '../i18n/index.ts'
 import { type DayPlan, type PlanOverride, keyAfter, planDay, wakeMinOf } from './day.ts'
 import { type Sheet, sheetLang } from './persona.ts'
+import { sleepLine } from './sleep-line.ts'
 import { DAY_START_H, MIN, at, clockOf, dayKey, pad, prevKey } from './util.ts'
 
 export interface SleepKv { get<T>(k: string, d: T): T; set(k: string, v: unknown): void }
@@ -45,7 +45,8 @@ const KEEP = 4 // past entries kept for plans of the last days
 /** 'H:MM' / 'HH:MM' / 'HH：MM' / '23.30' / '2330' -> minutes of the day, else null. */
 export function parseClock(v: unknown): number | null {
   if (typeof v !== 'string') return null
-  const m = v.trim().replace('：', ':').match(/^(\d{1,2})(?:[:.]?(\d{2}))?$/)
+  const m = v.trim().replace('：', ':').match( // i18n-ok: a full-width colon
+    /^(\d{1,2})(?:[:.]?(\d{2}))?$/)
   if (!m) return null
   const h = Number(m[1]), mm = Number(m[2] ?? 0)
   if (h > 24 || mm > 59 || (h === 24 && mm > 0)) return null
@@ -148,22 +149,20 @@ export function createSleep(app: App, kv: SleepKv, o: SleepOpts): Sleep {
     return tn ? { ...base, tonight: tn } : base
   }
 
-  const err = (l: Lang | undefined, zh: string, vars?: Record<string, string | number>) => new Error(l ? tFor(l, zh, vars) : t(zh, vars))
   function clockArg(v: unknown, l?: Lang): number | undefined {
     if (v == null || v === '') return undefined
     const m = parseClock(v)
-    if (m == null) throw err(l, '时间要写成 23:30 这样（小时:分钟）')
+    if (m == null) throw new Error(tFor(l ?? getLang(), '时间要写成 23:30 这样（小时:分钟）'))
     return m
   }
   function checkNight(bed: number, wake: number, l?: Lang) {
     const len = nightLen(bed, wake)
-    if (len < NIGHT_MIN_H * 60) throw err(l, '从 {bed} 睡到 {wake} 起只有 {h}，一晚至少要睡 {min} 小时', { bed: fmtClock(bed), wake: fmtClock(wake), h: hours(len, l), min: NIGHT_MIN_H })
-    if (len > NIGHT_MAX_H * 60) throw err(l, '从 {bed} 睡到 {wake} 起要睡 {h}，一晚最多 {max} 小时', { bed: fmtClock(bed), wake: fmtClock(wake), h: hours(len, l), max: NIGHT_MAX_H })
+    if (len < NIGHT_MIN_H * 60) throw new Error(tFor(l ?? getLang(), '从 {bed} 睡到 {wake} 起只有 {h}，一晚至少要睡 {min} 小时', { bed: fmtClock(bed), wake: fmtClock(wake), h: hours(len, l), min: NIGHT_MIN_H }))
+    if (len > NIGHT_MAX_H * 60) throw new Error(tFor(l ?? getLang(), '从 {bed} 睡到 {wake} 起要睡 {h}，一晚最多 {max} 小时', { bed: fmtClock(bed), wake: fmtClock(wake), h: hours(len, l), max: NIGHT_MAX_H }))
   }
   const hours = (len: number, l?: Lang) => {
     const h = Math.floor(len / 60), m = len % 60
-    const zh = m ? '{h} 小时 {m} 分钟' : '{h} 小时'
-    return l ? tFor(l, zh, { h, m }) : t(zh, { h, m })
+    return m ? tFor(l ?? getLang(), '{h} 小时 {m} 分钟', { h, m }) : tFor(l ?? getLang(), '{h} 小时', { h })
   }
 
   /** Remembers the settings that governed nights before `since`, so plans already lived keep their times. */
@@ -198,7 +197,7 @@ export function createSleep(app: App, kv: SleepKv, o: SleepOpts): Sleep {
     }
     const bed = clockArg(p.bed, l), wake = clockArg(p.wake, l)
     if ((p.scope ?? 'always') === 'tonight') {
-      if (bed == null && wake == null) throw err(l, '要说今晚几点睡，或者明早几点起')
+      if (bed == null && wake == null) throw new Error(tFor(l ?? getLang(), '要说今晚几点睡，或者明早几点起'))
       const day = since
       const regular = eraFor(day)
       const s = o.sheet()
@@ -306,25 +305,6 @@ export function createSleep(app: App, kv: SleepKv, o: SleepOpts): Sleep {
 
   return { settings, set, override, patchPersona, note, tool }
 }
-
-/** The 作息 line of the generated persona, per language. exact: the user set it (no 「大概」). */
-export function sleepLine(l: Lang, bed: number, wake: number, nap: boolean, exact: boolean): string {
-  const b = clockOf(l, bed), w = clockOf(l, wake)
-  const late = isLate(bed)
-  if (l === 'en') {
-    const tail = late ? ' That\'s your own rhythm; outside those hours you\'re up, and while they last you\'re asleep unless something wakes you.'
-      : ' You don\'t stay up late; don\'t claim you were still awake at 2 or 3am unless something actually woke you.'
-    return `- Sleep: you ${exact ? '' : 'usually '}go to bed ${exact ? 'at' : 'around'} ${b} and get up ${exact ? 'at' : 'around'} ${w}${nap ? ', and often nap in the afternoon' : ''}.${tail}`
-  }
-  if (l === 'zh-TW') {
-    const tail = late ? '這是你自己的作息，這段時間在睡，別的時候醒著；除非被吵醒。' : '不熬夜，別說自己半夜兩三點還醒著，除非真的被吵醒。'
-    return `- 作息：每天${exact ? '' : '大概'} ${b} 睡，${w} 起床${nap ? '，下午常常睡個午覺' : ''}。${tail}`
-  }
-  const tail = late ? '这是你自己的作息：这段时间在睡，别的时候醒着；除非被吵醒。' : '不熬夜，别说自己半夜两三点还醒着，除非真的被吵醒了。'
-  return `- 作息：每天${exact ? '' : '大概'} ${b} 睡，${w} 起${nap ? '，下午常常睡个午觉' : ''}。${tail}`
-}
-/** Bed after 01:30 or before 19:00: a night owl or a day sleeper, not "goes to bed early". */
-const isLate = (bed: number) => { const c = ((bed % 1440) + 1440) % 1440; return c > 90 && c < 19 * 60 }
 
 /** Swaps clock times as whole tokens (1:30 is not inside 11:30), all at once. */
 function swapClocks(text: string, pairs: [string, string][]): string {

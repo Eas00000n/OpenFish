@@ -4,6 +4,7 @@ import { BACKSTORY, CUSTOM, DISLIKES, HABITS, HATES, HOBBIES, LIKES, MAJORS, OPI
 import { type KnowledgeLevel, RELATIONS, SLEEP, TRAITS, knowledgeLevel } from './questions.ts'
 import { clockOf, pick, rng, sample } from './util.ts'
 import { localName } from './lang/index.ts'
+import { foodChoice } from './presets/foods.ts'
 import type { Lang } from '../types.ts'
 import * as EN from './persona-en.ts'
 import * as TW from './persona-tw.ts'
@@ -42,7 +43,9 @@ export function buildSheet(answers: Record<string, unknown>, seed: number, lang:
   const hobbies = chosen.length ? chosen.slice(0, 5) : sample(r, HOBBIES.filter(h => h.key !== 'tidy').map(h => h.key), 2 + Math.floor(r() * 2))
   const sleep = SLEEP.find(s => s.value === answers.sleep) ?? SLEEP[1]
   const relation = RELATIONS.some(x => x.value === answers.relation) ? String(answers.relation) : 'friend'
-  const food = short(str(answers.food), 20) || base.food
+  // question 7: one of the common foods (its id), 「自己写」 with the text in foodCustom, or free text from older versions
+  const rawFood = str(answers.food)
+  const food = rawFood === 'custom' ? short(str(answers.foodCustom), 20) || base.food : foodChoice(rawFood)?.zh ?? (short(rawFood, 20) || base.food)
   const foods = sample(r, base.foods.filter(f => f !== food), 3)
   const dislikes = sample(r, DISLIKES.filter(d => !food.includes(d)), 2)
   const defaultName = !preset ? (speciesText.length <= 3 ? '小' + speciesText : CUSTOM.names[0])

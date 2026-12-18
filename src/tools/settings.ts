@@ -230,6 +230,7 @@ async function plan(app: App, setting: string, value: unknown, lang: Lang): Prom
       return { what: tFor(lang, '头像'), from: cur ? tFor(lang, cur.name) : tFor(lang, '现在这张'), to: tFor(lang, hit.name), effect: tFor(lang, '马上就换。'), avatar: hit.id }
     }
   }
+  if (/bed|wake|作息|几点睡|幾點睡/i.test(setting)) return { refuse: tFor(lang, '几点睡、几点起不用这个改：用 set_bedtime（今晚或者以后每天），不用弹卡片。') } // i18n-ok: words of a setting name
   const away = ELSEWHERE.find(([re]) => re.test(setting))
   if (away) return { refuse: tFor(lang, '这个我自己改不了，要主人自己去{where}改。', { where: where(lang, ...away[1]) }) }
   return { refuse: tFor(lang, '我能帮着改的只有：脑容量、字的大小、颜色、界面语言、打字速度、主动找你、到点就睡觉、回复前想多久、模型、头像。') }
@@ -248,6 +249,25 @@ async function apply(app: App, patch: DeepPartial<Config> & { petProvider?: PetP
   if (next.ui.language !== before.ui.language) setLang(next.ui.language ?? 'system')
   app.bus.emit({ type: 'settings', patch })
   return next
+}
+
+/** 作息 and the weather place for openfish_settings (round 4). */
+function sleepLines(app: App, lang: Lang): string[] {
+  const out: string[] = []
+  try {
+    const sl = app.life?.sleep?.()
+    if (sl) {
+      const tn = sl.tonight
+      out.push(tFor(lang, '作息：每天 {bed} 睡，{wake} 起', { bed: sl.bed, wake: sl.wake }) + (sl.nap ? tFor(lang, '，下午常睡午觉') : '')
+        + (sl.exact ? '' : tFor(lang, '（孵化时选的，每天会差几分钟）'))
+        + (tn ? tFor(lang, '；只管今晚：{what}', { what: [tn.bed ? tFor(lang, '{t} 睡', { t: tn.bed }) : '', tn.wake ? tFor(lang, '明早 {t} 起', { t: tn.wake }) : ''].filter(Boolean).join(tFor(lang, '，')) }) : ''))
+    }
+  } catch {}
+  try {
+    const place = app.weather?.info().place
+    out.push(tFor(lang, '天气看的地方：{place}', { place: place ? [place.name, place.admin].filter(Boolean).join(tFor(lang, '，')) : tFor(lang, '还没设（设置里可以搜城市）') }))
+  } catch {}
+  return out
 }
 
 export function selfTools(app: App): Tool[] {
@@ -275,7 +295,7 @@ export function selfTools(app: App): Tool[] {
 
   const readSettings: Tool = {
     name: 'openfish_settings',
-    description: '看你自己现在的设置：脑容量（上下文长度）和用了多少、模型和服务商、回复前想多久、界面语言、颜色、字的大小、打字速度、主动找人、睡觉、认知档位、头像、电脑操作和手机连接的开关、版本号。不会给出任何 key。',
+    description: '看你自己现在的设置：脑容量（上下文长度）和用了多少、模型和服务商、回复前想多久、界面语言、颜色、字的大小、打字速度、主动找人、睡觉、几点睡几点起、天气看的是哪里、认知档位、头像、电脑操作和手机连接的开关、版本号。不会给出任何 key。',
     parameters: { type: 'object', properties: {} },
     label: () => t('看了看自己的设置'),
     async run(): Promise<ToolResult> {
@@ -299,6 +319,7 @@ export function selfTools(app: App): Tool[] {
         tFor(lang, '她说的语言：{lang}；界面语言：{ui}', { lang: LANG_NAMES[i.lang] ?? i.lang, ui: i.uiLanguage === 'system' ? tFor(lang, '跟随系统') : LANG_NAMES[i.uiLanguage] }),
         tFor(lang, '颜色：{theme}；字的大小：{size}（颜色和字的大小每台设备可以不一样，这是默认值）', { theme: tFor(lang, THEME_LABEL[i.ui.theme] ?? i.ui.theme), size: pct(i.ui.fontScale || 1) }),
         tFor(lang, '打字速度：每秒 {n} 个字；主动找你：{p}；到点就睡觉：{s}', { n: i.human.typingSpeed, p: tFor(lang, PRO_LABEL[i.human.proactive] ?? i.human.proactive), s: onOff(i.human.respectSleep) }),
+        ...sleepLines(app, lang),
         tFor(lang, '头像：{v}', { v: av ? tFor(lang, av.name) : avatarUrl.startsWith('/files/') ? tFor(lang, '主人传的图') : avatarUrl || '-' }),
         tFor(lang, '她自己的浏览器窗口：{a}；让她用你真正的屏幕：{b}；每次最多用 {m} 分钟；闲着的时候可以自己去刷：{c}', { a: onOff(i.computer.enabled), b: desktopSupported() ? onOff(i.computer.desktop) : tFor(lang, '这台电脑（Windows）上还没有这个功能'), m: i.computer.maxMinutes, c: onOff(i.computer.selfStart) }),
         tFor(lang, '允许手机连接：{v}；动电脑上的东西之前：{a}', { v: onOff(i.server.lan), a: c.tools.approval === 'ask' ? tFor(lang, '先问我') : tFor(lang, '不用问') }),
