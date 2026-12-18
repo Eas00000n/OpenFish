@@ -1,3 +1,5 @@
+<p align="center"><b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.en.md">English</a></p>
+
 <p align="center">
   <img src="docs/logo.png" width="112" alt="OpenFish 图标：浅蓝底上一只白色胖鲸鱼">
 </p>
