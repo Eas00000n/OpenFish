@@ -8,6 +8,7 @@ import type {
 } from '../../src/types.ts'
 import { readFileSync } from 'node:fs'
 import { hubHandle, hubOn, hubPet, hubPetIds, list as petList, roomList, tick } from './hub.ts'
+import { statsHandle } from './stats.ts'
 import { avatarPicked, bindR4, onUserText, patchQuestions, r4Handle, sync, tick as r4tick, type R4Ctx } from './r4.ts'
 
 const fresh = process.env.MOCK_FRESH === '1'
@@ -234,6 +235,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   if (!p.startsWith('/api/')) return false
   const read = async () => JSON.parse((await body(req)).toString() || '{}')
   if (await r4Handle(req, res, url, { ...r4ctx, read })) return true
+  if (await statsHandle(req, res, url, { json, pets: () => petList(hubCtx) })) return true
   if (await hubHandle(req, res, url, { ...hubCtx, read })) return true
   if (p === '/api/boot' || p === '/api/status') sync('main', mainPet())
 
