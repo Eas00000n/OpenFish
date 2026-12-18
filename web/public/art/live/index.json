@@ -1,32 +1,44 @@
 {
  "keys": [
   "anime-snowcape",
+  "anime-summer",
   "anime-tophat",
   "cook-snowcape",
+  "cook-summer",
   "cook-tophat",
   "eat-snowcape",
+  "eat-summer",
   "eat-tophat",
   "game_pc-snowcape",
+  "game_pc-summer",
   "game_pc-tophat",
   "game_tv-snowcape",
+  "game_tv-summer",
   "game_tv-tophat",
   "grumpy-pj",
   "music-snowcape",
+  "music-summer",
   "music-tophat",
   "phone-snowcape",
+  "phone-summer",
   "phone-tophat",
   "plant-snowcape",
+  "plant-summer",
   "plant-tophat",
   "sick-pj",
   "sleep-pj",
   "snack-snowcape",
+  "snack-summer",
   "snack-tophat",
   "sticker-snowcape",
+  "sticker-summer",
   "sticker-tophat",
   "tidy-snowcape",
+  "tidy-summer",
   "tidy-tophat",
   "wake-pj",
   "window-snowcape",
+  "window-summer",
   "window-tophat"
  ],
  "faces": {
@@ -35,6 +47,7 @@
    "happy",
    "angry"
   ],
+  "anime-summer": [],
   "anime-tophat": [
    "surprise",
    "happy",
@@ -45,6 +58,7 @@
    "happy",
    "angry"
   ],
+  "cook-summer": [],
   "cook-tophat": [
    "surprise",
    "happy",
@@ -55,6 +69,7 @@
    "happy",
    "angry"
   ],
+  "eat-summer": [],
   "eat-tophat": [
    "surprise",
    "happy",
@@ -65,6 +80,7 @@
    "happy",
    "angry"
   ],
+  "game_pc-summer": [],
   "game_pc-tophat": [
    "surprise",
    "happy",
@@ -75,6 +91,7 @@
    "happy",
    "angry"
   ],
+  "game_tv-summer": [],
   "game_tv-tophat": [
    "surprise",
    "happy",
@@ -90,6 +107,7 @@
    "happy",
    "angry"
   ],
+  "music-summer": [],
   "music-tophat": [
    "surprise",
    "happy",
@@ -100,6 +118,7 @@
    "happy",
    "angry"
   ],
+  "phone-summer": [],
   "phone-tophat": [
    "surprise",
    "happy",
@@ -110,6 +129,7 @@
    "happy",
    "angry"
   ],
+  "plant-summer": [],
   "plant-tophat": [
    "surprise",
    "happy",
@@ -130,6 +150,7 @@
    "happy",
    "angry"
   ],
+  "snack-summer": [],
   "snack-tophat": [
    "surprise",
    "happy",
@@ -140,6 +161,7 @@
    "happy",
    "angry"
   ],
+  "sticker-summer": [],
   "sticker-tophat": [
    "surprise",
    "happy",
@@ -150,6 +172,7 @@
    "happy",
    "angry"
   ],
+  "tidy-summer": [],
   "tidy-tophat": [
    "surprise",
    "happy",
@@ -165,6 +188,7 @@
    "happy",
    "angry"
   ],
+  "window-summer": [],
   "window-tophat": [
    "surprise",
    "happy",
@@ -174,6 +198,7 @@
  "outfits": [
   "pj",
   "snowcape",
+  "summer",
   "tophat"
  ]
 }
