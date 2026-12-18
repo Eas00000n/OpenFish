@@ -182,6 +182,9 @@ function chatReply(msgs: Msg[], tools: Tool[]): { content: string; tool_calls?: 
   const me = petName(msgs)
   if (me && /你是谁|你叫什么|你的名字|妳是誰|妳叫什麼|你是誰|你叫什麼|who are you|your name/i.test(words)) return { content: /[a-z]/i.test(words) && !/[\u4e00-\u9fff]/.test(words) ? `I'm ${me}//obviously` : `我是${me}呀//这都不记得了？` }
   if (me && /\[mock:name\]/.test(lastText)) return { content: `${me}在呢//怎么啦` }
+  // [mock:reply:text] answers exactly this text; {…} stands for […] (e.g. {表情：抱抱} becomes a sticker)
+  const exact = lastText.match(/\[mock:reply:([^\]]+)\]/)
+  if (exact) return { content: exact[1].replace(/\{/g, '[').replace(/\}/g, ']') }
   const imgs = imagesOf(last.content)
   if (imgs) return { content: `哇//你发的${imgs > 1 ? imgs + '张图' : '图'}我看到了//看起来挺好玩的` }
   if (!words) return { content: pick(['在吗在吗//我刚睡醒', '我刚吃了一大口海苔//好咸', '今天好冷啊//你那边呢'], lastText) }
