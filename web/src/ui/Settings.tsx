@@ -11,6 +11,7 @@ import { Avatar } from './Avatar.tsx'
 import { LangHeading, LangPicker, SizePicker, ThemePicker } from './Look.tsx'
 import { fmtCtx, LEVELS, ModelSetup, useProviders } from './ModelSetup.tsx'
 import { SleepSection, WeatherSection } from './SettingsR4.tsx'
+import { ChannelsSection } from './Channels.tsx'
 import './settings.css'
 
 function Section({ id, title, desc, children }: { id: string; title: string; desc?: string; children: ReactNode }) {
@@ -46,7 +47,7 @@ function goTo(id: string) {
 }
 
 // Two groups: what belongs to this one pet, and what all of them share. Her help text names these menus, keep the words.
-const PET_TOC = (): [string, string][] => [['s-pet', t('她')], ['s-human', t('像个真人')], ['s-sleep', t('作息')], ['s-persona', t('人设')], ['s-ctx', t('脑容量')]]
+const PET_TOC = (): [string, string][] => [['s-pet', t('她')], ['s-human', t('像个真人')], ['s-sleep', t('作息')], ['s-chatapps', t('聊天软件')], ['s-persona', t('人设')], ['s-ctx', t('脑容量')]]
 const APP_TOC = (desktopApp: boolean): [string, string][] => [
   ['s-look', t('外观')], ['s-weather', t('天气')], ['s-model', t('模型')], ['s-tools', t('让她干活')], ['s-skills', t('技能')], ['s-computer', t('电脑操作')], ['s-phone', t('手机配对')],
   ...(desktopApp ? [['s-app', t('桌面应用')] as [string, string]] : []),
@@ -75,6 +76,7 @@ export function Settings() {
           <PetSection name={name} config={config} />
           <HumanSection config={config} name={name} />
           <SleepSection config={config} name={name} />
+          <ChannelsSection name={name} />
           <PersonaSection name={name} />
           <ContextSection config={config} />
         </div>

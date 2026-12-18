@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { closeView, decide, discard, get, listMatters, loadCareMenu, loadOlder, retry, set, setLiveOpen, useStore, type Msg } from '../store.ts'
 import type { Approval, CareEvent, CareRef, ImageRef, ToolRun } from '../api.ts'
 import { Icon, type IconName } from '../icons.tsx'
+import { ViaMark } from './Channels.tsx'
 import { dayLabel, hm, isWhale, petName, stickerAlt, stickerName, STICKERS, stickerUrl } from '../util.ts'
 import { t, tk } from '../i18n.ts'
 import { RichText } from './RichText.tsx'
@@ -331,6 +332,7 @@ function Bubble({ m, open, firstOfActivity }: { m: Msg; open: (v: { images: Imag
       {m.role === 'pet' && m.thinking?.trim() && showThinking && <Thought text={m.thinking} />}
       {firstOfActivity && <span className="remark-mark"><Icon name="eye" size={14} />{act ? t(KIND[act.kind][1]) : t('边看边说的')}</span>}
       {m.care ? <CareCard m={m} care={m.care} /> : <MsgBody text={m.text} images={m.images} sticker={m.sticker} mine={m.role === 'user'} whale={whale} open={open} />}
+      {m.via && <ViaMark via={m.via} />}
       <SendState m={m} onRetry={() => retry(m.clientId!)} onDiscard={() => discard(m.clientId!)} />
     </div>
   )
