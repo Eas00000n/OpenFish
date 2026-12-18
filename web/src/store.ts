@@ -732,6 +732,7 @@ function petEvent(id: string, e: AppEvent) {
     case 'settings': applySettingsPatch(id, e.patch); break
     case 'care': gotCare(id, e.care); break
     case 'wardrobe': setPet(id, { wardrobe: e.wardrobe }); break
+    case 'channel': window.dispatchEvent(new CustomEvent('openfish:channel', { detail: { petId: id, channel: e.channel } })); break // chat apps: the settings section listens
     case 'error':
       setPet(id, { waiting: 0 })
       toast(id === state.petId || state.pets.length < 2 ? e.message : t('{name}：{why}', { name: profileOf(id)?.name ?? '', why: e.message }), 'error')
