@@ -41,6 +41,7 @@ export const SwimFish = () => (
 
 export function Live({ side }: { side: boolean }) {
   const petId = useStore(s => s.petId)
+  const careMenu = useStore(s => s.careMenu)
   const status = useStore(s => s.status)
   const profile = useStore(s => s.profile)
   const today = useStore(s => s.today)
@@ -66,7 +67,7 @@ export function Live({ side }: { side: boolean }) {
         </div>
         {activity && <ActivityCard a={activity} />}
         <Stage key={petId} ref={stage} petId={petId} onWardrobe={() => setCloset(true)} tall={!side} />
-        {status && <CareTray petId={petId} mode="room" onGive={(item, btn, answer) => stage.current?.give(item, btn, answer)} />}
+        {status && careMenu?.length !== 0 && <CareTray petId={petId} mode="room" onGive={(item, btn, answer) => stage.current?.give(item, btn, answer)} />}
         <div className="now" aria-live="polite">
           {status ? (
             <>

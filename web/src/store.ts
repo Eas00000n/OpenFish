@@ -750,7 +750,7 @@ function gotCare(id: string, c: CareEvent) {
   }))
 }
 export async function loadCareMenu(id = state.petId) {
-  try { const careMenu = await r4.careMenu(id); setPet(id, { careMenu }) } catch { /* an older server: no tray */ }
+  try { const careMenu = await r4.careMenu(id); setPet(id, { careMenu }) } catch { if (!petState(id).careMenu) setPet(id, { careMenu: [] }) } // an older server: nothing to hand her
 }
 /** Hands her something from the room tray or the composer; the server's answer says what she did. Throws ApiError. */
 export const giveCare = (r: CareRequest, id = state.petId) => r4.care(r, id)
