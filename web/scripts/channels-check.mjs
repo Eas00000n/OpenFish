@@ -146,6 +146,26 @@ async function mockSteps(page, L, lang, label) {
   await layout(page, label + ' 配对码')
   await tg.locator('.ch-owner-name').waitFor({ timeout: 8000 })
   check(true, `${label}：配对码用掉以后马上显示配对好了`)
+  // WeChat: scan the code, then the phone shows digits to type in here; wrong digits say so, right ones log in
+  const wx = card(page, tl('微信'))
+  if (await wx.count()) {
+    await wx.locator('button', { hasText: tl('扫码登录') }).first().click()
+    await wx.locator('.ch-qr img').waitFor({ timeout: 5000 })
+    await wx.locator('.ch-code-form').waitFor({ timeout: 8000 })
+    check((await text(wx.locator('.ch-qr-state'))).includes(tl('手机微信上出现了几位数字，把它填进来。')), `${label}：微信扫好以后要填手机上的数字`)
+    await goTo(page, '#s-chatapps')
+    await shot(page, `${L}-5-wechat-digits`)
+    await layout(page, label + ' 微信填数字')
+    const box = wx.locator('.ch-code-form input')
+    await box.fill('000000')
+    await wx.locator('.ch-code-form button[type="submit"]').click()
+    await page.waitForFunction(w => document.querySelector('#s-chatapps')?.textContent.includes(w), tl('数字不对，再看一眼手机上的数字，填一次。'), { timeout: 4000 })
+    check(true, `${label}：数字不对时说再填一次`)
+    await box.fill('123456')
+    await wx.locator('.ch-code-form button[type="submit"]').click()
+    await wx.locator('.ch-qr').waitFor({ state: 'detached', timeout: 6000 })
+    check((await text(wx.locator('.ch-status'))).includes(tl('已连接')), `${label}：数字对了就连上微信`)
+  }
 }
 
 const browser = await launch(pw.chromium)

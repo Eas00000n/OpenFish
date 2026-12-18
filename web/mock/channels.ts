@@ -1,7 +1,7 @@
 // Mock of /api/channels (SPEC4 §10): the real setup descriptions of every installed adapter (src/channels/<kind>/),
 // with made-up states. MOCK_CHANNELS=empty: nothing set up. Default 'demo': Telegram connected and paired, QQ can't connect,
 // WeChat not set up. Saving connects after 0.8 s; a pairing code is "used" by the owner after 5 s; a QR login is
-// scanned after 4 s and done after 7 s. Test hook: POST /api/mock/channels {kind, pet?, state?, text?, owner?: null, groups?}.
+// scanned after 4 s and done after 7 s; WeChat then asks for the digits on the phone (any 6 digits but 000000; MOCK_CHANNEL_CODE=0: no digits). Test hook: POST /api/mock/channels {kind, pet?, state?, text?, owner?: null, groups?}.
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ChannelInfo, ChannelKind, WireEvent } from '../../src/types.ts'
 import type { ChannelDefinition } from '../../src/channels/types.ts'
@@ -149,6 +149,19 @@ export async function channelsHandle(req: IncomingMessage, res: ServerResponse, 
   if (sub === 'pair' && m === 'DELETE') { s.pairing = null; push(d); ctx.json(res, info(d)); return true }
   if (sub === 'owner' && m === 'DELETE') { s.owner = null; push(d); ctx.json(res, info(d)); return true }
   if (sub === 'login' && m === 'POST') {
+    const body = await ctx.read().catch(() => ({}))
+    // the digits the phone showed (WeChat asks for them after the scan): any 6 digits but 000000 are right
+    if (typeof body?.code === 'string' && s.qr?.askCode) {
+      const ok = /^\d{6}$/.test(body.code.trim()) && body.code.trim() !== '000000'
+      if (ok) {
+        s.qr = { ...s.qr, askCode: false, state: 'scanned' }
+        s.text = ''
+        later(1500, () => { if (s.qr) { s.qr = null; s.state = 'ok'; s.text = tl('已连接'); s.botName = BOT[d.kind] || undefined; push(d) } })
+      } else s.text = tl('数字不对，再看一眼手机上的数字，填一次。')
+      push(d)
+      ctx.json(res, info(d))
+      return true
+    }
     const qrcode = (await import('qrcode-generator')).default
     const q = qrcode(0, 'M')
     q.addData('https://example.invalid/openfish-mock-login')
@@ -156,8 +169,14 @@ export async function channelsHandle(req: IncomingMessage, res: ServerResponse, 
     s.qr = { image: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })), state: 'wait', expiresAt: Date.now() + 120_000 }
     s.state = 'login'
     s.text = tl('用手机扫这个码登录')
-    later(4000, () => { if (s.qr) { s.qr = { ...s.qr, state: 'scanned' }; push(d) } })
-    later(7000, () => { if (s.qr) { s.qr = null; s.state = 'ok'; s.text = tl('已连接'); s.botName = BOT[d.kind] || undefined; push(d) } })
+    const ask = d.kind === 'wechat' && process.env.MOCK_CHANNEL_CODE !== '0' // WeChat: after the scan the phone shows digits to type in here
+    later(4000, () => {
+      if (!s.qr) return
+      s.qr = { ...s.qr, state: 'scanned', ...(ask ? { askCode: true } : {}) }
+      if (ask) s.text = tl('手机微信上出现了几位数字，把它填进来。')
+      push(d)
+    })
+    if (!ask) later(7000, () => { if (s.qr) { s.qr = null; s.state = 'ok'; s.text = tl('已连接'); s.botName = BOT[d.kind] || undefined; push(d) } })
     push(d)
     ctx.json(res, info(d))
     return true
