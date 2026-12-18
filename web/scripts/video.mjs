@@ -31,10 +31,10 @@ if (cmd === 'record' || cmd === 'all') {
   const { scenes, ORDER } = await import('./video/scenes.mjs')
   const fresh = !existsSync(join(WORK, 'home', 'config.json'))
   for (const k of Object.keys(process.env)) if (k.startsWith("OPENFISH_")) delete process.env[k] // never the owner's own settings
-  // record in the afternoon light whatever the hour: the server and the pages run in a zone where it is about 14:00
-  // (her room is tinted by the time of day). A recording takes ~15 min, so it stays daytime to the end.
-  if (!process.env.TZ) {
-    const off = ((14 - new Date().getUTCHours() + 36) % 24) - 12
+  // HOUR=16 records as if it were that hour (the server and the pages run in a matching time zone; her room is tinted
+  // by the time of day). Off by default: at 14:00 her 睡不醒 schedule still has her waking up in bed, no outfits.
+  if (!process.env.TZ && process.env.HOUR) {
+    const off = ((Number(process.env.HOUR) - new Date().getUTCHours() + 36) % 24) - 12
     process.env.TZ = off === 0 ? 'Etc/GMT' : `Etc/GMT${off > 0 ? '-' : '+'}${Math.abs(off)}` // (Etc/ signs are inverted)
   }
   console.log('time zone for the recording:', process.env.TZ, new Date().toString())
