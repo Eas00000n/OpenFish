@@ -182,10 +182,11 @@ function createTelegram(ctx: ChannelContext): ChannelAdapter {
           me = { id: r.id, username: r.username }
           // long polling and a webhook exclude each other: drop a webhook another tool may have set (pending updates stay)
           await call('deleteWebhook', { drop_pending_updates: false }).catch(() => {})
+          ctx.setStatus('ok', tFor(L(), '已连接'), { name: '@' + me.username })
         }
-        ctx.setStatus('ok', tFor(L(), '已连接'), { name: '@' + me.username })
         const offset = ctx.state.get<number>('offset')
         const ups = await call<any[]>('getUpdates', { ...(offset ? { offset } : {}), timeout: POLL_S, allowed_updates: ['message', 'edited_message', 'callback_query', 'my_chat_member'] }, { timeoutMs: (POLL_S + 15) * 1000 })
+        ctx.setStatus('ok', tFor(L(), '已连接'), { name: '@' + me.username })
         for (const u of ups ?? []) {
           if (ctx.signal.aborted) return
           ctx.state.set('offset', Number(u.update_id) + 1)

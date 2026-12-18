@@ -67,7 +67,7 @@ export function splitText(text: string, max: number): string[] {
   let rest = text
   while (rest.length > max) {
     const win = rest.slice(0, max)
-    let cut = Math.max(...['\n', '。', '！', '？', '. ', '! ', '? ', '；', '…'].map((p) => win.lastIndexOf(p)))
+    let cut = Math.max(...['\n', '。', '！', '？', '. ', '! ', '? ', '；', '…'].map((p) => win.lastIndexOf(p))) // i18n-ok: sentence ends
     if (cut < max * 0.5) cut = win.lastIndexOf(' ')
     if (cut < max * 0.3) cut = max - 1
     out.push(rest.slice(0, cut + 1).trimEnd())
@@ -146,7 +146,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
     const s = extra instanceof Error ? `${extra.name}: ${extra.message}` : typeof extra === 'string' ? extra : (() => { try { return JSON.stringify(extra) } catch { return String(extra) } })()
     return maskText(a, s).slice(0, 500)
   }
-  const alog = (a: Acc, msg: string, extra?: unknown) => log(`${a.kind}/${a.petId} ${maskText(a, msg)}`, safeExtra(a, extra))
+  const A = { log: (a: Acc, msg: string, extra?: unknown) => log(`${a.kind}/${a.petId} ${maskText(a, msg)}`, safeExtra(a, extra)) }
 
   // ---------- what the page sees ----------
   function info(petId: string, kind: ChannelKind, lang: Lang = uiLang()): ChannelInfo {
@@ -201,7 +201,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
     a.ctl?.abort()
     a.ctl = null
     stopTyping(a)
-    if (ad) await Promise.race([ad.stop().catch((e) => alog(a, '停止出错', e)), new Promise((r) => setTimeout(r, 3000).unref?.())])
+    if (ad) await Promise.race([ad.stop().catch((e) => A.log(a, '停止出错', e)), new Promise((r) => setTimeout(r, 3000).unref?.())])
   }
   async function startAcc(a: Acc) {
     await stopAcc(a)
@@ -241,7 +241,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
         if (state === 'ok') a.qr = null
         if (changed) {
           const line = `${state} ${a.text}`
-          if (line !== a.lastLog) alog(a, `状态：${line}`)
+          if (line !== a.lastLog) A.log(a, `状态：${line}`)
           a.lastLog = line
           emitInfo(a)
         }
@@ -253,11 +253,11 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
       },
       emit: (e) => {
         if (!mine()) return
-        a.chain = a.chain.then(() => inbound(a, e)).catch((err) => alog(a, '处理收到的消息出错', err))
+        a.chain = a.chain.then(() => inbound(a, e)).catch((err) => A.log(a, '处理收到的消息出错', err))
       },
       http: (url, opts) => channelHttp(url, { ...opts, signal: opts?.signal ? AbortSignal.any([opts.signal, ctl.signal]) : ctl.signal }, parseProxy(r.config.proxy)),
       proxy: () => parseProxy(r.config.proxy) ?? null,
-      log: (msg, extra) => alog(a, msg, extra),
+      log: (msg, extra) => A.log(a, msg, extra),
       lang: uiLang,
       endpoint: process.env[`OPENFISH_${a.kind.toUpperCase()}_API`] || undefined,
       signal: ctl.signal,
@@ -271,7 +271,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
       a.adapter = null
       a.state = 'error'
       a.text = e instanceof ChannelError ? maskText(a, e.message) : tFor(uiLang(), '启动失败：{msg}', { msg: maskText(a, String((e as Error)?.message ?? e)).slice(0, 160) })
-      alog(a, '启动失败', e)
+      A.log(a, '启动失败', e)
     }
     emitInfo(a)
   }
@@ -286,7 +286,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
         r.groups.push({ id: e.chat.id, title: String(e.chat.title ?? '').slice(0, 80), at: now() })
         r.groups = r.groups.slice(-20)
         store.put(a.petId, a.kind, r)
-        alog(a, '被拉进了一个群，不说话')
+        A.log(a, '被拉进了一个群，不说话')
         emitInfo(a)
       }
       return
@@ -302,7 +302,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
       if (p && p.expiresAt > now() && code === p.code) return paired(a, r, e)
       if (p && p.expiresAt > now() && /^\d{6}$/.test(code) && ++p.wrong >= WRONG_CODES) {
         a.pairing = null
-        alog(a, '配对码试错太多，作废了')
+        A.log(a, '配对码试错太多，作废了')
         emitInfo(a)
       }
       return stranger(a, e.chat.id, e.from.id, L)
@@ -355,7 +355,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
     r.owner = { id: e.from.id, name, chatId: e.chat.id, since: now() }
     store.put(a.petId, a.kind, r)
     a.pairing = null
-    alog(a, '配对好了')
+    A.log(a, '配对好了')
     emitInfo(a)
     const L = petLang(a.petId)
     let said = false
@@ -368,7 +368,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
       const out = await app.agent.proactive(tFor(L, '{U}刚刚在{app}上加了你，以后在那边也能找你聊天了。用你自己的话跟{U}打个招呼，简短一点。', { U, app: platformName(a.kind, L) }))
       said = out.length > 0
     } catch (err) {
-      alog(a, '配对后打招呼出错', err)
+      A.log(a, '配对后打招呼出错', err)
     } finally {
       forced.delete(a.petId)
     }
@@ -390,7 +390,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
   async function onAction(a: Acc, r: AccountRec, e: Extract<InboundEvent, { type: 'action' }>) {
     const L = petLang(a.petId)
     const ad = a.adapter!
-    const ack = (text?: string) => ad.answerAction?.(e.actionId, text).catch((err) => alog(a, '回按钮出错', err))
+    const ack = (text?: string) => ad.answerAction?.(e.actionId, text).catch((err) => A.log(a, '回按钮出错', err))
     if (!r.owner || r.owner.id !== e.from.id) return void (await ack(tFor(L, '只有主人能点')))
     const m = /^ap:([0-9a-f-]{8,40}):([yn])$/.exec(e.data)
     if (!m) return void (await ack())
@@ -426,7 +426,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
         }
         return last
       } catch (e) {
-        alog(a, '发送失败', e)
+        A.log(a, '发送失败', e)
         return null
       }
     })
@@ -529,7 +529,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
     approvalMsgs.delete(id)
     const L = petLang(petId)
     if (s.acc.adapter?.edit && s.acc.adapter.caps.edit) {
-      await s.acc.adapter.edit(s.chatId, s.messageId, `${s.text}\n— ${decision === 'allow' ? tFor(L, '已同意') : tFor(L, '没同意')}`, null).catch((e) => alog(s.acc, '改按钮消息出错', e))
+      await s.acc.adapter.edit(s.chatId, s.messageId, `${s.text}\n— ${decision === 'allow' ? tFor(L, '已同意') : tFor(L, '没同意')}`, null).catch((e) => A.log(s.acc, '改按钮消息出错', e))
     }
   }
 
@@ -636,7 +636,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
       try {
         await a.adapter?.logout?.()
       } catch (e) {
-        alog(a, '退出登录出错', e)
+        A.log(a, '退出登录出错', e)
       }
       await stopAcc(a)
       a.pairing = null
@@ -675,7 +675,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
       if (r?.owner) {
         r.owner = null
         store.put(petId, kind, r)
-        alog(a, '解除配对')
+        A.log(a, '解除配对')
       }
       if (routes.get(petId) === kind) routes.delete(petId)
       emitInfo(a)
@@ -699,7 +699,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
       try {
         await a.adapter?.logout?.()
       } catch (e) {
-        alog(a, '退出登录出错', e)
+        A.log(a, '退出登录出错', e)
       }
       a.qr = null
       emitInfo(a)
