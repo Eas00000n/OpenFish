@@ -1,67 +1,25 @@
-import { useEffect, useState } from 'react'
-import type { PetStatus } from '../api.ts'
-import { set, setLiveOpen, useStore } from '../store.ts'
+import { useEffect, useRef, useState } from 'react'
+import { set, setLiveOpen, useStore, refreshWardrobe, refreshWeather } from '../store.ts'
 import { ActivityCard } from './Activity.tsx'
 import { Icon } from '../icons.tsx'
-import { ago, hm, isWhale, petName, sceneFor } from '../util.ts'
+import { ago, hm, petName } from '../util.ts'
 import { Avatar } from './Avatar.tsx'
 import { t } from '../i18n.ts'
+import { band, BAND_LABEL, type BodyKind } from '../../../src/life/bands.ts'
+import { Stage, statusLine, useClock, type StageHandle } from './room/Stage.tsx'
+import { CareTray } from './room/CareTray.tsx'
+import { Wardrobe } from './room/Wardrobe.tsx'
 
-function phaseOf(d = new Date()) {
-  const h = d.getHours() + d.getMinutes() / 60
-  return h >= 20 || h < 5.5 ? 'night' : h >= 17.5 ? 'dusk' : h < 7.5 ? 'dawn' : 'day'
-}
+export { statusLine }
 
-function useClock(ms = 60_000) {
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t) }, [ms])
-  return now
-}
-
-/** 「大肥鱼现在在吃饭」, for screen readers and the group's windows. */
-export function statusLine(name: string, status: PetStatus | null) {
-  if (status?.asleep) return t('{name}现在在睡觉', { name })
-  if (status?.text) return t('{name}现在：{what}', { name, what: status.text })
-  return t('{name}现在在屋里', { name })
-}
-
-// Two stacked layers: the new scene fades in over the old one once it has loaded.
-function Stage() {
-  const status = useStore(s => s.status)
-  const profile = useStore(s => s.profile)
-  const now = useClock()
-  const whale = isWhale(profile)
-  const src = sceneFor(status, new Date(now), whale)
-  const [layers, setLayers] = useState<{ a: string; b: string; top: 'a' | 'b' }>({ a: src, b: '', top: 'a' })
-  useEffect(() => {
-    const cur = layers.top === 'a' ? layers.a : layers.b
-    if (src === cur) return
-    const img = new Image()
-    img.onload = () => setLayers(l => l.top === 'a' ? { ...l, b: src, top: 'b' } : { ...l, a: src, top: 'a' })
-    img.src = src
-  }, [src])
-  const phase = status?.asleep ? 'night' : phaseOf(new Date(now))
-  const label = statusLine(petName(profile), status)
-  return (
-    <figure className={'stage ' + phase + (status?.asleep ? ' asleep' : '')} aria-label={label}>
-      {(['a', 'b'] as const).map(k => layers[k] && (
-        <img key={k} className={'scene' + (layers.top === k ? ' on' : '')} src={layers[k]} alt="" draggable={false} />
-      ))}
-      {!whale && <div className="guest"><Avatar profile={profile} size={120} className="guest-avatar" /></div>}
-      <div className="tint" />
-      <div className="lamp" />
-      <div className="bubbles-fx" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <i key={i} />)}</div>
-      {status?.asleep && <div className="zzz" aria-hidden="true"><span>z</span><span>z</span><span>Z</span></div>}
-    </figure>
-  )
-}
-
-function Meter({ label, value, tone }: { label: string; value: number; tone: string }) {
+function Meter({ kind, value, tone }: { kind: BodyKind; value: number; tone: string }) {
   const v = Math.round(Math.max(0, Math.min(100, value)))
+  const label = t(kind === 'energy' ? '精力' : kind === 'fullness' ? '饱食' : '亲近')
+  const word = t(BAND_LABEL[kind][band(kind, v)])
   return (
     <div className="meter">
-      <div className="meter-top"><span>{label}</span><span className="num">{v}</span></div>
-      <div className="meter-track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={v}>
+      <div className="meter-top"><span>{label}<span className="meter-word"> · {word}</span></span><span className="num">{v}</span></div>
+      <div className="meter-track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={v} aria-valuetext={`${v}, ${word}`}>
         <div className={'meter-fill ' + tone} style={{ width: v + '%' }} />
       </div>
     </div>
@@ -82,6 +40,7 @@ export const SwimFish = () => (
 )
 
 export function Live({ side }: { side: boolean }) {
+  const petId = useStore(s => s.petId)
   const status = useStore(s => s.status)
   const profile = useStore(s => s.profile)
   const today = useStore(s => s.today)
@@ -89,6 +48,10 @@ export function Live({ side }: { side: boolean }) {
   const activity = useStore(s => s.activity)
   const now = useClock(30_000)
   const name = petName(profile)
+  const stage = useRef<StageHandle>(null)
+  const [closet, setCloset] = useState(false)
+  useEffect(() => { void refreshWardrobe(petId) }, [petId])
+  useEffect(() => { void refreshWeather() }, [])
   const recent = tools.filter(x => x.state === 'running' || (x.endedAt && now - x.endedAt < 10 * 60_000)).slice(-4).reverse()
 
   return (
@@ -102,7 +65,8 @@ export function Live({ side }: { side: boolean }) {
           {side && <button type="button" className="icon-btn" onClick={() => setLiveOpen(false)} title={t('收起这一栏')} aria-label={t('收起她的房间')}><Icon name="panel" size={20} /></button>}
         </div>
         {activity && <ActivityCard a={activity} />}
-        <Stage />
+        <Stage key={petId} ref={stage} petId={petId} onWardrobe={() => setCloset(true)} tall={!side} />
+        {status && <CareTray petId={petId} mode="room" onGive={(item, btn, answer) => stage.current?.give(item, btn, answer)} />}
         <div className="now" aria-live="polite">
           {status ? (
             <>
@@ -116,9 +80,9 @@ export function Live({ side }: { side: boolean }) {
         </div>
         {status && (
           <div className="meters">
-            <Meter label={t('精力')} value={status.energy} tone="kelp" />
-            <Meter label={t('饿了')} value={status.hunger} tone="food" />
-            <Meter label={t('亲近')} value={status.affection} tone="coral" />
+            <Meter kind="energy" value={status.energy} tone="kelp" />
+            <Meter kind="fullness" value={status.fullness ?? 100 - status.hunger} tone="food" />
+            <Meter kind="closeness" value={status.affection} tone="coral" />
           </div>
         )}
         {recent.length > 0 && (
@@ -148,6 +112,7 @@ export function Live({ side }: { side: boolean }) {
           )}
         </div>
       </div>
+      {closet && <Wardrobe petId={petId} onClose={() => setCloset(false)} />}
     </section>
   )
 }

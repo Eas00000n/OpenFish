@@ -153,7 +153,7 @@ function current(id: string, p: R4Pet): OutfitNow {
   else if (s.wear && s.wear.day === day && (o = list.find(x => x.id === s.wear!.id))) by = s.wear.by
   else {
     const fixed = process.env.MOCK_OUTFIT
-    if (fixed && (o = list.find(x => x.id === fixed))) by = 'pinned'
+    if (fixed && (o = list.find(x => x.id === fixed))) by = 'weather'
     else if (!fixed) {
       // the mock walks through her clothes, one per scene, so the stage shows them all
       const banded = list.filter(x => x.minC !== undefined || x.maxC !== undefined)
@@ -205,10 +205,7 @@ async function clothesChanged(ctx: R4Ctx, id: string, p: R4Pet) {
   const o = current(id, p)
   p.status.outfit = { ...o, name: her(p, o.name) }
   if (isWhale(p) && s.avatarFollows && o.avatar && p.profile && p.profile.avatar !== o.avatar) { p.profile.avatar = o.avatar; s.lastAvatar = o.avatar }
-  const { setLang, getLang } = await i18n()
-  const was = getLang(); setLang(p.lang)
-  const w = await wardrobeState(id, p)
-  setLang(was)
+  const w = await wardrobeState(id, p) // names in the page language, like the real server's
   ctx.emit({ type: 'wardrobe', wardrobe: w, ...tag(id) } as WireEvent)
   emitStatus(ctx, id, p)
 }
