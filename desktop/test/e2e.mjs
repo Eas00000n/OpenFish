@@ -137,7 +137,7 @@ const roomPanel = page.locator('section.live').first()
 if (await roomPanel.count()) await roomPanel.screenshot({ path: join(shots, '2d-room.png') }).catch((e) => console.log('  房间截图失败 ' + e.message.slice(0, 80)))
 // a classic scrollbar takes ~17px of the width (offsetWidth also counts the border, so take that off; 1px of rounding at 150%)
 // more lines than fit: a system scrollbar would show now
-await page.locator('textarea[id^="composer-"]').first().fill(Array.from({ length: 30 }, (_, i) => '第 ' + i + ' 行').join('\n')).catch(() => {})
+await page.locator('textarea[id^="composer-"]').first().fill(Array.from({ length: 30 }, (_, i) => '第 ' + i + ' 行').join('\n'), { timeout: 5000 }).catch(() => {})
 await sleep(300)
 const box = await page.evaluate(() => {
   const ta = document.querySelector('textarea[id^="composer-"]')
@@ -148,7 +148,7 @@ const box = await page.evaluate(() => {
   return out
 })
 await page.locator('textarea[id^="composer-"]').first().screenshot({ path: join(shots, '2d-composer-long.png') }).catch(() => {})
-await page.locator('textarea[id^="composer-"]').first().fill('')
+await page.locator('textarea[id^="composer-"]').first().fill('', { timeout: 5000 }).catch(() => {})
 check(!!box && box.bar <= 1, '输入框里没有系统滚动条（写了 30 行以后） ' + JSON.stringify(box))
 await page.locator('textarea[id^="composer-"]').first().screenshot({ path: join(shots, '2d-composer.png') }).catch(() => {})
 // statistics page

@@ -92,17 +92,6 @@ writeFileSync(join(out, 'server/boot.mjs'), "await import('./server.mjs')\n")
 // they have to be copied there. Without the built-in skills she has no help pages at all in the app (use_skill fails).
 const besideServer = { 'src/skills/builtin': 'builtin' }
 for (const [from, to] of Object.entries(besideServer)) cpSync(join(root, from), join(out, 'server', to), { recursive: true })
-// Every file the bundle finds by its own position must be in the package: out/** or web/dist/** (asar root = desktop/).
-const bundled = readFileSync(join(out, 'server/server.mjs'), 'utf8')
-for (const m of bundled.matchAll(/new URL\((["'`])([^"'`]*)\1, import\.meta\.url\)/g)) {
-  const rel = m[2]
-  if (rel.includes('${')) throw new Error(`server.mjs 用算出来的路径找文件（${rel}），打包工具跟不过去：在 desktop/scripts/build.mjs 里给它一个插件`)
-  const at = resolve(out, 'server', rel)
-  const inPkg = relative(here, at).replace(/\\/g, '/')
-  const packaged = inPkg === '' || inPkg === 'package.json' || /^out\//.test(inPkg) || /^web\/dist(\/|$)/.test(inPkg)
-  if (inPkg !== '' && (!packaged || !existsSync(at))) throw new Error(`server.mjs 要找 ${inPkg}，但它不在安装包里：在 desktop/scripts/build.mjs 里放进去（besideServer）`)
-}
-
 // The macOS helper for her using the real desktop (built by the activity module's script, cached by source date).
 const helperSrc = join(root, 'src/computer/helper.swift')
 if (process.platform === 'darwin' && existsSync(helperSrc)) {
@@ -121,4 +110,16 @@ if (process.platform === 'darwin' && existsSync(helperSrc)) {
 
 rmSync(join(here, 'web'), { recursive: true, force: true })
 cpSync(join(root, 'web/dist'), join(here, 'web/dist'), { recursive: true })
+
+// (after web/dist is copied) Every file the bundle finds by its own position must be in the package: out/** or web/dist/** (asar root = desktop/).
+const bundled = readFileSync(join(out, 'server/server.mjs'), 'utf8')
+for (const m of bundled.matchAll(/new URL\((["'`])([^"'`]*)\1, import\.meta\.url\)/g)) {
+  const rel = m[2]
+  if (rel.includes('${')) throw new Error(`server.mjs 用算出来的路径找文件（${rel}），打包工具跟不过去：在 desktop/scripts/build.mjs 里给它一个插件`)
+  const at = resolve(out, 'server', rel)
+  const inPkg = relative(here, at).replace(/\\/g, '/')
+  const packaged = inPkg === '' || inPkg === 'package.json' || /^out\//.test(inPkg) || /^web\/dist(\/|$)/.test(inPkg)
+  if (inPkg !== '' && (!packaged || !existsSync(at))) throw new Error(`server.mjs 要找 ${inPkg}，但它不在安装包里：在 desktop/scripts/build.mjs 里放进去（besideServer）`)
+}
+
 console.log('桌面版构建好了：desktop/out')
