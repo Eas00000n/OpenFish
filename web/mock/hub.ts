@@ -220,7 +220,7 @@ export async function hubHandle(req: IncomingMessage, res: ServerResponse, url: 
   if (p === '/api/onboarding' && m === 'POST') {
     const { answers } = await ctx.read()
     await new Promise(r => setTimeout(r, 900))
-    pet.profile = prof(answers.name || '新来的', !answers.species || answers.species === 'dafeifish' ? '/art/avatars/rice.webp' : '🐰', '')
+    pet.profile = prof(answers.name || '新来的', !answers.species || answers.species === 'dafeifish' ? '/art/avatars/rice.webp' : '🥚', '')
     pet.onboarded = true; pet.order = list(ctx).length
     ctx.emit({ type: 'pets', pets: list(ctx) })
     return ctx.json(res, { profile: pet.profile, intro: `我是${pet.profile.name}。刚出来，有点晕。` }), true

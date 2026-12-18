@@ -251,7 +251,8 @@ function QuestionInput({ q, value, onChange, answers, qs }: { q: OnboardingQuest
       return <input className="q-text" type="time" aria-labelledby="q-title" value={(value as string) ?? ''} onChange={e => onChange(e.target.value)} />
     case 'single':
       return (
-        <div className="choice-grid" role="radiogroup" aria-labelledby="q-title">
+        // two choices (the species question) share the row instead of leaving an empty column next to them
+        <div className={'choice-grid' + (q.options!.length === 2 ? ' two' : '')} role="radiogroup" aria-labelledby="q-title">
           {q.options!.map(o => {
             const no = ruledOut(q, o, answers, qs)
             return (

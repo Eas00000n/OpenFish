@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { buildSheet, characterBlock, renderPersona } from '../../src/life/persona.ts'
 import { validPolish } from '../../src/life/index.ts'
 import { planDay } from '../../src/life/day.ts'
+import { setLang } from '../../src/i18n/index.ts'
 import { fakeApp } from './fake-app.ts'
 
 const LEFTOVER = /\{[A-Za-z]+\}|undefined|NaN|null|\[object/
@@ -17,6 +18,31 @@ test('questions: 8-10, all skippable with a default', () => {
     if (q.type === 'single' || q.type === 'multi') assert.ok(q.options?.length, q.id)
   }
   assert.equal(new Set(qs.map(q => q.id)).size, qs.length)
+})
+
+test('「你想养什么」offers only 大肥鱼 and 自己写, in every language', () => {
+  const want = { 'zh-CN': ['大肥鱼', '自己写'], 'zh-TW': ['大肥魚', '自己寫'], en: ['Big Fat Fish', 'Write my own'] } as const
+  try {
+    for (const [l, labels] of Object.entries(want)) {
+      setLang(l as keyof typeof want)
+      const q = fakeApp().life.questions().find(x => x.id === 'species')!
+      assert.deepEqual(q.options!.map(o => o.value), ['dafeifish', 'custom'], l)
+      assert.deepEqual(q.options!.map(o => o.label), labels, l)
+      assert.equal(q.default, 'dafeifish')
+      for (const o of q.options!) assert.ok(o.emoji && o.desc, `${l} ${o.value} has an emoji and a line under it`)
+      if (l !== 'zh-CN') assert.doesNotMatch(JSON.stringify(q), l === 'en' ? /[㐀-鿿]/ : /养|鱼|写/, l)
+    }
+  } finally { setLang('zh-CN') }
+})
+
+test('removed creatures still hatch whole when an old client sends their key', async () => {
+  for (const [key, label] of [['cat', '猫'], ['fox', '狐狸'], ['dragon', '龙'], ['rabbit', '兔子']]) {
+    const { life } = fakeApp()
+    const { profile } = await life.hatch({ species: key })
+    assert.equal(profile.species, label)
+    assert.notEqual(profile.avatar, '🥚', 'its own emoji, not the custom egg')
+    assert.doesNotMatch(life.persona()!, LEFTOVER)
+  }
 })
 
 test('200 hatches with the same answers all differ', () => {

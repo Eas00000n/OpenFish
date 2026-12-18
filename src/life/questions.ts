@@ -1,6 +1,6 @@
 import type { KnowledgeLevel, OnboardingQuestion } from '../types.ts'
 import { t, tk } from '../i18n/index.ts'
-import { HOBBIES, PRESETS } from './presets/index.ts'
+import { HOBBIES, OFFERED, PRESETS } from './presets/index.ts'
 import './lang/index.ts'
 
 export const TRAITS = [
@@ -50,7 +50,7 @@ export function questions(): OnboardingQuestion[] {
       hint: t('不填的话她就直接叫你「你」') },
     { id: 'species', title: t('你想养什么？'), type: 'single', optional: true, default: 'dafeifish',
       hint: t('选「自己写」的话，把你想养的生物写进去就行'),
-      options: [...PRESETS.map(p => tr({ value: p.key, label: p.label, emoji: p.emoji, desc: p.desc })),
+      options: [...PRESETS.filter(p => OFFERED.includes(p.key)).map(p => tr({ value: p.key, label: p.label, emoji: p.emoji, ...(p.desc ? { desc: p.desc } : {}) })),
         { value: 'custom', label: t('自己写'), emoji: '✏️', desc: t('比如：企鹅、小恐龙、蘑菇精') }] },
     { id: 'name', title: t('给她起个名字'), type: 'text', optional: true, default: '', placeholder: t('不填就用默认名字') },
     { id: 'relation', title: t('你们是什么关系？'), type: 'single', optional: true, default: 'friend', options: RELATIONS.map(tr) },

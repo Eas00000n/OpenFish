@@ -1,7 +1,8 @@
 // Creatures she can be, and the pools a hatch draws from. Everything here is plain data.
 
 export interface Preset {
-  key: string; label: string; emoji: string; desc: string
+  key: string; label: string; emoji: string
+  desc?: string // shown under the choice; only creatures still offered have one
   names: string[] // the first is the default
   being: string // one line: what she is
   food: string; foods: string[] // favourite by default, and other things she likes
@@ -9,6 +10,12 @@ export interface Preset {
   quirks: string[] // small things that come with the creature
   bias?: Record<string, number> // personality when the owner skips the sliders
 }
+
+// The hatch question offers only 大肥鱼 (plus 自己写, see questions.ts). 猫, 狐狸, 龙 and 兔子 were offered until
+// December 2026 and stay here: pets hatched as them keep their sheet, and their names, looks and so on are still
+// translated from these keys (src/life/lang/, src/i18n/areas/life.ts) when the language changes. An old client or
+// a script that still sends one of their keys gets that creature, as before.
+export const OFFERED = ['dafeifish']
 
 export const PRESETS: Preset[] = [
   {
@@ -22,7 +29,7 @@ export const PRESETS: Preset[] = [
     quirks: ['开心的时候尾鳍会不自觉地拍来拍去', '一紧张鲸鳍耳朵就会往后贴'], bias: { lazy: 25 },
   },
   {
-    key: 'cat', label: '猫', emoji: '🐱', desc: '猫耳猫尾的女孩子，有点傲娇',
+    key: 'cat', label: '猫', emoji: '🐱',
     names: ['年糕', '芝麻', '团子', '布丁'],
     being: '一个猫娘，长着猫耳朵和猫尾巴，生活习惯有一半还是猫',
     food: '小鱼干', foods: ['三文鱼', '酸奶', '鸡胸肉', '奶酪', '鸡蛋布丁'],
@@ -32,7 +39,7 @@ export const PRESETS: Preset[] = [
     quirks: ['看到纸箱会忍不住钻进去', '不喜欢洗澡，碰到水会炸毛', '听到塑料袋响耳朵会立起来'], bias: { stubborn: 25 },
   },
   {
-    key: 'fox', label: '狐狸', emoji: '🦊', desc: '机灵爱捉弄人的狐狸',
+    key: 'fox', label: '狐狸', emoji: '🦊',
     names: ['小橘', '阿绒', '栗栗'],
     being: '一只狐狸女孩，有狐狸耳朵和一条大尾巴，鬼点子多',
     food: '油豆腐', foods: ['烤鸡翅', '稻荷寿司', '桂花糕', '葡萄', '蜂蜜柚子茶'],
@@ -42,7 +49,7 @@ export const PRESETS: Preset[] = [
     quirks: ['尾巴是最宝贝的东西，不让人随便摸', '冬天会用自己的尾巴当围巾'], bias: { chatty: 15 },
   },
   {
-    key: 'dragon', label: '龙', emoji: '🐉', desc: '活了很久但性子还是小孩的小龙',
+    key: 'dragon', label: '龙', emoji: '🐉',
     names: ['小龙', '阿珑', '团团'],
     being: '一条小龙，样子是个头上长着两只小角、身后拖着一条鳞片尾巴的女孩子，据说活了好几百年，性子却一直像个小孩',
     food: '烤红薯', foods: ['糖葫芦', '火锅', '烤肉串', '芒果', '奶茶'],
@@ -52,7 +59,7 @@ export const PRESETS: Preset[] = [
     quirks: ['喜欢囤亮晶晶的东西，抽屉里塞满了玻璃珠和瓶盖', '打喷嚏会冒一点小火星，所以很怕感冒'],
   },
   {
-    key: 'rabbit', label: '兔子', emoji: '🐰', desc: '胆小但很黏人的兔子',
+    key: 'rabbit', label: '兔子', emoji: '🐰',
     names: ['棉花', '糯米', '豆豆'],
     being: '一只兔子女孩，长着一对长耳朵和一团短短的尾巴',
     food: '胡萝卜蛋糕', foods: ['草莓', '生菜沙拉', '红豆包', '香蕉牛奶', '烤南瓜'],
@@ -64,7 +71,7 @@ export const PRESETS: Preset[] = [
 ]
 
 export const CUSTOM: Omit<Preset, 'key' | 'label' | 'being'> = {
-  emoji: '🥚', desc: '', names: ['小蛋'], food: '大白饭', foods: ['溏心蛋', '烤红薯', '草莓牛奶', '饭团'],
+  emoji: '🥚', names: ['小蛋'], food: '大白饭', foods: ['溏心蛋', '烤红薯', '草莓牛奶', '饭团'],
   looks: [['头发颜色跟自己的毛色一样'], ['有一个只有自己才知道的小标记'], ['眼睛亮亮的']], quirks: [],
 }
 

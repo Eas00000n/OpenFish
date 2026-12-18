@@ -347,7 +347,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     const { answers } = await read()
     await new Promise(r => setTimeout(r, 1200))
     if (answers.knowledge) knowledge = answers.knowledge
-    profile = { name: answers.name || '大肥鱼', species: answers.species || 'dafeifish', avatar: !answers.species || answers.species === 'dafeifish' ? '/art/avatar.webp' : '🐱', tagline: '有点懒、爱吃饭的鲸鱼女孩', userName: answers.userName || '你', bornAt: now() }
+    profile = { name: answers.name || '大肥鱼', species: answers.species === 'custom' ? answers.speciesCustom || '大肥鱼' : answers.species || 'dafeifish', avatar: !answers.species || answers.species === 'dafeifish' ? '/art/avatar.webp' : '🥚', tagline: '有点懒、爱吃饭的鲸鱼女孩', userName: answers.userName || '你', bornAt: now() }
     config.onboarded = true
     return json(res, { profile, intro: `……这里是哪里？\n你就是${profile.userName === '你' ? '那个一直在外面说话的人' : profile.userName}吧。我是${profile.name}，以后请多关照。先说好，我有点懒。` }), true
   }
