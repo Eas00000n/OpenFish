@@ -1,0 +1,73 @@
+{
+ "current_condition": [
+  {
+   "FeelsLikeC": "6",
+   "temp_C": "8",
+   "weatherCode": "266",
+   "weatherDesc": [
+    {
+     "value": "Light drizzle"
+    }
+   ],
+   "observation_time": "05:32 AM"
+  }
+ ],
+ "weather": [
+  {
+   "date": "2026-12-18",
+   "maxtempC": "8",
+   "mintempC": "4",
+   "avgtempC": "7",
+   "hourly": [
+    {
+     "time": "0",
+     "tempC": "4",
+     "FeelsLikeC": "2",
+     "weatherCode": "116"
+    },
+    {
+     "time": "300",
+     "tempC": "5",
+     "FeelsLikeC": "3",
+     "weatherCode": "176"
+    },
+    {
+     "time": "600",
+     "tempC": "6",
+     "FeelsLikeC": "4",
+     "weatherCode": "296"
+    },
+    {
+     "time": "900",
+     "tempC": "7",
+     "FeelsLikeC": "5",
+     "weatherCode": "296"
+    },
+    {
+     "time": "1200",
+     "tempC": "8",
+     "FeelsLikeC": "5",
+     "weatherCode": "296"
+    },
+    {
+     "time": "1500",
+     "tempC": "8",
+     "FeelsLikeC": "6",
+     "weatherCode": "176"
+    },
+    {
+     "time": "1800",
+     "tempC": "8",
+     "FeelsLikeC": "6",
+     "weatherCode": "176"
+    },
+    {
+     "time": "2100",
+     "tempC": "8",
+     "FeelsLikeC": "6",
+     "weatherCode": "176"
+    }
+   ]
+  }
+ ]
+}

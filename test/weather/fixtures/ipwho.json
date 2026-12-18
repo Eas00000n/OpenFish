@@ -1,0 +1,27 @@
+{
+ "ip": "203.0.113.7",
+ "success": true,
+ "type": "IPv4",
+ "continent": "Asia",
+ "country": "China",
+ "country_code": "CN",
+ "region": "Shanghai",
+ "region_code": "SH",
+ "city": "Shanghai",
+ "latitude": 31.2304164,
+ "longitude": 121.473701,
+ "is_eu": false,
+ "postal": "200000",
+ "calling_code": "86",
+ "capital": "Beijing",
+ "borders": "",
+ "flag": {},
+ "connection": {},
+ "timezone": {
+  "id": "Asia/Shanghai",
+  "abbr": "CST",
+  "is_dst": false,
+  "offset": 28800,
+  "utc": "+08:00"
+ }
+}
