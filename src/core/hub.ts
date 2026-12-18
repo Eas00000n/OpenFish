@@ -229,11 +229,11 @@ export function createHub(home: string, opts: HubOptions): CoreHub {
     // proactive messages pass the hub's gate (spread over all pets, dormant ones rarely)
     const agent = app.agent
     const proactive = agent.proactive.bind(agent)
-    agent.proactive = async (instruction: string) => {
+    agent.proactive = async (instruction: string, o?: { wait?: boolean }) => {
       if (!hub.mayProactive(id, instruction)) return []
       proInFlight = true
       try {
-        const out = await proactive(instruction)
+        const out = await proactive(instruction, o)
         if (out.length) db.prepare('INSERT INTO proactive(ts, pet_id) VALUES(?,?)').run(now(), id)
         return out
       } finally {

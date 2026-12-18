@@ -195,7 +195,7 @@ test('Telegram: pairing, a stranger, a conversation with pictures both ways, app
     await waitFor(async () => !(await api('GET', '/api/status?pet=main')).json.busyWith, 5000)
     await sleep(1500)
     let n = fake.calls(token, 'sendMessage').length
-    const out = await s.app.agent.proactive('【提醒到点】该喝水了')
+    const out = await s.app.agent.proactive('【提醒到点】该喝水了', { wait: true })
     assert.ok(out.length > 0)
     await waitFor(() => fake!.calls(token, 'sendMessage').length > n, 5000, 'proactive out')
     // ... but while the user is writing in the app, she stays in the app
@@ -203,7 +203,7 @@ test('Telegram: pairing, a stranger, a conversation with pictures both ways, app
     await waitFor(async () => (await api('GET', '/api/messages?pet=main')).json.at(-1)?.role === 'pet', 15_000)
     await sleep(1500)
     n = fake.calls(token, 'sendMessage').length
-    assert.ok((await s.app.agent.proactive('【提醒到点】该睡觉了')).length > 0)
+    assert.ok((await s.app.agent.proactive('【提醒到点】该睡觉了', { wait: true })).length > 0)
     await sleep(800)
     assert.equal(fake.calls(token, 'sendMessage').length, n, 'no proactive to Telegram while the app is in use')
 

@@ -246,8 +246,9 @@ export interface LifeApi {
 export interface AgentApi {
   send(m: { text: string; images: string[]; clientId?: string; sticker?: string; care?: CareRef; via?: ChannelVia }): ChatMessage // returns at once; the reply comes over the bus. care: stored in bubbles.care (JSON), round 4; via: bubbles.via (JSON), chat apps
   userTyping(active: boolean): void
-  /** She speaks first. The instruction is a one-off note to the model, the result a normal pet message (or nothing if she says SKIP). */
-  proactive(instruction: string): Promise<ChatMessage[]>
+  /** She speaks first. The instruction is a one-off note to the model, the result a normal pet message (or nothing if she says SKIP).
+   *  While she is busy (a turn, messages waiting) nothing happens, unless wait: then she says it as soon as she is free (reminders). */
+  proactive(instruction: string, o?: { wait?: boolean }): Promise<ChatMessage[]>
   stop(): void
   decide(approvalId: string, decision: 'allow' | 'deny'): void
   pendingApprovals(): Approval[]

@@ -594,10 +594,16 @@ export function createAgent(app: App): CoreAgent {
       typingUntil = active ? Date.now() + TYPING_TTL : 0
       if (pending.length) schedule()
     },
-    async proactive(instruction) {
-      if (busy || turn || pending.length || closed || !llm.hasKey()) return []
+    async proactive(instruction, o) {
+      if (o?.wait) {
+        // a reminder due while she is answering: right after that answer (at most 10 minutes later), not dropped
+        const end = Date.now() + 10 * 60_000
+        while ((busy || turn || timer || (pending.length && !stalled)) && !closed && Date.now() < end) await sleep(200)
+      }
+      if (closed || !llm.hasKey()) return []
+      if (!o?.wait && (busy || turn || pending.length)) return []
       return exclusive(async () => {
-        if (pending.length) return []
+        if (pending.length && !o?.wait) return []
         const r = await runTurn(instruction)
         if (pending.length) schedule()
         return Array.isArray(r) ? r : []

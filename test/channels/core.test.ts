@@ -109,7 +109,7 @@ test('chat-app core: QR login with digits, no buttons, no pictures, long text sp
     await sleep(1200)
     f.window = false
     f.sent.length = 0
-    assert.ok((await s.app.agent.proactive('【提醒到点】喝水')).length > 0)
+    assert.ok((await s.app.agent.proactive('【提醒到点】喝水', { wait: true })).length > 0)
     await sleep(500)
     assert.equal(f.sent.length, 0)
 

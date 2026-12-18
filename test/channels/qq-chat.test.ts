@@ -140,19 +140,19 @@ test('QQ: setup, a stranger, pairing, a conversation with pictures both ways, pr
     await waitFor(async () => !(await api('GET', '/api/status?pet=main')).json.busyWith, 5000)
     await sleep(1500)
     let count = fake.sent.filter((x) => x.ok && x.openid === ME).length
-    assert.ok((await s.app.agent.proactive('【提醒到点】该喝水了')).length > 0)
+    assert.ok((await s.app.agent.proactive('【提醒到点】该喝水了', { wait: true })).length > 0)
     await waitFor(() => fake.sent.filter((x) => x.ok && x.openid === ME).length > count, 8000, 'proactive out')
 
     // the hour is over and QQ refuses active messages: one recall message goes out, after that QQ is honestly said to refuse
     fake.expireAll()
     fake.activePolicy = 'deny'
     count = fake.sent.filter((x) => x.ok && x.openid === ME).length
-    assert.ok((await s.app.agent.proactive('【提醒到点】该睡觉了')).length > 0)
+    assert.ok((await s.app.agent.proactive('【提醒到点】该睡觉了', { wait: true })).length > 0)
     await waitFor(() => fake.sent.some((x) => x.ok && x.openid === ME && x.body.is_wakeup), 10_000, 'recall message')
     await waitFor(async () => /QQ 现在不让她先发消息/.test((await api('GET', '/api/channels/qq?pet=main')).json.text), 8000, 'status says so')
     await sleep(1000)
     count = fake.sent.filter((x) => x.ok && x.openid === ME).length
-    const inApp = (await s.app.agent.proactive('【提醒到点】明天早点起')).length
+    const inApp = (await s.app.agent.proactive('【提醒到点】明天早点起', { wait: true })).length
     assert.ok(inApp > 0, 'she still says it in the app')
     await sleep(1200)
     assert.equal(fake.sent.filter((x) => x.ok && x.openid === ME).length, count, 'nothing more gets through QQ now')

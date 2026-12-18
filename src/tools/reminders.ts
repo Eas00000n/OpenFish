@@ -77,7 +77,7 @@ export async function tick(app: App, now = Date.now()): Promise<void> {
       const lateNote = late > 5 ? tFor(lang, '本来该在 {when} 提醒的，晚了 {late}（可能你刚才在睡觉或者程序没开着），提醒时顺口说一下。', { when, late: fmtDuration(late * 60_000, lang) }) : ''
       const instruction = tFor(lang, '【提醒到点】你之前答应过主人，到 {when} 提醒ta：「{text}」。现在到点了，用你平时说话的样子提醒ta，别像闹钟。{late}这条一定要说，不要 SKIP。', { when, text: r.text, late: lateNote })
       try {
-        await app.agent.proactive(instruction)
+        await app.agent.proactive(instruction, { wait: true })
         if (r.repeat === 'none') app.db.prepare(`update reminders set state='done', fired=? where id=?`).run(now, r.id)
       } catch (e) {
         app.log('tools.reminder', `提醒发送失败：${r.id}`, errText(e))

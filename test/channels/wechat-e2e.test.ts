@@ -141,15 +141,15 @@ test('WeChat: scan, stranger, pairing, conversation with pictures both ways, app
     // proactive inside the window goes to WeChat ...
     await sleep(1500)
     let n = textsTo(fake, OWNER).length
-    assert.ok((await s.app.agent.proactive('【提醒到点】该喝水了')).length > 0)
+    assert.ok((await s.app.agent.proactive('【提醒到点】该喝水了', { wait: true })).length > 0)
     await waitFor(() => textsTo(fake, OWNER).length > n, 5000, 'proactive out')
     // ... and once WeChat refuses (window used up), it stays in the app and the status says why
     fake.perToken = 0
     n = textsTo(fake, OWNER).length
-    const a1 = await s.app.agent.proactive('【提醒到点】该吃饭了')
+    const a1 = await s.app.agent.proactive('【提醒到点】该吃饭了', { wait: true })
     assert.ok(a1.length > 0)
     await sleep(800)
-    const a2 = await s.app.agent.proactive('【提醒到点】该睡觉了')
+    const a2 = await s.app.agent.proactive('【提醒到点】该睡觉了', { wait: true })
     assert.ok(a2.length > 0)
     await sleep(800)
     assert.equal(textsTo(fake, OWNER).length, n, 'nothing got through')
