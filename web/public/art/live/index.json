@@ -6,9 +6,25 @@
   "cook-tophat",
   "eat-snowcape",
   "eat-tophat",
+  "game_pc-snowcape",
+  "game_pc-tophat",
+  "game_tv-snowcape",
+  "game_tv-tophat",
   "grumpy-pj",
+  "music-snowcape",
+  "music-tophat",
+  "phone-snowcape",
+  "phone-tophat",
+  "plant-snowcape",
+  "plant-tophat",
   "sick-pj",
   "sleep-pj",
+  "snack-snowcape",
+  "snack-tophat",
+  "sticker-snowcape",
+  "sticker-tophat",
+  "tidy-snowcape",
+  "tidy-tophat",
   "wake-pj",
   "window-snowcape",
   "window-tophat"
@@ -44,7 +60,57 @@
    "happy",
    "angry"
   ],
+  "game_pc-snowcape": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "game_pc-tophat": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "game_tv-snowcape": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "game_tv-tophat": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
   "grumpy-pj": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "music-snowcape": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "music-tophat": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "phone-snowcape": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "phone-tophat": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "plant-snowcape": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "plant-tophat": [
    "surprise",
    "happy",
    "angry"
@@ -58,6 +124,36 @@
    "frown",
    "smile",
    "peek"
+  ],
+  "snack-snowcape": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "snack-tophat": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "sticker-snowcape": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "sticker-tophat": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "tidy-snowcape": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "tidy-tophat": [
+   "surprise",
+   "happy",
+   "angry"
   ],
   "wake-pj": [
    "surprise",
