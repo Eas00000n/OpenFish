@@ -1,11 +1,12 @@
 // HTTP for her body, the feed/gift menu, pokes and sleep times: /api/life/:id (server.ts sends the result as JSON).
-import type { App, CareKind, CareRequest, PokeReport, SleepPatch } from '../types.ts'
+import type { App, CareKind, Lang, CareRequest, PokeReport, SleepPatch } from '../types.ts'
 import { t } from '../i18n/index.ts'
 
 export interface LifeApiRequest { method: string; id: string; query: URLSearchParams; body: any }
 
 const bad = (msg: string, status = 400) => Object.assign(new Error(msg), { status })
 const KINDS: CareKind[] = ['food', 'drink', 'gift']
+const LANGS: Lang[] = ['zh-CN', 'zh-TW', 'en']
 const PARTS = ['head', 'body', 'feet', 'tail', 'off', 'any']
 
 /** undefined = no such route (404). Errors carry .status. */
@@ -16,8 +17,10 @@ export async function handleLifeApi(app: App, r: LifeApiRequest): Promise<unknow
   switch (`${m} ${r.id}`) {
     case 'GET body':
       return life.body?.() ?? undefined
-    case 'GET care':
-      return life.careMenu?.() ?? []
+    case 'GET care': {
+      const l = r.query.get('lang') as Lang | null
+      return life.careMenu?.(l && LANGS.includes(l) ? l : undefined) ?? []
+    }
     case 'POST care': {
       if (!life.care) throw bad(t('这个功能还没装好'), 503)
       if (!KINDS.includes(b.kind) || typeof b.item !== 'string' || !b.item || b.item.length > 40) throw bad(t('不认识这样东西'))

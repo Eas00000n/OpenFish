@@ -188,8 +188,9 @@ function emitStatus(ctx: R4Ctx, id: string, p: R4Pet) {
   ctx.emit({ type: 'status', status: { ...p.status }, ...tag(id) } as WireEvent)
   ctx.pets()
 }
-async function wardrobeState(id: string, p: R4Pet): Promise<WardrobeState> {
-  const { t } = await i18n()
+async function wardrobeState(id: string, p: R4Pet, lang: Lang | null = null): Promise<WardrobeState> {
+  const { t: ui, tFor } = await i18n()
+  const t = (zh: string) => lang ? tFor(lang, zh) : ui(zh)
   sync(id, p)
   const s = st(id), whale = isWhale(p)
   return {
@@ -230,12 +231,12 @@ async function nameIn(lang: Lang | null, id: string, zh: string) {
   const f = await feed(), { t, tFor } = await i18n()
   return f?.MENU.find(x => x.id === id)?.name[lang ?? (await i18n()).getLang()] ?? (lang ? tFor(lang, zh) : t(zh))
 }
-async function menu(p: R4Pet): Promise<CareItem[]> {
-  const { t } = await i18n()
+async function menu(p: R4Pet, lang: Lang | null = null): Promise<CareItem[]> {
+  const { t, tFor } = await i18n()
   const taste = TASTE[isWhale(p) ? 'whale' : 'other']
   const counts = st(idOf(p)).gifts
   const out: CareItem[] = []
-  if (taste.fav === 'fav') out.push({ id: 'fav', kind: 'food', name: t(taste.favName!), emoji: taste.favEmoji ?? '🍱', love: 2, fullness: 35, energy: 0 })
+  if (taste.fav === 'fav') out.push({ id: 'fav', kind: 'food', name: lang ? tFor(lang, taste.favName!) : t(taste.favName!), emoji: taste.favEmoji ?? '🍱', love: 2, fullness: 35, energy: 0 })
   for (const b of MENU) {
     let love = b.love
     if (b.kind !== 'gift') {
@@ -244,7 +245,7 @@ async function menu(p: R4Pet): Promise<CareItem[]> {
       if (taste.dislikes.includes(b.id)) love = -1
     }
     const k = love === 2 ? 1.4 : love === 0 ? .8 : 1
-    out.push({ id: b.id, kind: b.kind, name: await nameIn(null, b.id, b.name), emoji: b.emoji, icon: `/art/care/${b.id}.svg`, love, fullness: Math.round(b.fullness * k), energy: b.energy,
+    out.push({ id: b.id, kind: b.kind, name: await nameIn(lang, b.id, b.name), emoji: b.emoji, icon: `/art/care/${b.id}.svg`, love, fullness: Math.round(b.fullness * k), energy: b.energy,
       ...(b.kind === 'gift' ? { count: counts[b.id] ?? 0 } : {}) })
   }
   return out
@@ -298,7 +299,7 @@ async function care(ctx: R4Ctx, id: string, p: R4Pet, r: { kind: CareKind; item:
   const ev: CareEvent = { id: uid('care'), ts: now(), kind: it.kind, item: it.id, name: it.name, emoji: it.emoji, icon: it.icon, from: r.from, outcome, delta, body: bodyOf(p), love: it.love, ...(many ? { many } : {}) }
   // a chat turn: from the chat always, from the room only for a gift she is awake for
   if (r.from === 'chat' || (r.from === 'room' && it.kind === 'gift' && outcome !== 'asleep')) {
-    const ref: CareRef = { kind: it.kind, item: it.id, name: await nameIn(p.lang, it.id, MENU.find(x => x.id === it.id)?.name ?? it.name), emoji: it.emoji, icon: it.icon }
+    const ref: CareRef = { kind: it.kind, item: it.id, name: await nameIn(p.lang, it.id, MENU.find(x => x.id === it.id)?.name ?? it.name), emoji: it.emoji, icon: it.icon, outcome, delta: { ...delta } }
     const u = p.profile?.userName && p.profile.userName !== '你' ? p.profile.userName : tFor(p.lang, '你')
     const text = it.kind === 'gift' ? tFor(p.lang, '（{U}送了你：{what}）', { U: u, what: ref.name + ref.emoji }) : tFor(p.lang, '（{U}递给你：{what}）', { U: u, what: ref.name + ref.emoji })
     const m: ChatMessage = { id: uid('m'), role: 'user', text, images: [], ts: now(), turnId: uid('t'), clientId: r.clientId, care: ref }
@@ -373,6 +374,7 @@ export async function r4Handle(req: IncomingMessage, res: ServerResponse, url: U
   if (!/^\/api\/(life\/(body|care|poke|sleep)|weather|wardrobe|mock\/set)(\/|$)/.test(p)) return false
   const { t, getLang } = await i18n()
   const pid = url.searchParams.get('pet') || 'main'
+  const ql = url.searchParams.get('lang'), qLang = ql === 'en' || ql === 'zh-TW' || ql === 'zh-CN' ? ql as Lang : null // names in the page's language
   const pet = ctx.pet(pid)
   for (const id of ctx.petIds()) { const x = ctx.pet(id); if (x) idOfMap.set(x, id) }
   const ok = (d: unknown) => (ctx.json(res, d), true)
@@ -422,7 +424,7 @@ export async function r4Handle(req: IncomingMessage, res: ServerResponse, url: U
     return ok({ ...pet.status, pokes: st(pid).pokes })
   }
   if (p === '/api/life/body') { sync(pid, pet); return ok(bodyOf(pet)) }
-  if (p === '/api/life/care' && m === 'GET') return ok(await menu(pet))
+  if (p === '/api/life/care' && m === 'GET') return ok(await menu(pet, qLang))
   if (p === '/api/life/care' && m === 'POST') {
     const b = await ctx.read()
     if (!['food', 'drink', 'gift'].includes(b.kind) || typeof b.item !== 'string' || !['room', 'chat'].includes(b.from)) return bad(Object.assign(new Error(t('没有这样东西')), { status: 400 }))
@@ -436,7 +438,7 @@ export async function r4Handle(req: IncomingMessage, res: ServerResponse, url: U
   }
   if (p === '/api/life/sleep' && m === 'GET') return ok(st(pid).sleep)
   if (p === '/api/life/sleep' && m === 'PUT') { try { return ok(await setSleep(pid, await ctx.read())) } catch (e) { return bad(e) } }
-  if (p === '/api/wardrobe' && m === 'GET') return ok(await wardrobeState(pid, pet))
+  if (p === '/api/wardrobe' && m === 'GET') return ok(await wardrobeState(pid, pet, qLang))
   if (p === '/api/wardrobe' && m === 'PUT') {
     const b = await ctx.read(), s = st(pid), list = outfitsFor(isWhale(pet))
     const known = (x: unknown) => typeof x === 'string' && list.some(o => o.id === x)

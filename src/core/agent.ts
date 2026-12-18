@@ -557,7 +557,14 @@ export function createAgent(app: App): CoreAgent {
       const m: ChatMessage = { id: randomUUID(), role: 'user', text: String(text ?? '').slice(0, 20_000), images: refs, ts: Date.now(), turnId: '' }
       if (clientId) m.clientId = clientId
       if (sticker) m.sticker = sticker
-      if (care) m.care = { kind: care.kind, item: String(care.item), name: String(care.name), emoji: String(care.emoji), ...(care.icon ? { icon: String(care.icon) } : {}) }
+      if (care) {
+        const d = care.delta ?? {}
+        const delta = Object.fromEntries((['fullness', 'energy', 'closeness'] as const).filter((k) => Number.isFinite(d[k]) && d[k] !== 0).map((k) => [k, Math.round(d[k]!)]))
+        m.care = {
+          kind: care.kind, item: String(care.item), name: String(care.name), emoji: String(care.emoji), ...(care.icon ? { icon: String(care.icon) } : {}),
+          ...(care.outcome ? { outcome: care.outcome, delta } : {}),
+        }
+      }
       if (via) m.via = { channel: via.channel, ...(via.name ? { name: String(via.name).slice(0, 64) } : {}) }
       saveBubble(m, false)
       app.bus.emit({ type: 'message', message: m })

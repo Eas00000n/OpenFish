@@ -90,9 +90,9 @@ export function createBody(d: BodyDeps) {
   }
 
   const menu = (): PetMenuItem[] => petMenu(d.taste(), d.favEmoji)
-  function careMenu(): CareItem[] {
+  function careMenu(lang?: Lang): CareItem[] {
     const g = gifts()
-    const l = getLang()
+    const l = lang ?? getLang()
     return menu().map(m => toCareItem(m, l, m.kind === 'gift' ? g.counts[m.id] ?? 0 : undefined))
   }
 
@@ -201,7 +201,7 @@ export function createBody(d: BodyDeps) {
     if (turn) {
       pushNote(result)
       const hand = kind === 'gift' ? 'handGift' : kind === 'drink' ? 'handDrink' : 'handFood'
-      const ref: CareRef = { kind, item: item.id, name: pageName, emoji: item.emoji, ...(ev.icon ? { icon: ev.icon } : {}) }
+      const ref: CareRef = { kind, item: item.id, name: pageName, emoji: item.emoji, ...(ev.icon ? { icon: ev.icon } : {}), outcome: ev.outcome, delta: { ...ev.delta } }
       try {
         const m = app.agent.send({ text: careText(l, hand, { U, name: herName, emoji: item.emoji }), images: [], ...(r.clientId ? { clientId: r.clientId } : {}), care: ref })
         if (m?.id) ev.messageId = m.id

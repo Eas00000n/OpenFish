@@ -100,10 +100,13 @@ test('the model is told her body every turn; hungry at low 饱食, not after fee
     await sleep(200)
     assert.equal(mock.requests.filter((r, i) => i >= n1 && r.body.messages?.at(-1)?.role === 'user').length, 1, 'one turn')
     const card = (await api('GET', '/api/messages')).json.find((m: any) => m.clientId === 'c-1')
-    assert.deepEqual(card.care, { kind: 'drink', item: 'monster', name: '魔爪', emoji: '🥫', icon: '/art/care/monster.svg' })
+    // the result is kept with the bubble, so the card still says what it did after a reload
+    assert.deepEqual(card.care, { kind: 'drink', item: 'monster', name: '魔爪', emoji: '🥫', icon: '/art/care/monster.svg', outcome: 'drank', delta: drink.json.delta })
+    assert.ok(drink.json.delta.energy > 0)
     assert.equal(drink.json.messageId, card.id)
     const row = app.db.prepare('SELECT care FROM bubbles WHERE id = ?').get(card.id) as { care: string }
     assert.equal(JSON.parse(row.care).item, 'monster')
+    assert.equal(JSON.parse(row.care).outcome, 'drank')
 
     // she is offered something in plain words and decides to drink it: the model's amount, clamped, under the hour cap
     // (later that day, when the can of 魔爪 has worn off)

@@ -5,7 +5,7 @@ import { fmtAgo, fmtCompact, fmtDate, fmtNumber, getLang, LANG_NAMES, LANGS, onL
 // t('正在读设置…') with the zh-CN text as the key; t('给{name}换个头像', { name }). Dictionaries live in src/i18n (web: areas/web.ts).
 // A switch takes effect at once: the root calls useLang(), so the whole tree renders again.
 
-export { t, tFor, tk, LANGS, LANG_NAMES, fmtAgo, fmtCompact, fmtDate, fmtNumber }
+export { t, tFor, tk, onLangChange, LANGS, LANG_NAMES, fmtAgo, fmtCompact, fmtDate, fmtNumber }
 export type { Lang }
 export type LangPref = Lang | 'system'
 

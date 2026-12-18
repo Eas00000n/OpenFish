@@ -341,8 +341,8 @@ function Bubble({ m, open, firstOfActivity }: { m: Msg; open: (v: { images: Imag
 const OUTCOME: Record<CareEvent['outcome'], string> = {
   ate: tk('吃了'), drank: tk('喝了'), kept: tk('收下了'), full: tk('吃不下了'), dislike: tk('她不吃这个'), asleep: tk('她睡着了'), declined: tk('她没要'),
 }
-/** What handing it over did, while this page has seen it happen: 「吃了 · 饱食 +25 · 亲近 +1」. */
-export function careResult(ev: CareEvent): string {
+/** What handing it over did: 「吃了 · 饱食 +25 · 亲近 +1」 (from the event, or stored with the bubble). */
+export function careResult(ev: Pick<CareEvent, 'outcome' | 'delta'>): string {
   const sign = (n: number) => (n > 0 ? '+' : '−') + Math.abs(n)
   const d = ev.delta, parts = [t(OUTCOME[ev.outcome])]
   if (d.fullness) parts.push(t('饱食 {n}', { n: sign(d.fullness) }))
@@ -354,7 +354,8 @@ export function careResult(ev: CareEvent): string {
 /** Food, a drink or a gift handed to her from the chat box (or a gift from her room): a card instead of the words the model reads. */
 function CareCard({ m, care }: { m: Msg; care: CareRef }) {
   const name = useStore(s => s.careMenu?.find(x => x.id === care.item && x.kind === care.kind)?.name) ?? care.name
-  const ev = useStore(s => s.lastCare?.messageId === m.id ? s.lastCare : null)
+  const live = useStore(s => s.lastCare?.messageId === m.id ? s.lastCare : null)
+  const ev = live ?? (care.outcome ? { outcome: care.outcome, delta: care.delta ?? {} } : null) // kept with the bubble: older cards keep their line after a reload
   return (
     <div className="care-card" data-care={care.item}>
       <span className="care-pic"><CareIcon item={{ icon: care.icon, emoji: care.emoji, name }} /></span>

@@ -230,7 +230,7 @@ export interface LifeApi {
   /** Her body right now: the one source for the room panel (via status()) and for the per-turn note. */
   body?(): Body
   /** The feed/gift menu for this pet: love, amounts and counts are per pet. */
-  careMenu?(): CareItem[]
+  careMenu?(lang?: Lang): CareItem[] // names in that language (default: the interface's)
   /** Hand her something from the room panel or the chat composer. Never throws for "she won't eat it": that is an outcome. */
   care?(r: CareRequest): Promise<CareEvent>
   /** Pokes from the room picture (canned reactions are drawn by the page); remembered for her next note. */
@@ -343,7 +343,10 @@ export interface CareItem {
 /** POST /api/life/care. from 'room': her room panel (food: canned reaction only, no model call; gift: also a chat turn). from 'chat': the composer (always a chat turn). */
 export interface CareRequest { kind: CareKind; item: string; from: 'room' | 'chat'; clientId?: string }
 /** What a care bubble in the chat carries (ChatMessage.care). */
-export interface CareRef { kind: CareKind; item: string; name: string; emoji: string; icon?: string }
+export interface CareRef {
+  kind: CareKind; item: string; name: string; emoji: string; icon?: string
+  outcome?: CareOutcome; delta?: { fullness?: number; energy?: number; closeness?: number } // what it did, kept with the bubble so every card keeps its result line
+}
 /** ate/drank: it counted; kept: a gift she keeps; full: too full (≥ 92); dislike: love -1, flung back; asleep: left beside her (food) or put by the pillow (gift, still counts); declined: a gift she won't take (alarm clock) or a bound/cap hit. */
 export type CareOutcome = 'ate' | 'drank' | 'kept' | 'full' | 'dislike' | 'asleep' | 'declined'
 export interface CareEvent {
@@ -411,7 +414,7 @@ export interface WeatherApi {
   stop(): void
 }
 export interface WardrobeApi {
-  state(): WardrobeState
+  state(lang?: Lang): WardrobeState // choice names in that language (default: the interface's)
   current(): OutfitNow
   pin(id: string | null): WardrobeState // null = follow the weather again
   wear(id: string, by: 'chat' | 'user'): OutfitNow // today only; throws an Error with a UI message for an unknown id

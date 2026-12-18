@@ -1,5 +1,6 @@
 // i18n-prompts: the feed/gift menu with names in all three languages (her words and the page's); love per pet from her sheet.
 import type { CareItem, CareKind, Lang } from '../types.ts'
+import { localName } from './lang/index.ts'
 
 export interface MenuDef {
   id: string; kind: CareKind; emoji: string
@@ -54,7 +55,7 @@ export function petMenu(taste: PetTaste, favEmoji?: (food: string) => string | u
   const favOn = MENU.some(d => d.kind !== 'gift' && matches(d, taste.food))
   if (taste.food && !favOn) {
     const name = taste.food.slice(0, 20)
-    out.push({ id: 'fav', kind: 'food', emoji: favEmoji?.(taste.food) ?? '🍱', name: { 'zh-CN': name, 'zh-TW': name, en: name }, love: 1, fullness: 25, energy: 0, petLove: 2, fav: true, favName: name })
+    out.push({ id: 'fav', kind: 'food', emoji: favEmoji?.(taste.food) ?? '🍱', name: { 'zh-CN': name, 'zh-TW': localName('zh-TW', name), en: localName('en', name) }, love: 1, fullness: 25, energy: 0, petLove: 2, fav: true, favName: name })
   }
   for (const d of MENU) {
     let love: CareItem['love'] = d.love

@@ -566,7 +566,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     },
     status,
     body: () => body(),
-    careMenu: () => bodyEng.careMenu(),
+    careMenu: (l?: Lang) => bodyEng.careMenu(l),
     care: r => bodyEng.care(r),
     poke: r => bodyEng.poke(r),
     sleep: () => sleepCtl.settings(),

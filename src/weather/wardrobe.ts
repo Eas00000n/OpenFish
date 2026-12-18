@@ -155,14 +155,14 @@ export function createWardrobe(app: App, o: WardrobeOpts = {}): Wardrobe {
   function choicesFor(lang: Lang) {
     return available().map((x) => ({ ...x, name: tFor(lang, x.name) }))
   }
-  function state(): WardrobeState {
+  function state(lang?: Lang): WardrobeState {
     const current = evaluate()
     const pin = get<Pin | null>('pin', null)
     const pinned = pin && byId(available(), pin.id)
     const s: WardrobeState = {
       mode: pinned ? 'pinned' : 'weather', current, avatarFollows: follows(),
       choices: available().map((x) => {
-        const c: WardrobeState['choices'][number] = { id: x.id, name: t(x.name), emoji: x.emoji }
+        const c: WardrobeState['choices'][number] = { id: x.id, name: lang ? tFor(lang, x.name) : t(x.name), emoji: x.emoji }
         if (x.art) c.art = x.art
         if (x.avatar) c.avatar = x.avatar
         const b = bandText(x)

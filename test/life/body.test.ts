@@ -221,7 +221,7 @@ test('gifts: closeness +3 for the first of a kind a day, +1 for repeats, at most
   assert.equal(f.life.careMenu!().find(x => x.id === 'flower')!.count, 2)
   // an awake gift from the room is a chat turn too: a card bubble the model reads
   assert.equal(f.sent[0].text, '（阿明送了你：一束花💐）')
-  assert.deepEqual(f.sent[0].care, { kind: 'gift', item: 'flower', name: '一束花', emoji: '💐', icon: '/art/care/flower.svg' })
+  assert.deepEqual(f.sent[0].care, { kind: 'gift', item: 'flower', name: '一束花', emoji: '💐', icon: '/art/care/flower.svg', outcome: 'kept', delta: { closeness: 3 } })
   assert.equal(g1.messageId, 'b1')
   // the next day the counters start again
   f.clock.t += DAY
@@ -258,7 +258,7 @@ test('chat care: a card bubble she reads in her language, the result rides on th
   const b = f.life.body!()
   const ev = await f.life.care!({ kind: 'food', item: 'rice', from: 'chat', clientId: 'c1' })
   assert.equal(f.sent.length, 1)
-  assert.deepEqual(f.sent[0], { text: '（阿明递给你：大白饭🍚）', images: [], clientId: 'c1', care: { kind: 'food', item: 'rice', name: '大白饭', emoji: '🍚', icon: '/art/care/rice.svg' } })
+  assert.deepEqual(f.sent[0], { text: '（阿明递给你：大白饭🍚）', images: [], clientId: 'c1', care: { kind: 'food', item: 'rice', name: '大白饭', emoji: '🍚', icon: '/art/care/rice.svg', outcome: 'ate', delta: { fullness: 35, closeness: 1 } } })
   assert.equal(ev.messageId, 'b1')
   assert.match(f.life.nowNote(), new RegExp(`吃了：饱食 ${b.fullness}→${b.fullness + 35}，你最爱吃的`))
   await f.life.care!({ kind: 'food', item: 'melon', from: 'chat' })

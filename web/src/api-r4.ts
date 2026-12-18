@@ -4,7 +4,7 @@ import type {
   Body, CareEvent, CareItem, CareRequest, Lang, Place, PokeReport, SleepPatch, SleepSettings, WardrobeState, WeatherInfo,
 } from '../../src/types.ts'
 import { ApiError, apiPet } from './api.ts'
-import { t } from './i18n.ts'
+import { uiLang as getLang, t } from './i18n.ts'
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response
@@ -30,7 +30,7 @@ const pq = (url: string, pet = apiPet()) => pet === 'main' ? url : url + (url.in
 export const r4 = {
   // ---- her body and care (per pet) ----
   body: (pet?: string) => req<Body>('GET', pq('/api/life/body', pet)),
-  careMenu: (pet?: string) => req<CareItem[]>('GET', pq('/api/life/care', pet)),
+  careMenu: (pet?: string) => req<CareItem[]>('GET', pq('/api/life/care?lang=' + getLang(), pet)),
   /** from 'room' (her room's tray) or 'chat' (the composer; give a clientId so the card bubble can be matched). */
   care: (r: CareRequest, pet?: string) => req<CareEvent>('POST', pq('/api/life/care', pet), r),
   poke: (r: PokeReport, pet?: string) => req<{ ok: boolean }>('POST', pq('/api/life/poke', pet), r),
@@ -45,7 +45,7 @@ export const r4 = {
   /** Only when the user pressed 「定位我」: the server asks an IP lookup service once. */
   locate: () => req<WeatherInfo>('POST', '/api/weather/locate', {}),
   // ---- her wardrobe (per pet) ----
-  wardrobe: (pet?: string) => req<WardrobeState>('GET', pq('/api/wardrobe', pet)),
+  wardrobe: (pet?: string) => req<WardrobeState>('GET', pq('/api/wardrobe?lang=' + getLang(), pet)),
   /** pin: wear it every day (null = follow the weather again); wear: today only; avatarFollows: whale only. */
   setWardrobe: (p: { pin?: string | null; wear?: string; avatarFollows?: boolean }, pet?: string) => req<WardrobeState>('PUT', pq('/api/wardrobe', pet), p),
 }

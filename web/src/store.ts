@@ -7,7 +7,7 @@ import type {
 import { r4 } from './api-r4.ts'
 import { adoptServerUi, setScale, setTabIcon, setTheme } from './theme.ts'
 import { onBack } from './back.ts'
-import { setLangPref, t } from './i18n.ts'
+import { onLangChange, setLangPref, t } from './i18n.ts'
 
 // A message as the browser knows it: sending/failed ones exist only here until the server confirms them.
 export interface Msg extends ChatMessage { local?: 'sending' | 'failed'; error?: string; files?: Blob[] }
@@ -764,6 +764,13 @@ export async function setWardrobe(p: { pin?: string | null; wear?: string; avata
 export async function refreshWeather() {
   try { set({ weather: await r4.weather() }) } catch { /* an older server: no weather */ }
 }
+// The page language changed: menu and wardrobe names come from the server in the page's language, so ask again.
+onLangChange(() => {
+  for (const id of Object.keys(state.per)) {
+    if (state.per[id].careMenu?.length) void loadCareMenu(id)
+    if (state.per[id].wardrobe) void refreshWardrobe(id)
+  }
+})
 
 const SHARED_PARTS = ['ui', 'provider', 'tools', 'computer', 'server'] as const
 function deepMerge<T>(a: T, b: unknown): T {

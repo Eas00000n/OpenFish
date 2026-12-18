@@ -19,7 +19,10 @@ export async function handleWeatherApi(app: App, r: WeatherApiRequest): Promise<
   if (id === 'wardrobe') {
     const w = app.wardrobe
     if (!w) throw bad(t('这个功能还没装好'), 503)
-    if (m === 'GET') return w.state()
+    if (m === 'GET') {
+      const l = r.query.get('lang') as Lang | null
+      return w.state(l && LANGS.includes(l) ? l : undefined)
+    }
     if (m !== 'PUT') return undefined
     let s: WardrobeState | null = null
     if (typeof b.avatarFollows === 'boolean') s = w.setAvatarFollows(b.avatarFollows)
