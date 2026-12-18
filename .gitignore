@@ -4,3 +4,6 @@ dist/
 .DS_Store
 .env
 .openfish/
+
+# 介绍视频（几十 MB，重做：node web/scripts/video.mjs）
+docs/showcase/video/*.mp4

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>OpenFish film stage</title>
+<!-- One frame of the film, 1920×1080. film.mjs sets the state of every frame with apply(); nothing here moves on its own. -->
+<style>
+  :root {
+    --ink: #172235; --ink-2: #5d6b80; --blue: #3f7fdc; --blue-soft: #a3cdff; --sky: #609ef1;
+    --cjk: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #f4f8fd; }
+  body { font-family: var(--cjk); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  #bg { position: absolute; inset: 0; background: linear-gradient(180deg, #f7faff 0%, #eef4fc 55%, #e6effb 100%); }
+  .bloom { position: absolute; border-radius: 50%; pointer-events: none; }
+  #b1 { width: 1500px; height: 1500px; background: radial-gradient(closest-side, rgba(163, 205, 255, .55), rgba(163, 205, 255, 0)); }
+  #b2 { width: 1300px; height: 1300px; background: radial-gradient(closest-side, rgba(255, 236, 214, .55), rgba(255, 236, 214, 0)); }
+  #b3 { width: 1100px; height: 1100px; background: radial-gradient(closest-side, rgba(96, 158, 241, .16), rgba(96, 158, 241, 0)); }
+  #grain { position: absolute; inset: 0; opacity: .07; mix-blend-mode: overlay; pointer-events: none; }
+  #night { position: absolute; inset: 0; background: linear-gradient(180deg, #1b2740, #0f1626); opacity: 0; }
+
+  #devs { position: absolute; inset: 0; z-index: 1; }
+  #fx { position: absolute; inset: 0; z-index: 5; }
+  #caps { position: absolute; inset: 0; z-index: 10; }
+  .dev { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform, opacity; }
+  .dev.desk .glass { border-radius: 16px; overflow: hidden; background: #fff;
+    box-shadow: 0 0 0 1px rgba(23, 44, 80, .07), 0 2px 6px rgba(23, 44, 80, .06), 0 30px 80px -10px rgba(36, 70, 130, .22), 0 60px 140px -40px rgba(36, 70, 130, .25); }
+  .dev.phone .glass { border-radius: 58px; padding: 11px; background: linear-gradient(145deg, #2a2f39, #0d1016 60%);
+    box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .10), 0 2px 6px rgba(23, 44, 80, .10), 0 34px 90px -12px rgba(36, 70, 130, .30), 0 70px 150px -40px rgba(36, 70, 130, .28); }
+  .dev.phone .scr { border-radius: 47px; overflow: hidden; background: #fff; }
+  .dev img { display: block; width: 100%; height: 100%; }
+  .dev .scr { position: relative; width: 100%; height: 100%; }
+  .dev.desk .scr { border-radius: 16px; overflow: hidden; }
+
+  /* the pointer and taps, drawn over the device */
+  #cursor { position: absolute; z-index: 6; left: 0; top: 0; width: 28px; height: 28px; transform-origin: 3px 2px; will-change: transform; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .25)); }
+  .ring { position: absolute; left: 0; top: 0; border-radius: 50%; border: 2.5px solid rgba(63, 127, 220, .85); pointer-events: none; }
+  .touch { position: absolute; left: 0; top: 0; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .85) 0%, rgba(255, 255, 255, .55) 55%, rgba(255, 255, 255, 0) 72%);
+    box-shadow: 0 0 0 2px rgba(63, 127, 220, .35); pointer-events: none; }
+
+  /* words */
+  .cap { position: absolute; will-change: opacity, transform; }
+  .cap .label { font-size: 21px; font-weight: 500; letter-spacing: .32em; color: var(--blue); margin-bottom: 18px; }
+  .cap .line { font-weight: 600; letter-spacing: .04em; color: var(--ink); line-height: 1.28; }
+  .cap.bottom { left: 0; right: 0; top: 924px; text-align: center; }
+  .cap.bottom .label { display: none; }
+  .cap.bottom .line { display: inline-block; font-size: 42px; padding: 16px 40px 18px; border-radius: 999px; background: rgba(255, 255, 255, .80);
+    -webkit-backdrop-filter: blur(22px) saturate(1.2); backdrop-filter: blur(22px) saturate(1.2);
+    box-shadow: 0 0 0 1px rgba(23, 44, 80, .06), 0 10px 30px -8px rgba(36, 70, 130, .22); }
+  .cap.side { left: 190px; width: 640px; top: 0; height: 1080px; display: flex; flex-direction: column; justify-content: center; }
+  .cap.side .line { font-size: 66px; line-height: 1.32; }
+  .cap.side .sub { font-size: 26px; font-weight: 400; color: var(--ink-2); margin-top: 26px; letter-spacing: .06em; line-height: 1.6; }
+  .cap.center { left: 0; right: 0; top: 0; height: 1080px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+  .cap.center .line { font-size: 72px; font-weight: 600; }
+  .cap.center .sub { font-size: 28px; font-weight: 400; color: var(--ink-2); margin-top: 28px; letter-spacing: .1em; }
+  .cap.title .num { font-family: "SF Pro Display", "Helvetica Neue", sans-serif; font-size: 22px; font-weight: 500; letter-spacing: .4em; color: var(--blue); margin-bottom: 26px; }
+  .cap.title .line { font-size: 92px; font-weight: 600; letter-spacing: .12em; }
+  .cap.title .rule { width: 56px; height: 3px; border-radius: 2px; background: var(--blue-soft); margin-top: 34px; }
+  .cap.chip { left: 72px; top: 54px; }
+  .cap.chip .line { font-size: 22px; font-weight: 500; letter-spacing: .34em; color: var(--blue); }
+
+  /* the logo and the name */
+  #logo { position: absolute; left: 0; top: 0; width: 220px; height: 220px; will-change: transform, opacity; }
+  #logo .tile { width: 100%; height: 100%; border-radius: 22.5%; overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(23, 44, 80, .05), 0 24px 60px -12px rgba(40, 90, 170, .35), 0 50px 120px -30px rgba(40, 90, 170, .3); }
+  #logo svg { display: block; width: 100%; height: 100%; }
+  #name { position: absolute; left: 0; right: 0; text-align: center; font-family: "SF Pro Display", "Helvetica Neue", sans-serif; font-weight: 600; font-size: 84px; letter-spacing: .01em; color: var(--ink); will-change: opacity, transform; }
+  #tag { position: absolute; left: 0; right: 0; text-align: center; font-size: 34px; font-weight: 500; letter-spacing: .14em; color: var(--ink); will-change: opacity, transform; }
+  #fine { position: absolute; left: 0; right: 0; bottom: 64px; text-align: center; font-size: 21px; font-weight: 400; letter-spacing: .08em; color: #74819a; }
+  #fine b { font-weight: 500; color: #5d6b80; font-family: "SF Pro Text", "Helvetica Neue", sans-serif; letter-spacing: .02em; }
+  #fade { position: absolute; inset: 0; background: #fff; pointer-events: none; z-index: 20; }
+  #logo, #name, #tag, #fine { z-index: 11; }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+<div id="bg"><div id="b1" class="bloom"></div><div id="b2" class="bloom"></div><div id="b3" class="bloom"></div><div id="night"></div><canvas id="grain" width="1920" height="1080"></canvas></div>
+<div id="devs"></div>
+<div id="fx"></div>
+<svg id="cursor" class="hide" viewBox="0 0 28 28"><path d="M4 2.5 L4 22.5 L9.2 17.6 L12.6 25.4 L16 23.9 L12.7 16.3 L19.8 16.3 Z" fill="#fff" stroke="#151b26" stroke-width="1.6" stroke-linejoin="round"/></svg>
+<div id="caps"></div>
+<div id="logo" class="hide"><div class="tile">LOGO</div></div>
+<div id="name" class="hide">OpenFish</div>
+<div id="tag" class="hide"></div>
+<div id="fine" class="hide"></div>
+<div id="fade"></div>
+<script>
+  // grain: fixed noise (keeps the soft gradients from banding once encoded)
+  { const c = document.getElementById('grain'), x = c.getContext('2d'), d = x.createImageData(1920, 1080); let s = 1234567
+    for (let i = 0; i < d.data.length; i += 4) { s = (s * 1103515245 + 12345) & 0x7fffffff; const v = 128 + ((s >> 8) % 90) - 45; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255 }
+    x.putImageData(d, 0, 0) }
+  const $ = (id) => document.getElementById(id)
+  const devs = {}, caps = {}, fx = []
+  const loads = []
+  function place(el, x, y, s, o) { el.style.transform = `translate(${x}px, ${y}px) scale(${s})`; el.style.opacity = o }
+  function device(slot, d) {
+    let el = devs[slot]
+    if (!d) { if (el) el.classList.add('hide'); return }
+    if (!el) {
+      el = document.createElement('div'); el.innerHTML = '<div class="glass"><div class="scr"><img></div></div>'; $('devs').appendChild(el); devs[slot] = el
+    }
+    el.className = 'dev ' + d.kind
+    el.style.zIndex = d.z ?? 1
+    const glass = el.firstChild, scr = glass.firstChild, img = scr.firstChild
+    const pad = d.kind === 'phone' ? 11 : 0
+    glass.style.width = (d.w + pad * 2) + 'px'; glass.style.height = (d.h + pad * 2) + 'px'
+    scr.style.width = d.w + 'px'; scr.style.height = d.h + 'px'
+    if (img.dataset.src !== d.src) { img.dataset.src = d.src; img.src = d.src; loads.push(img.decode().catch(() => {})) }
+    place(el, d.x - pad * d.s, d.y - pad * d.s, d.s, d.o)
+  }
+  function caption(slot, c) {
+    let el = caps[slot]
+    if (!c) { if (el) el.classList.add('hide'); return }
+    if (!el) { el = document.createElement('div'); $('caps').appendChild(el); caps[slot] = el }
+    const line = c.layout === 'side' ? c.line.replace(/([，？])/, '$1<br>') : c.line
+    const html = (c.num ? `<div class="num">${c.num}</div>` : '') + (c.label ? `<div class="label">${c.label}</div>` : '') + `<div class="line">${line}</div>` + (c.sub ? `<div class="sub">${c.sub}</div>` : '') + (c.rule ? '<div class="rule"></div>' : '')
+    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html }
+    el.className = 'cap ' + c.layout
+    el.style.opacity = c.o
+    el.style.transform = `translateY(${c.dy ?? 0}px)`
+  }
+  window.apply = async (st) => {
+    $('fade').style.opacity = st.fade ?? 0
+    const b = st.bg ?? {}
+    place($('b1'), -380 + (b.drift ?? 0) * 60, -620 + (b.drift ?? 0) * 20, 1, 1)
+    place($('b2'), 1060 - (b.drift ?? 0) * 50, 260, 1, 1)
+    place($('b3'), 300 + (b.drift ?? 0) * 30, 420, 1, 1)
+    $('night').style.opacity = b.night ?? 0
+    for (const slot of ['a', 'b', 'c']) device(slot, st.dev?.[slot])
+    for (const slot of ['a', 'b', 'chip']) caption(slot, st.cap?.[slot])
+    // pointer
+    const cu = $('cursor')
+    if (st.cursor) { cu.classList.remove('hide'); cu.style.transform = `translate(${st.cursor.x - 3}px, ${st.cursor.y - 2}px) scale(${st.cursor.s})`; cu.style.opacity = st.cursor.o ?? 1 } else cu.classList.add('hide')
+    const box = $('fx')
+    while (box.children.length < (st.fx?.length ?? 0)) box.appendChild(document.createElement('div'))
+    ;[...box.children].forEach((el, i) => {
+      const f = st.fx?.[i]
+      if (!f) { el.className = 'hide'; return }
+      el.className = f.kind
+      el.style.width = el.style.height = f.r * 2 + 'px'
+      el.style.transform = `translate(${f.x - f.r}px, ${f.y - f.r}px)`
+      el.style.opacity = f.o
+    })
+    // logo, name, tag line, small print
+    const L = st.logo
+    if (L) { $('logo').classList.remove('hide'); place($('logo'), L.x - 110 * L.s, L.y - 110 * L.s, L.s, L.o); $('logo').style.filter = L.blur ? `blur(${L.blur}px)` : 'none' } else $('logo').classList.add('hide')
+    for (const [id, v] of [['name', st.name], ['tag', st.tag]]) {
+      const el = $(id)
+      if (!v) { el.classList.add('hide'); continue }
+      el.classList.remove('hide'); if (v.text && el.textContent !== v.text) el.textContent = v.text
+      el.style.top = v.y + 'px'; el.style.opacity = v.o; el.style.transform = `translateY(${v.dy ?? 0}px)`; el.style.letterSpacing = v.ls ?? ''
+    }
+    if (st.fine) { $('fine').classList.remove('hide'); if ($('fine').innerHTML !== st.fine.html) $('fine').innerHTML = st.fine.html; $('fine').style.opacity = st.fine.o } else $('fine').classList.add('hide')
+    await Promise.all(loads.splice(0))
+    await new Promise((r) => requestAnimationFrame(() => r()))
+  }
+  window.setLogo = (svg) => { document.querySelector('#logo .tile').innerHTML = svg.replace(/id="bg"/g, 'id="logo-sky"').replace(/url\(#bg\)/g, 'url(#logo-sky)') }
+</script>
+</body>
+</html>
