@@ -31,6 +31,8 @@ export function openDb(home: string, file = 'openfish.db'): DatabaseSync {
   if (!cols.has('activity_id')) db.exec('ALTER TABLE bubbles ADD COLUMN activity_id TEXT')
   // round 4: food/drink/gift cards handed over in the chat (JSON CareRef)
   if (!cols.has('care')) db.exec('ALTER TABLE bubbles ADD COLUMN care TEXT')
+  // chat apps: a user bubble that came from Telegram/QQ/WeChat (JSON ChannelVia)
+  if (!cols.has('via')) db.exec('ALTER TABLE bubbles ADD COLUMN via TEXT')
   return db
 }
 
