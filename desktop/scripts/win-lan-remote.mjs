@@ -162,6 +162,8 @@ const STEPS = {
 }
 /** A test that starts the app with its own data folder in runs\<id>\<name>; the app's logs are kept in app-logs\<name>. */
 async function appTest(name, cmd) {
+  // the dev build (desktop/out) comes from the dist step; without it in this run, build it first
+  if (name !== 'smoke' && !existsSync(join(desktop, 'out', 'main.cjs')) && !(await all(['node scripts/build.mjs --web', desktop, {}, name]))) return false
   const ok = await all([cmd, desktop, { E2E_DIR: join(run, name) }, name])
   const logs = join(run, name, 'home', 'logs')
   if (existsSync(logs)) cpSync(logs, join(run, 'app-logs', name), { recursive: true })

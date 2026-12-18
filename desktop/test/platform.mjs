@@ -54,6 +54,8 @@ public static class OfWin {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
 }
 '@`
@@ -68,6 +70,7 @@ export function screenShot(file) {
     if (only) {
       const n = ps(`Add-Type -AssemblyName System.Drawing
 ${WINDOWS_OF}
+[void][OfWin]::SetProcessDPIAware() # real pixels (at 150 % the window is 1.5 times the size Windows would tell us)
 $ids = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(${psq(resolve(only) + '\\')}, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { [uint32]$_.ProcessId })
 $hs = New-Object System.Collections.ArrayList
 [void][OfWin]::EnumWindows({ param($h, $l) if ([OfWin]::IsWindowVisible($h)) { $p = [uint32]0; [void][OfWin]::GetWindowThreadProcessId($h, [ref]$p); if ($ids -contains $p) { [void]$hs.Add($h) } }; $true }, [IntPtr]::Zero)
@@ -78,6 +81,12 @@ foreach ($h in $hs) {
   if ($w -lt 80 -or $t -lt 80) { continue }
   $bmp = New-Object System.Drawing.Bitmap $w, $t
   $g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc(); [void][OfWin]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc)
+  # without the invisible resize border around it (what you see on the screen)
+  $v = New-Object OfWin+RECT
+  if ([OfWin]::DwmGetWindowAttribute($h, 9, [ref]$v, 16) -eq 0 -and $v.R -gt $v.L) {
+    $crop = New-Object System.Drawing.Rectangle ([Math]::Max(0, $v.L - $r.L)), ([Math]::Max(0, $v.T - $r.T)), ([Math]::Min($w, $v.R - $v.L)), ([Math]::Min($t, $v.B - $v.T))
+    $bmp = $bmp.Clone($crop, $bmp.PixelFormat)
+  }
   $f = ${psq(file)}; if ($i) { $f = $f -replace '\.png$', "-$i.png" }
   $bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $i++
 }

@@ -18,10 +18,13 @@
 //   --ssh "-o Opt=x ..."  extra ssh/scp options, or OPENFISH_WIN_SSH (e.g. -p 2222, -i key, -o ControlPath=...)
 //   --steps a,b           some of install,typecheck,test,dist,smoke,e2e,multi (default all, in that order)
 //   --tree                send the working tree (tracked and new files, not ignored ones) instead of HEAD
+//   --again               send nothing: run the steps on the source the PC has from the last run
 //   --dir name            the folder under %USERPROFILE% (default openfish-build)
-//   --desktop             run the steps that open windows (smoke, e2e, multi) in the signed-in user's desktop session
-//                         through a one-off scheduled task: windows then show up on that screen for a few minutes.
-//                         Without it they run in the SSH session, which has no visible desktop (see the report).
+//   --desktop [e2e,...]   run the steps that open windows (smoke, e2e, multi, or the ones listed) in the signed-in
+//                         user's desktop session through a one-off scheduled task: windows then show up on that screen
+//                         for a few minutes, and the tray icon and notifications are checked for real. Without it they
+//                         run in the SSH session: Electron works there, but nothing is on a screen (no window pictures,
+//                         no tray icon, no notifications).
 //   --no-mirror           download npm packages, Electron and electron-builder's tools from npmjs.org and GitHub instead
 //                         of npmmirror.com (the default, as those two are very slow from China; hashes are checked either way)
 //   --no-fetch            leave the installer and pictures on the PC
@@ -90,31 +93,35 @@ tar.exe -xf node.zip; Rename-Item node-${NODE}-win-x64 node; Remove-Item node.zi
 & .\\node\\node.exe -v`)
 }
 
-// ---- 2. the source
+// ---- 2. the source (--again: keep what the PC has from the last run, e.g. to repeat only the window checks)
+const again = flag('again')
 const tarFile = join(mkdtempSync(join(tmpdir(), 'openfish-win-lan-')), 'src.tar')
 mkdirSync(local, { recursive: true })
-if (flag('tree')) {
+if (again) log('源码：用那台电脑上次的')
+else if (flag('tree')) {
   const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root }).toString().split('\0').filter((f) => f && existsSync(join(root, f)))
   execFileSync('tar', ['-cf', tarFile, '--no-xattrs', '--null', '-T', '-'], { cwd: root, input: files.join('\0'), env: { ...process.env, COPYFILE_DISABLE: '1' } })
   log(`工作区 ${files.length} 个文件（含没提交的改动）`)
 } else {
   execFileSync('git', ['archive', '--format=tar', '-o', tarFile, 'HEAD'], { cwd: root })
-  log('源码：' + execFileSync('git', ['log', '-1', '--format=%h %s'], { cwd: root, encoding: 'utf8' }).trim())
+  log('源码：' + execFileSync('git', ['log', '-1', '--format=%h %s'], { cwd: root, encoding: 'utf8' }).trim().slice(0, 90))
 }
-scp(tarFile, remote('incoming/src.tar'))
+if (!again) scp(tarFile, remote('incoming/src.tar'))
 rmSync(dirname(tarFile), { recursive: true, force: true })
 scp(join(here, 'scripts', 'win-lan-remote.mjs'), remote('win-lan-remote.mjs'))
 
 // ---- 3. build and test there
 const node = `& "${BASE}\\node\\node.exe" "${BASE}\\win-lan-remote.mjs"`
 const mirror = flag('no-mirror') ? '' : ' --mirror'
-const gui = flag('desktop') ? steps.split(',').filter((s) => ['smoke', 'e2e', 'multi'].includes(s)) : []
+const desktopArg = opt('desktop')
+const inDesktop = !flag('desktop') ? [] : desktopArg && !desktopArg.startsWith('--') ? desktopArg.split(',') : ['smoke', 'e2e', 'multi']
+const gui = steps.split(',').filter((s) => inDesktop.includes(s))
 const first = steps.split(',').filter((s) => !gui.includes(s))
 let ok = true
 let result = null
 const parse = (out) => { const m = out.match(/LAN-RESULT (\{.*\})/); return m ? JSON.parse(m[1]) : null }
 if (first.length) {
-  const r = await ps(`${node} --tar "${BASE}\\incoming\\src.tar" --run ${runId} --steps ${first.join(',')}${mirror}; exit $LASTEXITCODE`, { stream: true })
+  const r = await ps(`${node} ${again ? '' : `--tar "${BASE}\\incoming\\src.tar" `}--run ${runId} --steps ${first.join(',')}${mirror}; exit $LASTEXITCODE`, { stream: true })
   ok = r.code === 0
   result = parse(r.out)
 }
@@ -124,21 +131,24 @@ if (gui.length) {
   const task = `OpenFish-lan-${runId}`
   const tail = `${BASE}\\runs\\${runId}\\desktop-session.log`
   const r = await ps(`$n = "${BASE}\\node\\node.exe"; $j = "${BASE}\\win-lan-remote.mjs"; $l = "${tail}"
+New-Item -ItemType Directory -Force (Split-Path $l) | Out-Null
 $cmd = "/c \`"\`"$n\`" \`"$j\`" --run ${runId} --steps ${gui.join(',')}${mirror} --desktop-session > \`"$l\`" 2>&1\`""
 $a = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument $cmd
 $p = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
 $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 40) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+# the task's cmd still has the file open for writing: read it with sharing allowed
+function ReadLog { $f = [IO.File]::Open("${tail}", 'Open', 'Read', 'ReadWrite'); try { (New-Object IO.StreamReader($f, [Text.Encoding]::UTF8)).ReadToEnd() } finally { $f.Close() } }
 Register-ScheduledTask -TaskName '${task}' -Action $a -Principal $p -Settings $s -Force | Out-Null
 try {
   Start-ScheduledTask -TaskName '${task}'
   $seen = 0
   do {
     Start-Sleep 3
-    if (Test-Path "${tail}") { $all = [IO.File]::ReadAllText("${tail}", [Text.Encoding]::UTF8); if ($all.Length -gt $seen) { [Console]::Out.Write($all.Substring($seen)); $seen = $all.Length } }
+    if (Test-Path "${tail}") { $all = (ReadLog); if ($all.Length -gt $seen) { [Console]::Out.Write($all.Substring($seen)); $seen = $all.Length } }
     $state = (Get-ScheduledTask -TaskName '${task}').State
   } while ($state -eq 'Running')
   Start-Sleep 1
-  if (Test-Path "${tail}") { $all = [IO.File]::ReadAllText("${tail}", [Text.Encoding]::UTF8); if ($all.Length -gt $seen) { [Console]::Out.Write($all.Substring($seen)) } }
+  if (Test-Path "${tail}") { $all = (ReadLog); if ($all.Length -gt $seen) { [Console]::Out.Write($all.Substring($seen)) } }
   $code = (Get-ScheduledTaskInfo -TaskName '${task}').LastTaskResult
 } finally { Unregister-ScheduledTask -TaskName '${task}' -Confirm:$false }
 exit $code`, { stream: true })

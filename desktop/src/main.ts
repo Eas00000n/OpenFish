@@ -398,6 +398,9 @@ function createWindow() {
       webSecurity: true, spellcheck: false, navigateOnDragDrop: false,
     },
   })
+  // Windows at 125-150 % with the hidden title bar: a window made with a size comes out a few pixels wider than asked,
+  // so it grew at every start (1004 -> 1007 -> 1011 ...). Setting the content size after it exists comes back exact.
+  if (win32 && s) win.setContentBounds({ ...win.getContentBounds(), ...s })
   if (state.maximized) win.maximize()
   showLoading()
   win.once('ready-to-show', () => {
@@ -410,7 +413,7 @@ function createWindow() {
   const remember = () => {
     if (!win || win.isMinimized() || win.isFullScreen()) return
     state.maximized = win.isMaximized()
-    if (!state.maximized) state.bounds = win.getBounds()
+    if (!state.maximized) state.bounds = win32 ? win.getContentBounds() : win.getBounds()
     saveState()
   }
   win.on('resize', remember)
