@@ -108,7 +108,9 @@ export function createBody(d: BodyDeps) {
     const used = lastHour(t)
     const roomF = Math.max(0, CAP.fullness - used.fullness), roomE = Math.max(0, CAP.energy - used.energy)
     const wantF = Math.max(0, amount.fullness), wantE = Math.max(0, amount.energy)
-    if ((wantF > 0 && roomF <= 0 && (wantE === 0 || roomE <= 0)) || (wantE > 0 && roomE <= 0 && wantF === 0)) return { outcome: 'declined', before, after: before, why: 'cap' }
+    // what it is for is used up this hour: a meal when she has eaten 70 in the last hour, a drink when it brought 60 energy
+    const spent = kind === 'food' || wantE === 0 ? wantF > 0 && roomF <= 0 : roomE <= 0
+    if (spent) return { outcome: 'declined', before, after: before, why: 'cap' }
     const f = Math.min(wantF, roomF, Math.max(0, 100 - before.fullness))
     const e = Math.min(wantE, roomE, Math.max(0, 100 - before.energy))
     if (f > 0 || e > 0) addBoost(f, e)
@@ -215,7 +217,8 @@ export function createBody(d: BodyDeps) {
     if (!mem?.add) return
     const l = d.lang()
     const n = g.today[item.id] ?? 1
-    const text = careText(l, 'memory', { date: CARE[l].date(now()), U: d.U(), gift: giftPhrase(item, l, n) })
+    const phrase = giftPhrase(item, l, n)
+    const text = careText(l, 'memory', { date: CARE[l].date(now()), U: d.U(), gift: l !== 'en' && /^\d/.test(phrase) ? ' ' + phrase : phrase })
     const key = `${g.day}:${item.id}`
     const id = g.mem[key]
     try {
@@ -244,7 +247,7 @@ export function createBody(d: BodyDeps) {
     d.changed()
     if (res.outcome === 'full') return { text: careText(l, res.why === 'energy' ? 'toolNoEnergy' : 'toolNoFull', { f: res.before.fullness, e: res.before.energy }) }
     if (res.outcome === 'declined') return { text: careText(l, 'toolNoCap') }
-    return { text: careText(l, 'toolAte', { what, change: changeText(l, res.before, res.after, ['fullness', 'energy']) }) }
+    return { text: careText(l, 'toolAte', { what, change: changeText(l, res.before, res.after, kind === 'drink' ? ['energy', 'fullness'] : ['fullness', 'energy']) }) }
   }
 
   const tool: Tool = {
