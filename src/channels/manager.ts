@@ -56,6 +56,7 @@ interface Acc {
   out: Promise<unknown> // outbound, in order
   typing: { timer: NodeJS.Timeout; until: number } | null
   lastLog: string
+  rev: number
 }
 
 const registry = new WeakMap<object, ChannelsApi>()
@@ -112,7 +113,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
     const k = key(petId, kind)
     let a = accs.get(k)
     if (!a) {
-      a = { petId, kind, def: getDef(kind), adapter: null, ctl: null, gen: 0, state: 'off', text: '', qr: null, pairing: null, chain: Promise.resolve(), out: Promise.resolve(), typing: null, lastLog: '' }
+      a = { petId, kind, def: getDef(kind), adapter: null, ctl: null, gen: 0, state: 'off', text: '', qr: null, pairing: null, chain: Promise.resolve(), out: Promise.resolve(), typing: null, lastLog: '', rev: Date.now() }
       accs.set(k, a)
     }
     return a
@@ -177,6 +178,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
       pairing: pairing ? { code: pairing.code, expiresAt: pairing.expiresAt, ...(link ? { link } : {}) } : null,
       proactive: r?.proactive ?? true,
       groups: r?.groups ?? [],
+      rev: a?.rev ?? Date.now(),
     }
   }
   function brokenInfo(kind: ChannelKind, why: string, lang: Lang): ChannelInfo {
@@ -186,6 +188,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number } = {
   }
   const emitInfo = (a: Acc) => {
     if (closed) return
+    a.rev = Math.max(a.rev + 1, Date.now()) // survives a restart of the program while a page stays open
     try {
       hub.emit({ type: 'channel', channel: info(a.petId, a.kind), petId: a.petId } as never)
     } catch (e) {

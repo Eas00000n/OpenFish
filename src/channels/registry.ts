@@ -10,7 +10,8 @@ export interface Loaded { defs: ChannelDefinition[]; broken: { kind: ChannelKind
 export async function loadDefinitions(log: (msg: string, e?: unknown) => void): Promise<Loaded> {
   const out: Loaded = { defs: [], broken: [] }
   for (const kind of KINDS) {
-    const path = `./${kind}/index.ts`
+    // an absolute URL: this file may be bundled elsewhere (the vite config bundles the mock), import.meta.url stays this file
+    const path = new URL(`./${kind}/index.ts`, import.meta.url).href
     try {
       const mod = await import(path)
       const def = mod?.default as ChannelDefinition | undefined

@@ -5,16 +5,18 @@ import type { ChannelInfo, ChannelKind, ChatMessage } from '../api.ts'
 import type { SetupField } from '../../../src/channels/types.ts'
 import { channelsApi } from '../api-channels.ts'
 import { errText, toast, useStore } from '../store.ts'
-import { ago, t, useLang } from '../i18n.ts'
+import { ago, t, uiLang, useLang } from '../i18n.ts'
 import { Dialog } from './Viewer.tsx'
 import './channels.css'
 
 const NAMES: Record<ChannelKind, string> = { telegram: 'Telegram', qq: 'QQ', wechat: 'WeChat' }
+/** Chinese puts a space between Chinese and a Latin name (在 Telegram 上); English sentences already have theirs. */
+const pad = (s: string) => (uiLang() === 'en' || !/^[A-Za-z]/.test(s) ? s : ` ${s} `)
 export const channelName = (k: ChannelKind) => (k === 'wechat' ? t('微信') : NAMES[k] ?? k)
 
 /** 「来自 Telegram」 under a bubble that came from a chat app. */
 export function ViaMark({ via }: { via: NonNullable<ChatMessage['via']> }) {
-  return <span className={'via-mark via-' + via.channel}><i aria-hidden="true" />{t('来自{app}', { app: channelName(via.channel) })}</span>
+  return <span className={'via-mark via-' + via.channel}><i aria-hidden="true" />{t('来自{app}', { app: pad(channelName(via.channel)) }).trim()}</span>
 }
 
 function Section({ id, title, desc, children }: { id: string; title: string; desc?: string; children: ReactNode }) {
@@ -39,12 +41,12 @@ export function ChannelsSection({ name }: { name: string }) {
     const on = (ev: Event) => {
       const d = (ev as CustomEvent<{ petId: string; channel: ChannelInfo }>).detail
       if (d?.petId !== petId) return
-      setList(l => l ? l.map(c => (c.kind === d.channel.kind ? { ...d.channel, setup: c.setup } : c)) : l)
+      setList(l => l ? l.map(c => (c.kind === d.channel.kind && newer(d.channel, c) ? { ...d.channel, setup: c.setup } : c)) : l)
     }
     window.addEventListener('openfish:channel', on)
     return () => { live = false; window.removeEventListener('openfish:channel', on) }
   }, [petId, lang])
-  const put = (c: ChannelInfo) => setList(l => l?.map(x => (x.kind === c.kind ? c : x)) ?? l)
+  const put = (c: ChannelInfo) => setList(l => l?.map(x => (x.kind === c.kind && newer(c, x) ? c : x)) ?? l)
   return (
     <Section id="s-chatapps" title={t('聊天软件')} desc={t('不开 OpenFish 也能在手机上的聊天软件里找{name}：还是同一个她，记得你们聊过的一切，也会在那边主动找你。只有你配对过的账号能和她说话。', { name })}>
       {err && <p className="state error" role="alert">{err}</p>}
@@ -56,6 +58,9 @@ export function ChannelsSection({ name }: { name: string }) {
     </Section>
   )
 }
+
+/** An answer can arrive after a later event (the connection is quick): keep whichever is newer. */
+const newer = (a: ChannelInfo, b: ChannelInfo) => (a.rev ?? 0) >= (b.rev ?? 0)
 
 const DOT: Record<ChannelInfo['state'], string> = { ok: 'ok', starting: 'busy', connecting: 'busy', login: 'busy', error: 'bad', off: 'off', unavailable: 'off' }
 
@@ -96,14 +101,14 @@ function ChannelCard({ c, petId, name, onChange }: { c: ChannelInfo; petId: stri
             <p className="ch-note" role="note">{t('有人把她拉进了群：{names}。她在群里不说话，只和配对过的你私聊。', { names: c.groups.map(g => t('「{title}」', { title: g.title || t('没名字的群') })).join(t('、')) })}</p>
           )}
           <label className="toggle-row">
-            <span className="toggle-text"><span>{t('她可以在{app}上主动找你', { app: title })}</span>
+            <span className="toggle-text"><span>{t('她可以在{app}上主动找你', { app: pad(title) })}</span>
               <small>{t('想你了、提醒你的事，也会发到这里。你正在 OpenFish 里和她聊的时候，只在 OpenFish 里说。')}</small></span>
             <input type="checkbox" role="switch" checked={c.proactive} disabled={!!busy}
               onChange={e => void run('proactive', () => channelsApi.save(petId, c.kind, { proactive: e.target.checked }))} />
             <span className="switch" aria-hidden="true" />
           </label>
           <label className="toggle-row">
-            <span className="toggle-text"><span>{t('连着{app}', { app: title })}</span><small>{t('关掉以后机器人就不收消息了，设置和配对都留着。')}</small></span>
+            <span className="toggle-text"><span>{t('连着{app}', { app: pad(title) })}</span><small>{t('关掉以后机器人就不收消息了，设置和配对都留着。')}</small></span>
             <input type="checkbox" role="switch" checked={c.enabled} disabled={!!busy}
               onChange={e => void run('enabled', () => channelsApi.save(petId, c.kind, { enabled: e.target.checked }))} />
             <span className="switch" aria-hidden="true" />
@@ -115,11 +120,11 @@ function ChannelCard({ c, petId, name, onChange }: { c: ChannelInfo; petId: stri
         </>
       )}
       {ask === 'remove' && (
-        <Dialog title={t('断开{app}？', { app: title })} onClose={() => setAsk('')} actions={<>
+        <Dialog title={t('断开{app}？', { app: pad(title) })} onClose={() => setAsk('')} actions={<>
           <button type="button" className="btn danger" onClick={() => { setAsk(''); void run('remove', () => channelsApi.remove(petId, c.kind), t('已经断开了')) }}>{t('断开并删除')}</button>
           <button type="button" className="btn" data-autofocus onClick={() => setAsk('')}>{t('先不了')}</button>
         </>}>
-          <p>{t('会删掉这台电脑上存的{app}设置和配对，{name}在那边就不再回消息了。聊过的话都还在 OpenFish 里。', { app: title, name })}</p>
+          <p>{t('会删掉这台电脑上存的{app}设置和配对，{name}在那边就不再回消息了。聊过的话都还在 OpenFish 里。', { app: pad(title), name })}</p>
         </Dialog>
       )}
       {ask === 'unpair' && (
@@ -127,7 +132,7 @@ function ChannelCard({ c, petId, name, onChange }: { c: ChannelInfo; petId: stri
           <button type="button" className="btn danger" onClick={() => { setAsk(''); void run('unpair', () => channelsApi.unpair(petId, c.kind), t('已经解除配对')) }}>{t('解除配对')}</button>
           <button type="button" className="btn" data-autofocus onClick={() => setAsk('')}>{t('先不了')}</button>
         </>}>
-          <p>{t('{who}就不能再在{app}上和{name}聊天了，要聊得重新配对。', { who: c.owner?.name ?? '', app: title, name })}</p>
+          <p>{t('{who}就不能再在{app}上和{name}聊天了，要聊得重新配对。', { who: c.owner?.name ?? '', app: pad(title), name })}</p>
         </Dialog>
       )}
     </article>
@@ -219,12 +224,12 @@ function Pairing({ c, name, busy, onPair, onCancel, onUnpair }: { c: ChannelInfo
     const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, '0')
     return (
       <div className="ch-pair" role="group" aria-label={t('配对码')}>
-        <p className="ch-pair-hint">{c.setup.pairHint ?? t('把这串数字发给{app}上的她。', { app: title })}</p>
+        <p className="ch-pair-hint">{c.setup.pairHint ?? t('把这串数字发给{app}上的她。', { app: pad(title) })}</p>
         <div className="ch-code-row">
           <span className="ch-code" ref={codeRef} aria-label={t('配对码 {pin}', { pin: c.pairing.code.split('').join(' ') })}>{c.pairing.code}</span>
           <button type="button" className="btn small" onClick={() => { void navigator.clipboard?.writeText(c.pairing!.code).then(() => toast(t('复制好了'))).catch(() => {}) }}>{t('复制')}</button>
         </div>
-        {c.pairing.link && <p><a className="btn small primary" href={c.pairing.link} target="_blank" rel="noreferrer noopener">{t('在{app}里打开', { app: title })}</a></p>}
+        {c.pairing.link && <p><a className="btn small primary" href={c.pairing.link} target="_blank" rel="noreferrer noopener">{t('在{app}里打开', { app: pad(title) })}</a></p>}
         <p className="hint">{t('{m}:{s} 后失效，只能用一次。', { m: mm, s: ss })} <button type="button" className="link-btn" onClick={onCancel} disabled={!!busy}>{t('取消配对')}</button></p>
       </div>
     )
