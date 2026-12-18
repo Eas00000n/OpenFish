@@ -20,6 +20,7 @@ import web4 from './web4.ts'
 import channels from './channels.ts'
 import channelsQq from './channels-qq.ts'
 import channelsWechat from './channels-wechat.ts'
+import contact from './contact.ts'
 
-export const areas: AreaDict[] = [activity, computer, core, desktop, life, memory, rooms, skills, tools, web, webNew, body, sleep, weather, room, web4, stats, channels, channelsQq, channelsWechat]
-export const areaNames = ['activity', 'computer', 'core', 'desktop', 'life', 'memory', 'rooms', 'skills', 'tools', 'web', 'web-new', 'body', 'sleep', 'weather', 'room', 'web4', 'stats', 'channels', 'channels-qq', 'channels-wechat']
+export const areas: AreaDict[] = [activity, computer, core, desktop, life, memory, rooms, skills, tools, web, webNew, body, sleep, weather, room, web4, stats, channels, channelsQq, channelsWechat, contact]
+export const areaNames = ['activity', 'computer', 'core', 'desktop', 'life', 'memory', 'rooms', 'skills', 'tools', 'web', 'web-new', 'body', 'sleep', 'weather', 'room', 'web4', 'stats', 'channels', 'channels-qq', 'channels-wechat', 'contact']
