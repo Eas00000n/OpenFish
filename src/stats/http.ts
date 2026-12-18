@@ -4,11 +4,13 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Hub, PetSummary, TokenStats } from '../types.ts'
 import { openStats, type PetRef } from './index.ts'
 
+type StatsHub = Pick<Hub, 'home'> & { pets: Pick<Hub['pets'], 'list'>; db?: DatabaseSync }
+
 const refOf = (s: Pick<PetSummary, 'id' | 'profile'>, deleted = false): PetRef => ({
   petId: s.id, name: s.profile?.name ?? '', avatar: s.profile?.avatar ?? '', species: s.profile?.species ?? '', deleted,
 })
 
-export function petRefs(hub: Hub & { db?: DatabaseSync }): PetRef[] {
+export function petRefs(hub: StatsHub): PetRef[] {
   const out = hub.pets.list().map((p) => refOf(p))
   try {
     const rows = hub.db?.prepare('SELECT id, cache FROM pets WHERE removed_at IS NOT NULL').all() as { id: string; cache: string | null }[] | undefined
@@ -22,7 +24,7 @@ export function petRefs(hub: Hub & { db?: DatabaseSync }): PetRef[] {
   return out
 }
 
-export function tokenStats(hub: Hub & { db?: DatabaseSync }, days: number, now?: number): TokenStats {
+export function tokenStats(hub: StatsHub, days: number, now?: number): TokenStats {
   const d = [0, 1, 7, 30].includes(days) ? days : 7
   return openStats(hub.home).query({ days: d, pets: petRefs(hub), ...(now !== undefined ? { now } : {}) })
 }
