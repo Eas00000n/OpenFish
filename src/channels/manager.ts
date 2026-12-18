@@ -366,10 +366,11 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
     try {
       const app = hub.pet(a.petId)
       routes.set(a.petId, a.kind)
-      forced.set(a.petId, { kind: a.kind, until: now() + 3 * 60_000 })
+      forced.set(a.petId, { kind: a.kind, until: now() + 12 * 60_000 }) // she may first finish what she is saying (up to 10 min)
       const U = app.life.profile()?.userName || tFor(L, '主人')
       // i18n: an instruction for her, in her language
-      const out = await app.agent.proactive(tFor(L, '{U}刚刚在{app}上加了你，以后在那边也能找你聊天了。用你自己的话跟{U}打个招呼，简短一点。', { U, app: platformName(a.kind, L) }))
+      // wait: right after what she is saying now, and not held back by the spacing of her own proactive messages
+      const out = await app.agent.proactive(tFor(L, '{U}刚刚在{app}上加了你，以后在那边也能找你聊天了。用你自己的话跟{U}打个招呼，简短一点。', { U, app: platformName(a.kind, L) }), { wait: true })
       said = out.length > 0
     } catch (err) {
       A.log(a, '配对后打招呼出错', err)

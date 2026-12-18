@@ -254,7 +254,8 @@ test('Telegram: pairing, a stranger, a conversation with pictures both ways, app
     fake.send(token2, ME, { text: '你是谁' })
     await fake.waitCall(token2, 'sendMessage', (c) => /阿紫/.test(c.params.text), 20_000)
     assert.ok(!fake.calls(token, 'sendMessage').some((c) => /阿紫/.test(c.params.text)))
-    assert.ok((await api('GET', `/api/messages?pet=${pet2}`)).json.some((m: any) => m.via?.channel === 'telegram'))
+    // (her hello after pairing is a real turn now, so 「你是谁」 may land a moment after the first words with her name)
+    await waitFor(async () => (await api('GET', `/api/messages?pet=${pet2}`)).json.some((m: any) => m.via?.channel === 'telegram'), 20_000, 'the Telegram message in the app')
 
     // secrets: never in an API answer, an event or a log line; the file holding them is private
     for (const p of ['/api/channels?pet=main', `/api/channels?pet=${pet2}`, '/api/settings', '/api/boot']) {

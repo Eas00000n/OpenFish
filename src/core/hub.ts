@@ -230,7 +230,8 @@ export function createHub(home: string, opts: HubOptions): CoreHub {
     const agent = app.agent
     const proactive = agent.proactive.bind(agent)
     agent.proactive = async (instruction: string, o?: { wait?: boolean }) => {
-      if (!hub.mayProactive(id, instruction)) return []
+      // what she must say (a reminder, hello after pairing a chat app: wait) is not held back by the spacing
+      if (!o?.wait && !hub.mayProactive(id, instruction)) return []
       proInFlight = true
       try {
         const out = await proactive(instruction, o)
