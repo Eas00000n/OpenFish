@@ -1,5 +1,5 @@
 import type { KnowledgeLevel, OnboardingQuestion } from '../types.ts'
-import { getLang, t, tk } from '../i18n/index.ts'
+import { getLang, tFor, tk, type Lang } from '../i18n/index.ts'
 import { HOBBIES, OFFERED, PRESETS } from './presets/index.ts'
 import { FOOD_CHOICES } from './presets/foods.ts'
 import './lang/index.ts'
@@ -42,13 +42,13 @@ export const RELATIONS: { value: string; label: string; emoji: string; desc: str
 ]
 
 /** Option labels start with a capital in English ('Hot pot'); she says the same names in lower case. */
-const cap = (x: string) => (getLang() === 'en' ? x.charAt(0).toUpperCase() + x.slice(1) : x)
-
 type Opt = { value: string; label: string; desc?: string; emoji?: string; excludes?: Record<string, string[]> }
-const tr = <T extends Opt>(o: T): T => ({ ...o, label: t(o.label), ...(o.desc ? { desc: t(o.desc) } : {}) })
 
-/** In the UI language (onboarding happens before she has one of her own). */
-export function questions(): OnboardingQuestion[] {
+/** In the UI language (onboarding happens before she has one of her own), or the one the page asks for. */
+export function questions(lang: Lang = getLang()): OnboardingQuestion[] {
+  const t = (zh: string) => tFor(lang, zh)
+  const cap = (x: string) => (lang === 'en' ? x.charAt(0).toUpperCase() + x.slice(1) : x)
+  const tr = <T extends Opt>(o: T): T => ({ ...o, label: t(o.label), ...(o.desc ? { desc: t(o.desc) } : {}) })
   return [
     { id: 'userName', title: t('她该怎么叫你？'), type: 'text', placeholder: t('比如：小明、老板、主人'), optional: true, default: '',
       hint: t('不填的话她就直接叫你「你」') },

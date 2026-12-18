@@ -29,3 +29,13 @@ test('her favourite from the hatch choices is named in every language', () => {
   const own = petMenu({ food: '妈妈做的红烧肉', foods: [], dislikes: [] }).find(x => x.fav)!
   assert.equal(toCareItem(own, 'en').name, '妈妈做的红烧肉')
 })
+
+test('the hatch questions in the language asked for (the page language at first run), whatever the server runs in', async () => {
+  const { questions } = await import('../../src/life/questions.ts')
+  const title = (l: 'zh-CN' | 'zh-TW' | 'en') => questions(l).find((q) => q.id === 'userName')!.title
+  assert.equal(title('zh-CN'), '她该怎么叫你？')
+  assert.equal(title('en'), 'What should she call you?')
+  assert.match(title('zh-TW'), /她該怎麼叫你/)
+  const food = (l: 'zh-CN' | 'zh-TW' | 'en') => questions(l).find((q) => q.id === 'food')!.options!.map((o) => o.label)
+  assert.ok(food('en').includes('Hot pot') && food('zh-TW').some((x) => x.includes('飯')) && food('zh-CN').includes('火锅'))
+})

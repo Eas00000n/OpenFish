@@ -8,7 +8,7 @@ import { SwimFish } from './Live.tsx'
 import { ModelSetup } from './ModelSetup.tsx'
 import { LangHeading, LangPicker, SizePicker, ThemePicker } from './Look.tsx'
 import { applyAvatar, AvatarChooser, type AvatarChoice } from './AvatarPicker.tsx'
-import { t } from '../i18n.ts'
+import { t, useLang } from '../i18n.ts'
 import './onboarding.css'
 import './r4.css'
 
@@ -47,14 +47,19 @@ export function Setup() {
   const [err, setErr] = useState('')
   const at = STEPS.indexOf(step)
 
+  const lang = useLang()
   const loadQs = () => {
+    let stale = false
     setErr('')
     api.questions().then(list => {
+      if (stale) return
       setQs(list)
       setAnswers(a => ({ ...Object.fromEntries(list.filter(q => q.default !== undefined && q.type !== 'slider').map(q => [q.id, q.default])), ...a }))
-    }).catch(e => setErr(errText(e)))
+    }).catch(e => { if (!stale) setErr(errText(e)) })
+    return () => { stale = true }
   }
-  useEffect(loadQs, [])
+  // again whenever the language changes (picked on the first screen): the questions follow it, the answers stay
+  useEffect(loadQs, [lang])
 
   const hatch = async () => {
     setHatching(true); setErr('')

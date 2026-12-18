@@ -5,7 +5,7 @@ import { onBack } from '../back.ts'
 import { SwimFish } from './Live.tsx'
 import { cleanAnswers, Hatching, Questions, type Answers } from './Onboarding.tsx'
 import { applyAvatar, AvatarChooser, type AvatarChoice } from './AvatarPicker.tsx'
-import { t } from '../i18n.ts'
+import { t, useLang } from '../i18n.ts'
 
 /** One more pet: the first-run questions and avatar for this egg only. Look and model are shared and already set. */
 export function Hatch({ id }: { id: string }) {
@@ -20,14 +20,18 @@ export function Hatch({ id }: { id: string }) {
   const others = useStore(s => s.pets.some(p => p.onboarded && p.id !== id))
 
   useEffect(() => onBack(cancelHatch), [])
+  const lang = useLang()
   const load = () => {
+    let stale = false
     setErr('')
     api.questions(id).then(list => {
+      if (stale) return
       setQs(list)
       setAnswers(a => ({ ...Object.fromEntries(list.filter(q => q.default !== undefined && q.type !== 'slider').map(q => [q.id, q.default])), ...a }))
-    }).catch(e => setErr(errText(e)))
+    }).catch(e => { if (!stale) setErr(errText(e)) })
+    return () => { stale = true }
   }
-  useEffect(load, [id])
+  useEffect(load, [id, lang]) // the questions follow the page language, the answers stay
 
   const hatch = async () => {
     setHatching(true); setErr('')

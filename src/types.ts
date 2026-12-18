@@ -206,7 +206,7 @@ export interface PetStatus {
 export interface LifeEvent { ts: number; text: string; activity: string }
 export type KnowledgeLevel = 'kid' | 'normal' | 'ai' // 傻子（小孩） / 正常人（大学学历） / AI 助手（不设上限）
 export interface LifeApi {
-  questions(): OnboardingQuestion[]
+  questions(lang?: Lang): OnboardingQuestion[]
   /** Turns the answers into a pet; a hidden random seed makes every pet different. */
   hatch(answers: Record<string, unknown>): Promise<{ profile: PetProfile; intro: string }>
   profile(): PetProfile | null

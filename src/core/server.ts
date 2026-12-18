@@ -473,8 +473,11 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         res.writeHead(200, { 'content-type': f.mime, 'cache-control': 'no-store', 'content-length': f.data.length })
         return res.end(f.data)
       }
-      case 'GET /api/onboarding':
-        return send(res, 200, pet().life.questions())
+      case 'GET /api/onboarding': {
+        // in the language the page shows now (picked a moment ago on the first screen), not the one the server started in
+        const ql = q.get('lang')
+        return send(res, 200, pet().life.questions(ql === 'zh-CN' || ql === 'zh-TW' || ql === 'en' ? ql : langOf(req)))
+      }
       case 'POST /api/onboarding': {
         const b = await json(req)
         const r = await pet().life.hatch(b.answers && typeof b.answers === 'object' ? b.answers : {})

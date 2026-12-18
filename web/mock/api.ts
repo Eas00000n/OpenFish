@@ -201,8 +201,8 @@ const fail = (res: ServerResponse, code: number, error: string) => json(res, { e
 const mask = (k: string) => k ? 'sk-****' + k.slice(-4) : ''
 const masked = () => ({ ...config, provider: { ...config.provider, apiKey: mask(config.provider.apiKey), keys: Object.fromEntries(Object.entries(config.provider.keys).map(([k, v]) => [k, mask(v)])) }, tools: { ...config.tools, searchKey: mask(config.tools.searchKey) } })
 
-async function questions(): Promise<OnboardingQuestion[]> {
-  try { return (await import('../../src/life/questions.ts')).questions() } catch {
+async function questions(lang?: string | null): Promise<OnboardingQuestion[]> {
+  try { return (await import('../../src/life/questions.ts')).questions(lang === 'zh-CN' || lang === 'zh-TW' || lang === 'en' ? lang : undefined) } catch {
     return [
       { id: 'userName', title: '她该怎么叫你？', type: 'text', placeholder: '比如：小明', optional: true, default: '' },
       { id: 'food', title: '她最喜欢吃什么？', type: 'text', optional: true, placeholder: '大白饭' },
@@ -362,7 +362,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     if (op === 'resume') runAct()
     return json(res, { current }), true
   }
-  if (p === '/api/onboarding' && m === 'GET') return json(res, await patchQuestions(await questions())), true
+  if (p === '/api/onboarding' && m === 'GET') return json(res, await patchQuestions(await questions(url.searchParams.get('lang')))), true
   if (p === '/api/onboarding' && m === 'POST') {
     const { answers } = await read()
     await new Promise(r => setTimeout(r, 1200))

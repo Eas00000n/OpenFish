@@ -2,7 +2,7 @@ import type {
   Approval, ArchiveHit, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, LifeEvent, MemoryItem,
   OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ModelInfo, Activity, ThinkingLevel, Lang, PetProvider, PetSummary, Room, RoomMessage,
 } from '../../src/types.ts'
-import { t } from './i18n.ts'
+import { t, uiLang } from './i18n.ts'
 
 export type * from '../../src/types.ts'
 
@@ -84,7 +84,7 @@ export const api = {
   stopActivity: (id: string) => r<{ current: Activity | null }>('POST', `/api/activity/${enc(id)}/stop`, {}),
   resumeActivity: (id: string) => r<{ current: Activity | null }>('POST', `/api/activity/${enc(id)}/resume`, {}),
   computer: () => r<ComputerStatus>('GET', '/api/computer'),
-  questions: (pet?: string) => r<OnboardingQuestion[]>('GET', '/api/onboarding', undefined, undefined, pet),
+  questions: (pet?: string) => r<OnboardingQuestion[]>('GET', '/api/onboarding?lang=' + uiLang(), undefined, undefined, pet), // in the page's language right now
   hatch: (answers: Record<string, unknown>, pet?: string) => r<{ profile: PetProfile; intro: string }>('POST', '/api/onboarding', { answers }, undefined, pet),
   persona: () => r<{ text: string }>('GET', '/api/persona'),
   savePersona: (text: string) => r<unknown>('PUT', '/api/persona', { text }),
