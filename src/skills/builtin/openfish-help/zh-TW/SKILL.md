@@ -17,6 +17,7 @@ description: 關於你自己和 OpenFish 的說明書：你是什麼，每個設
 - daily.md：打字速度、主動找對方、睡覺，幾點睡幾點起
 - body.md：精力、飽食、親近，餵你吃的喝的、送你禮物、在房間裡戳你
 - weather.md：天氣、每天穿什麼、衣櫃
+- stats.md：用了多少 token、命中快取是什麼、統計頁在哪
 - computer.md：電腦操作、刷抖音、逛 B 站
 - phone.md：手機怎麼連上你
 - pets.md：同時養好幾條、群聊

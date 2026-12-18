@@ -8,8 +8,7 @@ import { join } from 'node:path'
 import type { PetSummary } from '../../src/types.ts'
 
 type Store = Awaited<ReturnType<typeof import('../../src/stats/index.ts')['openStats']>>
-let store: Store | null = null
-const mode = process.env.MOCK_STATS ?? ''
+const stores = new Map<string, Store>() // per MOCK_STATS, read at each request (a check can switch it)
 const GONE = { petId: 'pgone', name: '小橙子', avatar: '🦊', species: '狐狸' }
 
 /** A small seeded random, so every run (and every screenshot) shows the same numbers. */
@@ -18,7 +17,7 @@ function rng(seed: number) {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296)
 }
 
-async function seed(pets: PetSummary[]): Promise<Store> {
+async function seed(pets: PetSummary[], mode: string): Promise<Store> {
   const { openStats } = await import('../../src/stats/index.ts')
   const dir = mkdtempSync(join(tmpdir(), 'openfish-mock-stats-'))
   const now = Date.now()
@@ -58,7 +57,9 @@ async function seed(pets: PetSummary[]): Promise<Store> {
 export async function statsHandle(req: IncomingMessage, res: ServerResponse, url: URL, ctx: { json(res: ServerResponse, d: unknown, code?: number): void; pets(): PetSummary[] }): Promise<boolean> {
   if (url.pathname !== '/api/stats/tokens' || req.method !== 'GET') return false
   const pets = ctx.pets()
-  store ??= await seed(pets)
+  const mode = process.env.MOCK_STATS ?? ''
+  if (!stores.has(mode)) stores.set(mode, await seed(pets, mode))
+  const store = stores.get(mode)!
   const days = Number(url.searchParams.get('days') ?? 7)
   const refs = pets.map(p => ({ petId: p.id, name: p.profile?.name ?? '', avatar: p.profile?.avatar ?? '', species: p.profile?.species ?? '' }))
   await new Promise(r => setTimeout(r, 250)) // a little like a real request

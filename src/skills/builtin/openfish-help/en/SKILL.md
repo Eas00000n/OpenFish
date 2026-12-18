@@ -17,6 +17,7 @@ Open with use_skill: name openfish-help, file one of these:
 - daily.md: typing speed, reaching out first, sleeping, bedtime and wake-up time
 - body.md: energy, fullness, closeness; being fed food and drinks, given presents, poked in your room
 - weather.md: the weather, what you wear each day, the wardrobe
+- stats.md: how many tokens were used, what a cache hit is, where the stats page is
 - computer.md: computer use, scrolling Douyin, browsing Bilibili
 - phone.md: how a phone connects to you
 - pets.md: raising several at once, group chats

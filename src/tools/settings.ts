@@ -11,6 +11,7 @@ import { LANG_NAMES, setLang, t, tFor, tk, type Lang } from '../i18n/index.ts'
 import { createSkills } from '../skills/index.ts'
 import type { App, Config, DeepPartial, PetProvider, SkillsApi, Tool, ToolResult } from '../types.ts'
 import { errText, petLang, short, str } from './util.ts'
+import { usageLine } from '../stats/index.ts'
 
 type Llmish = {
   modelInfo?(providerId: string, model: string): { contextTokens?: number; thinking?: string[] } | undefined
@@ -295,7 +296,7 @@ export function selfTools(app: App): Tool[] {
 
   const readSettings: Tool = {
     name: 'openfish_settings',
-    description: '看你自己现在的设置：脑容量（上下文长度）和用了多少、模型和服务商、回复前想多久、界面语言、颜色、字的大小、打字速度、主动找人、睡觉、几点睡几点起、天气看的是哪里、认知档位、头像、电脑操作和手机连接的开关、版本号。不会给出任何 key。',
+    description: '看你自己现在的设置：脑容量（上下文长度）和用了多少、模型和服务商、回复前想多久、界面语言、颜色、字的大小、打字速度、主动找人、睡觉、几点睡几点起、天气看的是哪里、今天用了多少 token、认知档位、头像、电脑操作和手机连接的开关、版本号。不会给出任何 key。',
     parameters: { type: 'object', properties: {} },
     label: () => t('看了看自己的设置'),
     async run(): Promise<ToolResult> {
@@ -324,7 +325,8 @@ export function selfTools(app: App): Tool[] {
         tFor(lang, '她自己的浏览器窗口：{a}；让她用你真正的屏幕：{b}；每次最多用 {m} 分钟；闲着的时候可以自己去刷：{c}', { a: onOff(i.computer.enabled), b: desktopSupported() ? onOff(i.computer.desktop) : tFor(lang, '这台电脑（Windows）上还没有这个功能'), m: i.computer.maxMinutes, c: onOff(i.computer.selfStart) }),
         tFor(lang, '允许手机连接：{v}；动电脑上的东西之前：{a}', { v: onOff(i.server.lan), a: c.tools.approval === 'ask' ? tFor(lang, '先问我') : tFor(lang, '不用问') }),
         tFor(lang, '一共养了 {n} 条，群聊 {m} 个', { n: i.pets, m: i.rooms }),
-      ]
+        usageLine(app, lang),
+      ].filter(Boolean)
       return { text: lines.join('\n'), summary: t('看了看自己的设置') }
     },
   }

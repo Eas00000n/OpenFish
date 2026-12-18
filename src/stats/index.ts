@@ -4,7 +4,8 @@
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, readdirSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import type { LlmUsage, TokenCounts, TokenDay, TokenKind, TokenPetStats, TokenStats } from '../types.ts'
+import type { Lang, LlmUsage, TokenCounts, TokenDay, TokenKind, TokenPetStats, TokenStats } from '../types.ts'
+import { fmtCompact, tFor } from '../i18n/index.ts'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -254,3 +255,17 @@ export function attachStats(app: { home: string; petId?: string; log?: (s: strin
   }
 }
 
+
+/** One line for openfish_settings in her language: today's tokens of hers and of all pets (the page has the rest). */
+export function usageLine(app: { home: string; petId?: string }, lang: Lang): string {
+  try {
+    const { pet, all } = openStats(statsRoot(app.home, app.petId)).day(app.petId ?? 'main')
+    const known = pet.hit + pet.miss
+    const cache = !tokensOf(pet) ? '' : known ? tFor(lang, '，读进去的 {p} 命中了缓存', { p: `${Math.round((pet.hit / known) * 100)}%` }) : tFor(lang, '，服务商没说命中了多少缓存')
+    return tFor(lang, '今天用的 token：你 {mine}（输出 {out}）{cache}；所有鱼一共 {all}。每天的在「{page}」页', {
+      mine: fmtCompact(tokensOf(pet), lang), out: fmtCompact(pet.output, lang), cache, all: fmtCompact(tokensOf(all), lang), page: tFor(lang, '统计'),
+    })
+  } catch {
+    return ''
+  }
+}
