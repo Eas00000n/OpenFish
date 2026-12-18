@@ -20,9 +20,11 @@ jobs:
         shell: pwsh
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false' # no certificate: the installer is unsigned
-      SHOTS_DIR: ${{ runner.temp }}\shots
-      SMOKE_DIR: ${{ runner.temp }}\smoke
     steps:
+      - name: 截图和测试数据放在临时文件夹
+        run: |
+          "SHOTS_DIR=$env:RUNNER_TEMP\shots" >> $env:GITHUB_ENV
+          "SMOKE_DIR=$env:RUNNER_TEMP\smoke" >> $env:GITHUB_ENV
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
