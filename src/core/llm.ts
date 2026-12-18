@@ -3,6 +3,7 @@ import { dataUrl, fileInfo } from './files.ts'
 import { kvGet, kvSet } from './db.ts'
 import { t, tk } from '../i18n/index.ts'
 import { anthropicThinking, findModel, flavorOf, presetOf, type Flavor } from './providers.ts'
+import { attachStats, recordUsage } from '../stats/index.ts'
 
 export type LlmErrorCode = 'no_key' | 'auth' | 'balance' | 'rate' | 'network' | 'timeout' | 'server' | 'context' | 'bad_request' | 'aborted'
 const MESSAGES: Record<LlmErrorCode, string> = {
@@ -102,7 +103,27 @@ const KEEP_CALL = ['extra_content'] as const
 
 interface Resolved { providerId: string; flavor: Flavor; baseUrl: string; key: string; model: string; vision: boolean; by: string }
 
+// cacheKnown: the provider said how much of the input hit its cache (local models and some gateways don't); reasoning: the
+// thinking part of the output when reported separately. Both feed the token statistics (src/stats/).
+function openaiUsage(u: any = {}): LlmUsage {
+  u ??= {}
+  const prompt = u.prompt_tokens ?? 0
+  const reported = u.prompt_cache_hit_tokens ?? u.prompt_tokens_details?.cached_tokens ?? u.cached_tokens
+  const hit = reported ?? 0
+  const out: LlmUsage = { prompt, completion: u.completion_tokens ?? 0, cacheHit: hit, cacheMiss: u.prompt_cache_miss_tokens ?? Math.max(0, prompt - hit), cacheKnown: typeof reported === 'number' }
+  const r = u.completion_tokens_details?.reasoning_tokens
+  if (typeof r === 'number' && r > 0) out.reasoning = r
+  return out
+}
+function anthropicUsage(u: any = {}): LlmUsage {
+  u ??= {}
+  const hit = u.cache_read_input_tokens ?? 0
+  const miss = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
+  return { prompt: hit + miss, completion: u.output_tokens ?? 0, cacheHit: hit, cacheMiss: miss, cacheKnown: typeof u.cache_read_input_tokens === 'number' || typeof u.cache_creation_input_tokens === 'number' }
+}
+
 export function createLlm(app: LlmApp): CoreLlm {
+  attachStats(app as LlmApp & { petId?: string })
   let calib = Number(kvGet(app.db, 'llm.calib') ?? 1) || 1
   const insertUsage = app.db.prepare('INSERT INTO usage(ts, purpose, model, prompt, completion, hit, miss, ms, est) VALUES(?,?,?,?,?,?,?,?,?)')
 
@@ -191,10 +212,7 @@ export function createLlm(app: LlmApp): CoreLlm {
     const details: any[] = Array.isArray(m.reasoning_details) ? m.reasoning_details : []
     const summarized = details.some((d) => d?.type && d.type !== 'reasoning.text')
     const thinking = p.flavor.rawReasoning && !summarized && reasoning?.trim() ? reasoning.trim() : undefined
-    const u = j.usage ?? {}
-    const prompt = u.prompt_tokens ?? 0
-    const hit = u.prompt_cache_hit_tokens ?? u.prompt_tokens_details?.cached_tokens ?? u.cached_tokens ?? 0
-    return { message: out, thinking, finish: choice.finish_reason ?? 'stop', usage: { prompt, completion: u.completion_tokens ?? 0, cacheHit: hit, cacheMiss: u.prompt_cache_miss_tokens ?? Math.max(0, prompt - hit) } }
+    return { message: out, thinking, finish: choice.finish_reason ?? 'stop', usage: openaiUsage(j.usage) }
   }
 
   // ---------- Anthropic Messages API (native: keeps prompt caching and signed thinking blocks) ----------
@@ -285,13 +303,10 @@ export function createLlm(app: LlmApp): CoreLlm {
     const calls = blocks.filter((b) => b.type === 'tool_use')
     if (calls.length) out.tool_calls = calls.map((c) => ({ id: String(c.id), type: 'function' as const, function: { name: String(c.name), arguments: JSON.stringify(c.input ?? {}) } }))
     if (blocks.some((b) => b.type === 'thinking' || b.type === 'redacted_thinking')) out.provider_state = { by: p.by, data: { content: blocks } }
-    const u = j.usage ?? {}
-    const hit = u.cache_read_input_tokens ?? 0
-    const miss = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
     const finish = j.stop_reason === 'tool_use' ? 'tool_calls' : j.stop_reason === 'max_tokens' ? 'length' : j.stop_reason === 'end_turn' ? 'stop' : String(j.stop_reason ?? 'stop')
     if (j.stop_reason === 'refusal') app.log('llm', '模型拒绝回答', j.stop_details)
     // Claude returns no raw chain of thought (only empty or summarized blocks): nothing to show.
-    return { message: out, finish, usage: { prompt: hit + miss, completion: u.output_tokens ?? 0, cacheHit: hit, cacheMiss: miss } }
+    return { message: out, finish, usage: anthropicUsage(j.usage) }
   }
 
   // ---------- shared ----------
@@ -375,9 +390,17 @@ export function createLlm(app: LlmApp): CoreLlm {
       for (let attempt = 0; ; attempt++) {
         try {
           const j = await once(chatUrl(p.flavor, p.baseUrl), headersFor(p.flavor, p.key), body, r.signal, r.timeoutMs ?? 240_000)
-          const res = p.flavor.api === 'anthropic' ? anthropicResult(j, p, !!r.json) : openaiResult(j, p)
+          let res: ReturnType<typeof openaiResult>
+          try {
+            res = p.flavor.api === 'anthropic' ? anthropicResult(j, p, !!r.json) : openaiResult(j, p)
+          } catch (e) {
+            // the tokens were spent even though the answer can't be used: they still count
+            if (j?.usage) recordUsage(app as LlmApp & { petId?: string }, r.purpose, p.flavor.api === 'anthropic' ? anthropicUsage(j.usage) : openaiUsage(j.usage))
+            throw e
+          }
           const { usage } = res
           insertUsage.run(Date.now(), r.purpose, p.model, usage.prompt, usage.completion, usage.cacheHit, usage.cacheMiss, Date.now() - t0, est)
+          recordUsage(app as LlmApp & { petId?: string }, r.purpose, usage)
           if (usage.prompt > 200 && est > 200) {
             calib = Math.min(2, Math.max(0.5, calib * 0.8 + (usage.prompt / est) * 0.2))
             kvSet(app.db, 'llm.calib', calib.toFixed(4))
