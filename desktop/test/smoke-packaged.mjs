@@ -88,7 +88,8 @@ const apps = (await call(url, '/api/channels?pet=main')).body
 const kinds = Array.isArray(apps) ? apps.map((x) => x.kind ?? x.def?.kind ?? x.id) : []
 check(['telegram', 'qq', 'wechat'].every((k) => kinds.includes(k)), '聊天软件在包里：' + JSON.stringify(apps).slice(0, 160))
 const place = await call(url, '/api/weather/place', { place: { name: '杭州', lat: 30.27, lon: 120.15 } }, 'PUT')
-const chan = await call(url, '/api/channels/telegram?pet=main', { enabled: false, config: { token: '123456789:not-a-real-token' } }, 'PUT')
+// a token of the shape Telegram's own rule wants, obviously fake, and switched off: nothing connects
+const chan = await call(url, '/api/channels/telegram?pet=main', { enabled: false, config: { token: '123456789:NOT_A_REAL_TOKEN_openfish_smoke_test' } }, 'PUT')
 const stats = await call(url, '/api/stats/tokens?days=7')
 check(place.status === 200 && chan.status === 200 && stats.status === 200, `天气地点、聊天软件、统计的接口都好用（${place.status} ${chan.status} ${stats.status}）` + (chan.status !== 200 ? ' ' + JSON.stringify(chan.body).slice(0, 120) : ''))
 check(stats.body?.total?.calls > 0 && stats.body.pets?.some((x) => x.petId === 'main'), '统计记下了她的调用：' + JSON.stringify(stats.body?.total))
