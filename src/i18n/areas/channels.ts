@@ -110,7 +110,6 @@ export default {
     "手机上出现了几位数字，把它填进来。": "Your phone shows a few digits. Type them in here.",
     "手机上显示的数字": "Digits shown on your phone",
     "提交": "Submit",
-    '[图片]': '[picture]',
   },
   'zh-TW': {
     '聊天软件功能还没装好': '聊天軟體功能還沒裝好',
@@ -220,6 +219,5 @@ export default {
     "手机上出现了几位数字，把它填进来。": "手機上出現了幾位數字，把它填進來。",
     "手机上显示的数字": "手機上顯示的數字",
     "提交": "送出",
-    '[图片]': '[圖片]',
   },
 }
