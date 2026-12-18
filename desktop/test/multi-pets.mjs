@@ -41,15 +41,20 @@ for (const [i, id] of ids.entries()) { await api('POST', '/api/messages?pet=' + 
 const room = (await api('POST', '/api/rooms', { name: 'Pond', members: ids })).json
 await api('POST', '/api/rooms/' + room.id + '/messages', { text: 'hi all, what is for dinner' })
 check(await waitFor(async () => (await api('GET', '/api/rooms/' + room.id + '/messages')).json.some((m) => ids.includes(m.from)), 30000), 'the group answers')
-// the group goes on for a bit (several pets, several bubbles): read everything only once it has been quiet for 3 s
-const count = async () => (await api('GET', '/api/rooms/' + room.id + '/messages')).json.length + (await Promise.all(ids.map((id) => api('GET', '/api/messages?pet=' + id)))).reduce((n, r) => n + r.json.length, 0)
-for (let last = -1, same = 0, end = Date.now() + 30000; same < 3 && Date.now() < end; ) { const n = await count(); same = n === last ? same + 1 : 0; last = n; await sleep(1000) }
-for (const id of ids) await api('POST', `/api/pets/${id}/read`)
-await api('POST', `/api/rooms/${room.id}/read`)
 // window hidden: unread of non-muted pets counts on the badge, a muted one does not
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
 await sleep(500)
-check(await waitFor(async () => (await badgeOf(app)) === 0, 8000), 'badge 0 after reading everything (' + (await badgeOf(app)) + ')')
+// The group can go on for half a minute (a member answers late when her phone was in her pocket, one more reacts:
+// src/rooms/choose.ts readDelay), so no quiet spell means it is over. Read everything, and again whenever a late bubble
+// came in, until the server has nothing unread; the badge must then be 0 too.
+const unreadNow = async () => (await api('GET', '/api/pets')).json.filter((p) => !p.muted).reduce((n, p) => n + p.unread, 0) + (await api('GET', '/api/rooms')).json.filter((r) => !r.muted).reduce((n, r) => n + r.unread, 0)
+let allRead = false, late = 0
+for (const end = Date.now() + 120000; !allRead && Date.now() < end; late++) {
+  for (const id of ids) await api('POST', `/api/pets/${id}/read`)
+  await api('POST', `/api/rooms/${room.id}/read`)
+  allRead = await waitFor(async () => (await unreadNow()) === 0 && (await badgeOf(app)) === 0, 8000)
+}
+check(allRead, `badge 0 after reading everything (badge ${await badgeOf(app)}, server ${await unreadNow()}, marked read ${late}x: more than once means a late bubble came in)`)
 await api('PATCH', '/api/pets/' + ids[2], { muted: true })
 await api('POST', '/api/messages?pet=' + ids[1], { text: '在吗' })
 await api('POST', '/api/messages?pet=' + ids[2], { text: 'hey' })
