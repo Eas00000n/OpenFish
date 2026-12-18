@@ -67,7 +67,7 @@
 .feed-ic { font-size: 1.125rem; line-height: 1; }
 .tray.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .tray.five .tray-btn { min-width: 0; overflow-wrap: anywhere; }
-.care-pop { padding: 0; overflow: hidden; }
+.care-pop { padding: 12px 14px; }
 .care-card {
   display: inline-flex; align-items: center; gap: 10px; max-width: 100%; padding: 8px 14px 8px 8px; border-radius: 18px;
   background: var(--accent-soft); border: 1.5px solid var(--accent); color: var(--text);

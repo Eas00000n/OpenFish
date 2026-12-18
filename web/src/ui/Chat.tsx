@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { closeView, decide, discard, get, listMatters, loadOlder, retry, set, setLiveOpen, useStore, type Msg } from '../store.ts'
-import type { Approval, ImageRef, ToolRun } from '../api.ts'
+import { closeView, decide, discard, get, listMatters, loadCareMenu, loadOlder, retry, set, setLiveOpen, useStore, type Msg } from '../store.ts'
+import type { Approval, CareEvent, CareRef, ImageRef, ToolRun } from '../api.ts'
 import { Icon, type IconName } from '../icons.tsx'
 import { dayLabel, hm, isWhale, petName, stickerAlt, stickerName, STICKERS, stickerUrl } from '../util.ts'
 import { t, tk } from '../i18n.ts'
@@ -9,6 +9,8 @@ import { Composer } from './Composer.tsx'
 import { Avatar } from './Avatar.tsx'
 import { Viewer } from './Viewer.tsx'
 import { ActivityBar, KIND } from './Activity.tsx'
+import { CareIcon } from './room/CareTray.tsx'
+import './r4.css'
 
 type Item =
   | { kind: 'divider'; key: string; ts: number }
@@ -125,6 +127,9 @@ export function Chat({ showHeader, showActivity }: { showHeader: boolean; showAc
   const name = petName(profile)
 
   const items = useMemo(() => buildItems(messages, tools, approvals), [messages, tools, approvals])
+  // care cards name the thing in the page language: the menu has those names
+  const needMenu = useStore(s => s.careMenu === null && s.messages.some(m => m.care))
+  useEffect(() => { if (needMenu) void loadCareMenu(petId) }, [needMenu, petId])
   const last = messages[messages.length - 1]
   const { scroller, top, onScroll, toBottom } = useTimelineScroll('p:' + petId, { first: messages[0]?.id, last: last && { id: last.id, mine: last.role === 'user' } },
     [tools, approvals, typing], n => set(s => ({ newBelow: typeof n === 'function' ? n(s.newBelow) : n })), () => void loadOlder())
@@ -325,8 +330,36 @@ function Bubble({ m, open, firstOfActivity }: { m: Msg; open: (v: { images: Imag
     <div className={'msg ' + m.role + (m.local ? ' ' + m.local : '') + (m.activityId ? ' remark' : '')}>
       {m.role === 'pet' && m.thinking?.trim() && showThinking && <Thought text={m.thinking} />}
       {firstOfActivity && <span className="remark-mark"><Icon name="eye" size={14} />{act ? t(KIND[act.kind][1]) : t('边看边说的')}</span>}
-      <MsgBody text={m.text} images={m.images} sticker={m.sticker} mine={m.role === 'user'} whale={whale} open={open} />
+      {m.care ? <CareCard m={m} care={m.care} /> : <MsgBody text={m.text} images={m.images} sticker={m.sticker} mine={m.role === 'user'} whale={whale} open={open} />}
       <SendState m={m} onRetry={() => retry(m.clientId!)} onDiscard={() => discard(m.clientId!)} />
+    </div>
+  )
+}
+
+const OUTCOME: Record<CareEvent['outcome'], string> = {
+  ate: tk('吃了'), drank: tk('喝了'), kept: tk('收下了'), full: tk('吃不下了'), dislike: tk('她不吃这个'), asleep: tk('她睡着了'), declined: tk('她没要'),
+}
+/** What handing it over did, while this page has seen it happen: 「吃了 · 饱食 +25 · 亲近 +1」. */
+export function careResult(ev: CareEvent): string {
+  const sign = (n: number) => (n > 0 ? '+' : '−') + Math.abs(n)
+  const d = ev.delta, parts = [t(OUTCOME[ev.outcome])]
+  if (d.fullness) parts.push(t('饱食 {n}', { n: sign(d.fullness) }))
+  if (d.energy) parts.push(t('精力 {n}', { n: sign(d.energy) }))
+  if (d.closeness) parts.push(t('亲近 {n}', { n: sign(d.closeness) }))
+  return parts.join(' · ')
+}
+
+/** Food, a drink or a gift handed to her from the chat box (or a gift from her room): a card instead of the words the model reads. */
+function CareCard({ m, care }: { m: Msg; care: CareRef }) {
+  const name = useStore(s => s.careMenu?.find(x => x.id === care.item && x.kind === care.kind)?.name) ?? care.name
+  const ev = useStore(s => s.lastCare?.messageId === m.id ? s.lastCare : null)
+  return (
+    <div className="care-card" data-care={care.item}>
+      <span className="care-pic"><CareIcon item={{ icon: care.icon, emoji: care.emoji, name }} /></span>
+      <span className="care-text">
+        <span className="care-what">{care.kind === 'gift' ? t('送她：{what}', { what: name }) : t('给她：{what}', { what: name })}</span>
+        {ev && <span className="care-res">{careResult(ev)}</span>}
+      </span>
     </div>
   )
 }

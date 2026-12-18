@@ -4,6 +4,21 @@ import type { AreaDict } from '../index.ts'
 
 export default {
   en: {
+    // chat box: 喂她 and the cards
+    "喂她": "Feed her",
+    "给她吃的、喝的，或者送她礼物": "Give her something to eat or drink, or a present",
+    "给她：{what}": "For her: {what}",
+    "送她：{what}": "A present for her: {what}",
+    "吃了": "Ate it",
+    "喝了": "Drank it",
+    "收下了": "Kept it",
+    "吃不下了": "Too full",
+    "她不吃这个": "She won't eat this",
+    "她睡着了": "She's asleep",
+    "她没要": "She didn't take it",
+    "饱食 {n}": "Fullness {n}",
+    "精力 {n}": "Energy {n}",
+    "亲近 {n}": "Closeness {n}",
     // hatch, question 7
     "她最喜欢吃的是": "Her favourite food is",
     "写上你想的": "Write your own",
@@ -65,6 +80,20 @@ export default {
     "定位到了：{place}": "Found you: {place}",
   },
   'zh-TW': {
+    "喂她": "餵她",
+    "给她吃的、喝的，或者送她礼物": "給她吃的、喝的，或送她禮物",
+    "给她：{what}": "給她：{what}",
+    "送她：{what}": "送她：{what}",
+    "吃了": "吃了",
+    "喝了": "喝了",
+    "收下了": "收下了",
+    "吃不下了": "吃不下了",
+    "她不吃这个": "她不吃這個",
+    "她睡着了": "她睡著了",
+    "她没要": "她沒收",
+    "饱食 {n}": "飽食 {n}",
+    "精力 {n}": "精力 {n}",
+    "亲近 {n}": "親近 {n}",
     "她最喜欢吃的是": "她最喜歡吃的是",
     "写上你想的": "寫上你想的",
     "比如：螺蛳粉、烤冷面": "例如：螺螄粉、蚵仔煎",

@@ -7,6 +7,8 @@ import { Avatar } from './Avatar.tsx'
 import { onBack } from '../back.ts'
 import { coarsePointer, isWhale, petName, prepareImage, STICKERS, stickerUrl } from '../util.ts'
 import { t } from '../i18n.ts'
+import { CareTray } from './room/CareTray.tsx'
+import './r4.css'
 
 interface Pending { id: number; blob: Blob; url: string }
 let pid = 0
@@ -49,6 +51,7 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
   const [stickers, setStickers] = useState(false)
   const [tray, setTray] = useState(false)
   const [go, setGo] = useState(false)
+  const [feed, setFeed] = useState(false) // 喂她: the food and gift tray (one-to-one chats only)
   const [mention, setMention] = useState<{ start: number; q: string; i: number } | null>(null)
   const narrow = useNarrow()
   const whale = room || isWhale(profile)
@@ -85,15 +88,16 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
     }
   }
 
-  const panel = go || stickers || tray
-  useEffect(() => { if (panel) return onBack(() => { setGo(false); setStickers(false); setTray(false) }) }, [panel])
+  const closeAll = () => { setGo(false); setStickers(false); setTray(false); setFeed(false) }
+  const panel = go || stickers || tray || feed
+  useEffect(() => { if (panel) return onBack(closeAll) }, [panel])
 
   useEffect(() => { // Esc closes whichever panel is open
-    if (!go && !stickers && !tray) return
-    const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { setGo(false); setStickers(false); setTray(false) } }
+    if (!panel) return
+    const f = (e: KeyboardEvent) => { if (e.key === 'Escape') closeAll() }
     window.addEventListener('keydown', f)
     return () => window.removeEventListener('keydown', f)
-  }, [go, stickers, tray])
+  }, [panel])
 
   useEffect(() => {
     if (dropped.length) { void addFiles(dropped); onDroppedTaken() }
@@ -142,9 +146,7 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
   }
 
   const sendSticker = (id: string, label: string) => {
-    setStickers(false)
-    setGo(false)
-    setTray(false)
+    closeAll()
     // stickers travel as text the pets can read, with the picture id beside it (a fixed marker for the model) i18n-ok
     const text = `[表情：${label}]` // i18n-ok: the marker pets read, same in every language
     if (room) sendRoom(target.id, text, [], id)
@@ -157,6 +159,11 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
   return (
     <div className="composer-wrap">
       {go && !room && <GoMenu onClose={() => setGo(false)} />}
+      {feed && !room && (
+        <div className="popover care-pop" role="dialog" aria-label={t('喂她')}>
+          <CareTray petId={target.id} mode="chat" autoFocus onDone={() => { setFeed(false); if (!coarsePointer()) ta.current?.focus() }} />
+        </div>
+      )}
       {stickers && (
         <div className="popover" role="dialog" aria-label={t('选一个表情')}>
           <div className={'sticker-grid' + (whale ? '' : ' words')}>
@@ -202,24 +209,26 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
         </ul>
       )}
       {narrow && tray && (
-        <div className={'tray' + (room ? ' three' : '')}>
+        <div className={'tray' + (room ? ' three' : ' five')}>
           <button type="button" className="tray-btn" onClick={() => { setTray(false); fileIn.current?.click() }}><Icon name="image" size={24} />{t('相册')}</button>
           <button type="button" className="tray-btn" onClick={() => { setTray(false); camIn.current?.click() }}><Icon name="camera" size={24} />{t('拍照')}</button>
-          <button type="button" className={'tray-btn' + (stickers ? ' on' : '')} aria-expanded={stickers} onClick={() => { setGo(false); setStickers(!stickers) }}><Icon name="smile" size={24} />{t('表情')}</button>
-          {!room && <button type="button" className={'tray-btn' + (go ? ' on' : '')} aria-expanded={go} onClick={() => { setStickers(false); setGo(!go) }}><Icon name="compass" size={24} />{t('让她去…')}</button>}
+          <button type="button" className={'tray-btn' + (stickers ? ' on' : '')} aria-expanded={stickers} onClick={() => { setGo(false); setFeed(false); setStickers(!stickers) }}><Icon name="smile" size={24} />{t('表情')}</button>
+          {!room && <button type="button" className={'tray-btn' + (feed ? ' on' : '')} aria-expanded={feed} onClick={() => { setGo(false); setStickers(false); setFeed(!feed) }}><FeedIcon size={24} />{t('喂她')}</button>}
+          {!room && <button type="button" className={'tray-btn' + (go ? ' on' : '')} aria-expanded={go} onClick={() => { setStickers(false); setFeed(false); setGo(!go) }}><Icon name="compass" size={24} />{t('让她去…')}</button>}
         </div>
       )}
       <form className="composer" onSubmit={e => { e.preventDefault(); send() }}>
         {narrow ? (
           <div className="composer-tools">
             <button type="button" className={'icon-btn plus' + (tray ? ' on' : '')} aria-label={room ? t('发图片或表情') : t('发图片、表情，或者让她去做点什么')} aria-expanded={tray}
-              onClick={() => { setTray(!tray); setStickers(false); setGo(false) }}><Icon name={tray ? 'close' : 'plus'} size={22} /></button>
+              onClick={() => { setTray(!tray); setStickers(false); setGo(false); setFeed(false) }}><Icon name={tray ? 'close' : 'plus'} size={22} /></button>
           </div>
         ) : (
           <div className="composer-tools">
             <button type="button" className="icon-btn" aria-label={t('发图片')} title={t('发图片')} onClick={() => fileIn.current?.click()}><Icon name="image" size={22} /></button>
-            <button type="button" className={'icon-btn' + (stickers ? ' on' : '')} aria-label={t('发表情')} aria-expanded={stickers} title={t('发表情')} onClick={() => { setGo(false); setStickers(!stickers) }}><Icon name="smile" size={22} /></button>
-            {!room && <button type="button" className={'icon-btn go-btn' + (go ? ' on' : '')} aria-expanded={go} title={t('让她去刷抖音、逛 B 站…')} onClick={() => { setStickers(false); setGo(!go) }}><Icon name="compass" size={20} />{t('让她去…')}</button>}
+            <button type="button" className={'icon-btn' + (stickers ? ' on' : '')} aria-label={t('发表情')} aria-expanded={stickers} title={t('发表情')} onClick={() => { setGo(false); setFeed(false); setStickers(!stickers) }}><Icon name="smile" size={22} /></button>
+            {!room && <button type="button" className={'icon-btn feed-btn' + (feed ? ' on' : '')} aria-expanded={feed} title={t('给她吃的、喝的，或者送她礼物')} onClick={() => { setStickers(false); setGo(false); setFeed(!feed) }}><FeedIcon size={20} />{t('喂她')}</button>}
+            {!room && <button type="button" className={'icon-btn go-btn' + (go ? ' on' : '')} aria-expanded={go} title={t('让她去刷抖音、逛 B 站…')} onClick={() => { setStickers(false); setFeed(false); setGo(!go) }}><Icon name="compass" size={20} />{t('让她去…')}</button>}
           </div>
         )}
         <label className="sr-only" htmlFor={'composer-' + key}>{room ? t('在「{name}」里说话', { name }) : t('给{name}发消息', { name })}</label>
@@ -232,7 +241,7 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
           onChange={e => { setText(e.target.value); signalTyping(e.target.value.length > 0); lookForMention(e.target) }}
           onSelect={e => { if (mention) lookForMention(e.currentTarget) }}
           onBlur={() => { signalTyping(false); setMention(null) }}
-          onFocus={() => { setStickers(false); setTray(false); setGo(false) }}
+          onFocus={closeAll}
           onPaste={e => {
             const files = [...e.clipboardData.files]
             if (files.some(f => f.type.startsWith('image/'))) { e.preventDefault(); void addFiles(files) }
@@ -267,3 +276,12 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
   )
 }
 
+
+/** A bowl with steam: 喂她 (food, drinks and gifts). Same stroke style as icons.tsx. */
+function FeedIcon({ size }: { size: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.5 12h17a8.5 8.5 0 0 1-17 0Z" /><path d="M8.5 20.2h7" /><path d="M9 8.5c-.8-1 .8-2-0-3.2M12.5 8.5c-.8-1 .8-2 0-3.2M16 8.5c-.8-1 .8-2 0-3.2" />
+    </svg>
+  )
+}
