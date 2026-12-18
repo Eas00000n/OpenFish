@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url'
 import { presetOf } from '../core/providers.ts'
 import { MIN_CONTEXT, SettingsError, updateSettings } from '../core/settings.ts'
 import { CONTEXT_CHOICES, liveInfo } from '../core/info.ts'
-import { LANG_NAMES, setLang, t, tFor, tk, type Lang } from '../i18n/index.ts'
-import { createSkills } from '../skills/index.ts'
+import { getLang, LANG_NAMES, setLang, t, tFor, tk, type Lang } from '../i18n/index.ts'
+import { BUILTIN_DIR, createSkills } from '../skills/index.ts'
 import type { App, Config, DeepPartial, PetProvider, SkillsApi, Tool, ToolResult } from '../types.ts'
 import { errText, petLang, short, str } from './util.ts'
 import { usageLine } from '../stats/index.ts'
@@ -82,6 +82,27 @@ interface Plan { what: string; from: string; to: string; effect: string; patch?:
 type Planned = Plan | { refuse: string } | { same: string }
 
 const SETTINGS = ['context_length', 'font_size', 'theme', 'language', 'typing_speed', 'proactive', 'sleep', 'thinking', 'model', 'avatar']
+/** What each setting is called on screen (the tool row in the chat shows this, never the id). */
+/** The chat row for use_skill: a help topic by its title in the page's language (「查说明：好几条鱼、群聊」), not pets.md. */
+function skillLabel(name: string, file: string): string {
+  if (!file) return t('查说明书')
+  if (name === 'openfish-help' && /^[\w-]+(\.md)?$/.test(file)) {
+    const f = file.replace(/\.md$/, '') + '.md'
+    const dir = { 'zh-CN': '', 'zh-TW': 'zh-TW/', en: 'en/' }[getLang()]
+    for (const p of [dir + f, f]) {
+      try {
+        const head = fs.readFileSync(BUILTIN_DIR + 'openfish-help/' + p, 'utf8').match(/^# (.+)$/m)?.[1]?.trim()
+        if (head) return t('查说明：{name}', { name: short(head, 24) })
+      } catch {}
+    }
+    return t('查说明书')
+  }
+  return t('查说明：{name}', { name: short(file, 20) })
+}
+const SETTING_NAME: Record<string, string> = {
+  context_length: tk('脑容量'), font_size: tk('字的大小'), theme: tk('颜色'), language: tk('界面语言'), typing_speed: tk('打字速度'),
+  proactive: tk('主动找你'), sleep: tk('到点就睡觉'), thinking: tk('回复前想多久'), model: tk('模型'), avatar: tk('头像'),
+}
 
 /** Settings she may not touch: where the user clicks instead. */
 const ELSEWHERE: [RegExp, string[]][] = [
@@ -283,7 +304,7 @@ export function selfTools(app: App): Tool[] {
       },
       required: ['name'],
     },
-    label: (a) => (a.file ? t('查说明：{name}', { name: short(a.file, 20) }) : t('查说明：{name}', { name: short(a.name, 20) })),
+    label: (a) => skillLabel(str(a.name).trim(), str(a.file).trim()),
     async run(a): Promise<ToolResult> {
       try {
         const text = skillsOf(app).read(str(a.name).trim(), a.file == null ? undefined : str(a.file))
@@ -342,7 +363,7 @@ export function selfTools(app: App): Tool[] {
       },
       required: ['setting', 'value'],
     },
-    label: (a) => t('想改设置：{name}', { name: short(a.setting, 20) }),
+    label: (a) => t('想改设置：{name}', { name: SETTING_NAME[str(a.setting).trim()] ? t(SETTING_NAME[str(a.setting).trim()]) : t('一项设置') }),
     async run(a, c): Promise<ToolResult> {
       const lang = petLang(app)
       const setting = str(a.setting).trim()

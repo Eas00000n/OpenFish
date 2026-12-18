@@ -252,7 +252,12 @@ export function createWardrobe(app: App, o: WardrobeOpts = {}): Wardrobe {
       },
       required: ['outfit'],
     },
-    label: (a) => t('换衣服：{outfit}', { outfit: String(a?.outfit ?? '').slice(0, 30) }),
+    label: (a) => { // her name for it on screen, never the id (「换衣服：白大衣和红围巾」, not 「scarf」)
+      const q = String(a?.outfit ?? '').trim().slice(0, 30)
+      if (/^(weather|天气|天氣|看天气|看天氣|跟着天气|跟著天氣|auto)$/i.test(q)) return t('换衣服：{outfit}', { outfit: t('跟着天气穿') })
+      const x = findOutfit(OUTFITS, q)
+      return t('换衣服：{outfit}', { outfit: x ? t(x.name) : q })
+    },
     async run(a) {
       const lang = herLang()
       const tl = (zh: string, v?: Record<string, string | number>) => tFor(lang, zh, v)

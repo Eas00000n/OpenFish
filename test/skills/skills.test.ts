@@ -116,5 +116,5 @@ test('use_skill tool: works, errors come back as text', async () => {
   assert.equal(r.isError, undefined)
   const bad = await t.run('use_skill', { name: 'x' })
   assert.ok(bad.isError && /没有叫/.test(bad.text))
-  assert.match(t.tools.get('use_skill')!.label({ name: 'openfish-help', file: 'context.md' }), /context\.md/)
+  assert.match(t.tools.get('use_skill')!.label({ name: 'openfish-help', file: 'context.md' }), /查说明：脑容量/) // the topic's title, not the file name
 })

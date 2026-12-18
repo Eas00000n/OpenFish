@@ -4,7 +4,16 @@ import { randomUUID } from 'node:crypto'
 import type { App, Body, CareEvent, CareItem, CareKind, CareRef, CareRequest, Lang, PokeReport, Tool } from '../types.ts'
 import { getLang, t } from '../i18n/index.ts'
 import { bandsOf } from './bands.ts'
-import { MENU, type PetMenuItem, type PetTaste, giftPhrase, petMenu, serving, toCareItem } from './feed.ts'
+import { MENU, matches, type PetMenuItem, type PetTaste, giftPhrase, petMenu, serving, toCareItem } from './feed.ts'
+import { localName } from './lang/index.ts'
+
+/** A food she names in her own words or by its menu id, shown in the page's language (「white rice」 → 大白饭). */
+function foodName(what: string): string {
+  const lang = getLang()
+  const w = what.toLowerCase()
+  const d = MENU.find(x => x.id === w || x.name.en.toLowerCase() === w || matches(x, what))
+  return d ? d.name[lang] : localName(lang, what)
+}
 import { CARE, careText } from './lang/body.ts'
 import { HOUR, MIN, clamp, dayKey } from './util.ts'
 
@@ -264,7 +273,7 @@ export function createBody(d: BodyDeps) {
       },
       required: ['what', 'kind', 'fullness', 'energy'],
     },
-    label: (a: { what?: string; kind?: string }) => `${a?.kind === 'drink' ? '🥤' : '🍽️'} ${String(a?.what ?? '').slice(0, 20)}`,
+    label: (a: { what?: string; kind?: string }) => `${a?.kind === 'drink' ? '🥤' : '🍽️'} ${foodName(String(a?.what ?? '').trim().slice(0, 20))}`,
     run: async (a) => {
       const r = await eatOrDrink(a)
       return { text: r.text, summary: r.text }
