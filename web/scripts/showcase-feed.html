@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>短视频（演示页）</title>
+<!-- A stand-in short-video page for the showcase pictures (web/scripts/showcase.mjs). Not any real site. -->
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0d12; color: #fff; font: 15px -apple-system, "PingFang SC", sans-serif; overflow: hidden; }
+  .top { position: absolute; top: 0; left: 0; right: 0; height: 52px; display: flex; gap: 22px; justify-content: center; align-items: center; font-weight: 600; color: #bbb; z-index: 2 }
+  .top b { color: #fff; border-bottom: 2px solid #fff; padding-bottom: 4px }
+  .video { position: absolute; inset: 0; display: grid; place-items: center; }
+  .big { font-size: 230px; filter: drop-shadow(0 18px 40px rgba(0,0,0,.45)); }
+  .small { position: absolute; font-size: 90px; }
+  .meta { position: absolute; left: 22px; right: 96px; bottom: 54px; z-index: 2; text-shadow: 0 1px 4px rgba(0,0,0,.6) }
+  .meta .who { font-weight: 700; font-size: 18px; margin-bottom: 8px }
+  .meta .cap { font-size: 16px; line-height: 1.45 }
+  .rail { position: absolute; right: 16px; bottom: 120px; display: grid; gap: 22px; text-align: center; z-index: 2; font-size: 12px }
+  .rail i { display: block; font-style: normal; font-size: 32px }
+  .bar { position: absolute; left: 0; right: 0; bottom: 30px; height: 3px; background: rgba(255,255,255,.25) }
+  .bar span { display: block; height: 100%; width: 38%; background: #fff }
+</style>
+</head>
+<body>
+<div class="top"><span>关注</span><b>推荐</b><span>同城</span></div>
+<div class="video" id="v"></div>
+<div class="meta"><div class="who" id="who"></div><div class="cap" id="cap"></div></div>
+<div class="rail"><div><i>❤️</i><span id="likes"></span></div><div><i>💬</i>2381</div><div><i>⭐</i>收藏</div><div><i>↗️</i>分享</div></div>
+<div class="bar"><span></span></div>
+<script>
+  const videos = [
+    { who: '@橘猫阿黄', cap: '偷吃小鱼干被当场抓住，还装没事 #猫 #日常', bg: 'linear-gradient(160deg,#f6c77a,#d9824a)', big: '🐈', small: [['🐟', '18%', '62%'], ['🐟', '70%', '24%']], likes: '12.3万' },
+    { who: '@厨房小王', cap: '三分钟做好番茄炒蛋，最后一步别忘了放糖', bg: 'linear-gradient(160deg,#ffe2a8,#f08a5d)', big: '🍳', small: [['🍅', '14%', '30%'], ['🥚', '74%', '64%']], likes: '8.9万' },
+    { who: '@奇怪知识', cap: '鲸鱼为什么会唱歌？一首歌能唱二十分钟', bg: 'linear-gradient(170deg,#7ec8f0,#2c5aa0)', big: '🐋', small: [['🎵', '20%', '26%'], ['🎶', '72%', '30%']], likes: '21.7万' },
+    { who: '@早起的饭团', cap: '凌晨四点的煎饼果子摊，老板手速太快了', bg: 'linear-gradient(160deg,#fbe3c2,#b77b4b)', big: '🫓', small: [['🥚', '16%', '66%'], ['🌙', '74%', '20%']], likes: '5.2万' },
+  ]
+  window.show = (i) => {
+    const v = videos[i % videos.length]
+    document.getElementById('v').style.background = v.bg
+    document.getElementById('v').innerHTML = `<div class="big">${v.big}</div>` + v.small.map(([e, x, y]) => `<div class="small" style="left:${x};top:${y}">${e}</div>`).join('')
+    document.getElementById('who').textContent = v.who
+    document.getElementById('cap').textContent = v.cap
+    document.getElementById('likes').textContent = v.likes
+  }
+  show(0)
+</script>
+</body>
+</html>
