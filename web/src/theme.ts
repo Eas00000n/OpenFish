@@ -11,6 +11,8 @@ const read = (k: string) => store?.getItem(k) ?? null
 const write = (k: string, v: string) => { try { store?.setItem(k, v) } catch { /* private mode */ } }
 
 const dark = matchMedia('(prefers-color-scheme: dark)')
+// Windows draws classic scrollbars (arrows, grey track); styles.css gives them the app's rounded thumb there only.
+if (/Windows/i.test(navigator.userAgent)) document.documentElement.dataset.os = 'win'
 let pref: ThemeId = (read(KEY_THEME) as ThemeId) || 'system'
 const listeners = new Set<() => void>()
 

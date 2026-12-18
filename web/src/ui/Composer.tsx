@@ -113,7 +113,10 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
     const el = ta.current
     if (!el) return
     el.style.height = 'auto'
-    el.style.height = Math.min(el.scrollHeight, window.innerHeight * 0.35) + 'px'
+    // scrollHeight leaves out the border: without it the box is 2px short and shows a scrollbar for one line (Windows)
+    const want = el.scrollHeight + el.offsetHeight - el.clientHeight, max = window.innerHeight * 0.35
+    el.style.height = Math.min(want, max) + 'px'
+    el.style.overflowY = want > max + 1 ? 'auto' : 'hidden' // a scrollbar only once it stops growing
   }, [text])
 
   const found = mention && members ? members.filter(m => m.name.toLowerCase().includes(mention.q.toLowerCase())).slice(0, 8) : []
