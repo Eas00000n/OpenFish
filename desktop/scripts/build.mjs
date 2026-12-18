@@ -4,9 +4,9 @@
 //   web/dist                                                          copy of ../web/dist (server.ts finds it at ../../web/dist)
 // Usage: node scripts/build.mjs [--web] [--demo]   --web rebuilds the web UI first
 import { build } from 'esbuild'
-import { cpSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync, readFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync, readFileSync } from 'node:fs'
 import { execSync } from 'node:child_process'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -49,10 +49,39 @@ const activityPlugin = {
     })
   },
 }
+// src/channels/registry.ts imports each chat app (src/channels/<kind>/index.ts) by a computed URL, which a bundle cannot
+// follow: in the app there were no chat apps at all ("没有这个聊天软件"). Give the bundler one plain import per folder.
+const channelsPlugin = {
+  name: 'openfish-channels',
+  setup(b) {
+    b.onLoad({ filter: /[/\\]src[/\\]channels[/\\]registry\.ts$/ }, (a) => {
+      let code = readFileSync(a.path, 'utf8')
+      const kinds = readdirSync(join(root, 'src/channels'), { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(root, 'src/channels', d.name, 'index.ts'))).map((d) => d.name)
+      const table = `const BUNDLED_CHANNELS: Record<string, () => Promise<any>> = { ${kinds.map((k) => `${JSON.stringify(k)}: () => import('./${k}/index.ts')`).join(', ')} }\n`
+      const before = code
+      code = code.replace(/const path = new URL\(`\.\/\$\{kind\}\/index\.ts`, import\.meta\.url\)\.href/, "const path = `./${kind}/index.ts`")
+        .replace(/await import\(path\)/, "await (BUNDLED_CHANNELS[kind] ?? (() => { throw Object.assign(new Error(`Cannot find ${kind}/index.ts`), { code: 'ERR_MODULE_NOT_FOUND' }) }))()")
+      if (code.split('\n').length !== before.split('\n').length || !code.includes('BUNDLED_CHANNELS[kind]') || code.includes('import.meta.url).href')) throw new Error('src/channels/registry.ts 变了：聊天软件不会被打包，请更新 desktop/scripts/build.mjs 的 channelsPlugin')
+      return { contents: table + code, loader: 'ts' }
+    })
+  },
+}
+// In the package the web pages are web/dist only (vite copies web/public into it): files the server reads from
+// web/public (the stickers it sends to chat apps) are read from web/dist.
+const webPublicPlugin = {
+  name: 'openfish-web-public',
+  setup(b) {
+    b.onLoad({ filter: /[/\\]src[/\\].*\.ts$/ }, (a) => {
+      const code = readFileSync(a.path, 'utf8')
+      if (!code.includes("'../../web/public")) return undefined
+      return { contents: code.replaceAll("'../../web/public", "'../../web/dist"), loader: 'ts' }
+    })
+  },
+}
 await build({
   ...common,
   entryPoints: [join(here, 'src/server-host.ts')],
-  outfile: join(out, 'server/server.mjs'), format: 'esm', absWorkingDir: root, plugins: [activityPlugin],
+  outfile: join(out, 'server/server.mjs'), format: 'esm', absWorkingDir: root, plugins: [activityPlugin, channelsPlugin, webPublicPlugin],
   external: ['electron'],
   banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
 })
@@ -63,9 +92,15 @@ writeFileSync(join(out, 'server/boot.mjs'), "await import('./server.mjs')\n")
 // they have to be copied there. Without the built-in skills she has no help pages at all in the app (use_skill fails).
 const besideServer = { 'src/skills/builtin': 'builtin' }
 for (const [from, to] of Object.entries(besideServer)) cpSync(join(root, from), join(out, 'server', to), { recursive: true })
+// Every file the bundle finds by its own position must be in the package: out/** or web/dist/** (asar root = desktop/).
 const bundled = readFileSync(join(out, 'server/server.mjs'), 'utf8')
-for (const m of bundled.matchAll(/new URL\("\.\/([^"]*)", import\.meta\.url\)/g)) {
-  if (!existsSync(join(out, 'server', m[1]))) throw new Error(`server.mjs 要找 out/server/${m[1]}，但构建没有放进去：在 desktop/scripts/build.mjs 的 besideServer 里加上`)
+for (const m of bundled.matchAll(/new URL\((["'`])([^"'`]*)\1, import\.meta\.url\)/g)) {
+  const rel = m[2]
+  if (rel.includes('${')) throw new Error(`server.mjs 用算出来的路径找文件（${rel}），打包工具跟不过去：在 desktop/scripts/build.mjs 里给它一个插件`)
+  const at = resolve(out, 'server', rel)
+  const inPkg = relative(here, at).replace(/\\/g, '/')
+  const packaged = inPkg === '' || inPkg === 'package.json' || /^out\//.test(inPkg) || /^web\/dist(\/|$)/.test(inPkg)
+  if (inPkg !== '' && (!packaged || !existsSync(at))) throw new Error(`server.mjs 要找 ${inPkg}，但它不在安装包里：在 desktop/scripts/build.mjs 里放进去（besideServer）`)
 }
 
 // The macOS helper for her using the real desktop (built by the activity module's script, cached by source date).

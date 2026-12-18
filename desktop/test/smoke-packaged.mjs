@@ -83,6 +83,10 @@ check(!!reply, '聊天有回复：' + (reply?.text ?? ''))
 
 // what the newer features keep in the data folder: token statistics (stats.db), chat-app accounts (channels.json, with
 // secrets: 0600 where there is such a thing, Windows has none and nothing may fail on it), the weather place
+// the chat apps are in the package (0.3.0 first built without them: "没有这个聊天软件")
+const apps = (await call(url, '/api/channels?pet=main')).body
+const kinds = Array.isArray(apps) ? apps.map((x) => x.kind ?? x.def?.kind ?? x.id) : []
+check(['telegram', 'qq', 'wechat'].every((k) => kinds.includes(k)), '聊天软件在包里：' + JSON.stringify(apps).slice(0, 160))
 const place = await call(url, '/api/weather/place', { place: { name: '杭州', lat: 30.27, lon: 120.15 } }, 'PUT')
 const chan = await call(url, '/api/channels/telegram?pet=main', { enabled: false, config: { token: '123456789:not-a-real-token' } }, 'PUT')
 const stats = await call(url, '/api/stats/tokens?days=7')
