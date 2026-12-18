@@ -4,7 +4,7 @@ import type { AreaDict } from '../index.ts'
 
 export default {
   en: {
-    '联系作者': 'Contact the author',
+    '联系作者': 'Contact',
     'X 主页': 'On X',
     'GitHub 主页': 'On GitHub',
     '问题反馈': 'Report a problem',
