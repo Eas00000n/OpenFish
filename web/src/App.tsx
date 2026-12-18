@@ -16,6 +16,7 @@ import { Convos, roomName, totalUnread } from './ui/Convos.tsx'
 import { RoomChat, RoomSheet, RoomSide } from './ui/Room.tsx'
 import { PetStrip, Sheets } from './ui/Manage.tsx'
 import { Hatch } from './ui/Hatch.tsx'
+import { Stats } from './ui/Stats.tsx'
 
 function useMedia(q: string) {
   const [m, setM] = useState(() => matchMedia(q).matches)
@@ -111,7 +112,7 @@ function useAlerts() {
   }, [])
 }
 
-const TABS: [Tab, string, IconName][] = [['chat', tk('聊天'), 'chat'], ['live', tk('直播'), 'whale'], ['memory', tk('记忆'), 'shell'], ['settings', tk('设置'), 'gear']]
+const TABS: [Tab, string, IconName][] = [['chat', tk('聊天'), 'chat'], ['live', tk('直播'), 'whale'], ['memory', tk('记忆'), 'shell'], ['stats', tk('统计'), 'chart'], ['settings', tk('设置'), 'gear']]
 
 function Toasts() {
   const toasts = useStore(s => s.toasts)
@@ -195,6 +196,7 @@ function Shell() {
         {shown === 'live' && <><PetStrip what="live" /><Live side={false} /></>}
         {shown === 'memory' && <><PetStrip what="memory" /><Memory /></>}
         {shown === 'settings' && <><PetStrip what="settings" /><Settings /></>}
+        {shown === 'stats' && <Stats />}
       </main>
       {hatching && <Hatch key={hatching} id={hatching} />}
       <RoomSheet />

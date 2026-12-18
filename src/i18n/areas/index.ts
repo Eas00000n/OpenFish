@@ -11,11 +11,12 @@ import room from './room.ts'
 import rooms from './rooms.ts'
 import skills from './skills.ts'
 import sleep from './sleep.ts'
+import stats from './stats.ts'
 import tools from './tools.ts'
 import weather from './weather.ts'
 import web from './web.ts'
 import webNew from './web-new.ts'
 import web4 from './web4.ts'
 
-export const areas: AreaDict[] = [activity, computer, core, desktop, life, memory, rooms, skills, tools, web, webNew, body, sleep, weather, room, web4]
-export const areaNames = ['activity', 'computer', 'core', 'desktop', 'life', 'memory', 'rooms', 'skills', 'tools', 'web', 'web-new', 'body', 'sleep', 'weather', 'room', 'web4']
+export const areas: AreaDict[] = [activity, computer, core, desktop, life, memory, rooms, skills, tools, web, webNew, body, sleep, weather, room, web4, stats]
+export const areaNames = ['activity', 'computer', 'core', 'desktop', 'life', 'memory', 'rooms', 'skills', 'tools', 'web', 'web-new', 'body', 'sleep', 'weather', 'room', 'web4', 'stats']
