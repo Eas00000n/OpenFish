@@ -13,7 +13,7 @@ import { setLangPref, t } from './i18n.ts'
 export interface Msg extends ChatMessage { local?: 'sending' | 'failed'; error?: string; files?: Blob[] }
 export interface RMsg extends RoomMessage { local?: 'sending' | 'failed'; error?: string; files?: Blob[] }
 export interface Toast { id: number; text: string; kind: 'info' | 'error' | 'pet'; onClick?: () => void }
-export type Tab = 'chat' | 'live' | 'memory' | 'stats' | 'settings'
+export type Tab = 'chat' | 'live' | 'memory' | 'stats' | 'settings' | 'contact'
 /** The open conversation. null only on a phone, where the list itself is the home screen. */
 export type View = { kind: 'pet' | 'room'; id: string } | null
 export type Sheet = { kind: 'pet' | 'room' | 'newGroup' | 'new' | 'members'; id?: string } | null
