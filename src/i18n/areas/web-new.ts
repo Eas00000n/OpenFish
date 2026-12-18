@@ -244,6 +244,10 @@ export default {
     "解散「{group}」？": "Delete “{group}”?",
     "解散": "Delete",
     "群里的聊天记录会删掉，找不回来。每条鱼自己记住的事还在，你们单独的聊天也不受影响。": "The group's messages will be deleted for good. What each of them remembers stays, and your own chats aren't affected.",
+    "这一页出了点问题": "Something broke on this page",
+    "页面画到一半出错了，她和你们的聊天都没事，重新加载一下就好。": "The page hit an error while drawing. She and your chats are fine; reloading fixes it.",
+    "重新加载": "Reload",
+    "出错的详细信息（报告问题时用）": "Error details (for a bug report)",
   },
   'zh-TW': {
     "({n}) 有新消息": "({n}) 有新訊息",
@@ -486,5 +490,9 @@ export default {
     "解散「{group}」？": "解散「{group}」？",
     "解散": "解散",
     "群里的聊天记录会删掉，找不回来。每条鱼自己记住的事还在，你们单独的聊天也不受影响。": "群裡的聊天紀錄會刪掉，找不回來。每條魚自己記住的事還在，你們單獨的聊天也不受影響。",
+    "这一页出了点问题": "這一頁出了點問題",
+    "页面画到一半出错了，她和你们的聊天都没事，重新加载一下就好。": "頁面畫到一半出錯了，她和你們的聊天都沒事，重新載入一下就好。",
+    "重新加载": "重新載入",
+    "出错的详细信息（报告问题时用）": "出錯的詳細資訊（回報問題時用）",
   },
 } satisfies AreaDict

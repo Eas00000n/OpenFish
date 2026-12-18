@@ -799,6 +799,9 @@ details.adv[open] summary { margin-bottom: 8px; }
 .onb-card h1 { font-size: 1.75rem; }
 .onb-lead { font-size: 1.0625rem; margin: 8px 0 14px; }
 .onb-card.narrow .onb-lead, .onb-card.narrow p { margin: 0; }
+.crash .crash-details { align-self: stretch; text-align: start; margin-top: 8px; }
+.crash .crash-details summary { margin-inline: auto; }
+.crash .crash-details pre { max-height: 40vh; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); color: var(--text-2); font-size: .75rem; line-height: 1.45; white-space: pre-wrap; word-break: break-word; user-select: text; }
 .pair-avatar { width: 128px; height: 128px; filter: var(--sticker-shadow); }
 .pin-input { width: 100%; text-align: center; font-size: 1.75rem; letter-spacing: .3em; font-weight: 700; padding: 10px; border-radius: 14px; background: var(--field); border: 1px solid var(--line-strong); color: var(--text); }
 .pin-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
