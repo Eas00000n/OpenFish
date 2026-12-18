@@ -29,6 +29,8 @@ export function openDb(home: string, file = 'openfish.db'): DatabaseSync {
   const cols = new Set((db.prepare('PRAGMA table_info(bubbles)').all() as { name: string }[]).map((c) => c.name))
   if (!cols.has('thinking')) db.exec('ALTER TABLE bubbles ADD COLUMN thinking TEXT')
   if (!cols.has('activity_id')) db.exec('ALTER TABLE bubbles ADD COLUMN activity_id TEXT')
+  // round 4: food/drink/gift cards handed over in the chat (JSON CareRef)
+  if (!cols.has('care')) db.exec('ALTER TABLE bubbles ADD COLUMN care TEXT')
   return db
 }
 

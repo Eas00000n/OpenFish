@@ -75,7 +75,7 @@ export function createAgent(app: App): CoreAgent {
   let stalled = false // the last turn failed; what is left waits for the next message
 
   // ---- bubbles (what the chat UI shows) ----
-  const insBubble = app.db.prepare('INSERT INTO bubbles(id, role, text, images, sticker, ts, turn_id, proactive, client_id, consumed, thinking, activity_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+  const insBubble = app.db.prepare('INSERT INTO bubbles(id, role, text, images, sticker, ts, turn_id, proactive, client_id, consumed, thinking, activity_id, care) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
   const toChat = (r: any): ChatMessage => {
     const m: ChatMessage = { id: r.id, role: r.role, text: r.text, images: JSON.parse(r.images || '[]'), ts: r.ts, turnId: r.turn_id ?? '' }
     if (r.sticker) m.sticker = r.sticker
@@ -83,11 +83,12 @@ export function createAgent(app: App): CoreAgent {
     if (r.client_id) m.clientId = r.client_id
     if (r.thinking) m.thinking = r.thinking
     if (r.activity_id) m.activityId = r.activity_id
+    if (r.care) try { m.care = JSON.parse(r.care) } catch { /* a broken card stays a plain bubble */ }
     return m
   }
   // For pet bubbles `consumed` = already part of the model context (0 only for activity remarks not yet recorded).
   const saveBubble = (m: ChatMessage, consumed: boolean) =>
-    insBubble.run(m.id, m.role, m.text, JSON.stringify(m.images), m.sticker ?? null, m.ts, m.turnId, m.proactive ? 1 : 0, m.clientId ?? null, consumed ? 1 : 0, m.thinking ?? null, m.activityId ?? null)
+    insBubble.run(m.id, m.role, m.text, JSON.stringify(m.images), m.sticker ?? null, m.ts, m.turnId, m.proactive ? 1 : 0, m.clientId ?? null, consumed ? 1 : 0, m.thinking ?? null, m.activityId ?? null, m.care ? JSON.stringify(m.care) : null)
   const thinkingOf = (t: Turn) => t.thinking.map((x) => x.trim()).filter(Boolean).join('\n\n')
   /** The thinking grew after the first bubble was shown (tool steps): update it in place. */
   function updateThinking(t: Turn) {
@@ -543,7 +544,7 @@ export function createAgent(app: App): CoreAgent {
   // ---- public ----
   const agent: CoreAgent = {
     ctx,
-    send({ text, images, clientId, sticker }) {
+    send({ text, images, clientId, sticker, care }) {
       const refs: ImageRef[] = []
       for (const id of images ?? []) {
         const f = fileInfo(app, id)
@@ -552,6 +553,7 @@ export function createAgent(app: App): CoreAgent {
       const m: ChatMessage = { id: randomUUID(), role: 'user', text: String(text ?? '').slice(0, 20_000), images: refs, ts: Date.now(), turnId: '' }
       if (clientId) m.clientId = clientId
       if (sticker) m.sticker = sticker
+      if (care) m.care = { kind: care.kind, item: String(care.item), name: String(care.name), emoji: String(care.emoji), ...(care.icon ? { icon: String(care.icon) } : {}) }
       saveBubble(m, false)
       app.bus.emit({ type: 'message', message: m })
       try {

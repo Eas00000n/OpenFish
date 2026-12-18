@@ -17,6 +17,7 @@ import { FileError, MAX_IMAGE_BYTES, readFileRef, saveFile } from './files.ts'
 import { isProviderId, keySlot, presetList, presetOf } from './providers.ts'
 import { SettingsError, onSettingsApplied, updateSettings } from './settings.ts'
 import { userSticker } from './stickers.ts'
+import { handleLifeApi } from '../life/http.ts'
 
 const WEB_DIST = resolve(fileURLToPath(new URL('../../web/dist', import.meta.url)))
 const WEB_PUBLIC = resolve(fileURLToPath(new URL('../../web/public', import.meta.url)))
@@ -516,6 +517,15 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         return send(res, 200, pet().life.status())
       case 'GET /api/life/today':
         return send(res, 200, pet().life.today())
+      // round 4: her body, feeding and gifts, pokes, sleep times (src/life/http.ts)
+      case 'GET /api/life/:id':
+      case 'POST /api/life/:id':
+      case 'PUT /api/life/:id': {
+        if (seg.length !== 3) break
+        const out = await handleLifeApi(pet(), { method: m, id, query: q, body: m === 'GET' ? {} : await json(req) })
+        if (out === undefined) break
+        return send(res, 200, out)
+      }
       case 'POST /api/approvals/:id': {
         const d = (await json(req)).decision
         // without ?pet= the approval is looked up among the awake pets
