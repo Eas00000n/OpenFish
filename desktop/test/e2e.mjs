@@ -151,6 +151,24 @@ if (await settingsBtn.count()) {
   await sleep(500)
 }
 
+// ---- 1c. 联系作者: a link goes to the system browser (stubbed here, so no browser opens), the window stays on OpenFish
+const contactBtn = page.locator('.nav .nav-contact')
+if (await contactBtn.count()) {
+  await app.evaluate(({ shell }) => { globalThis.__realOpenExternal = shell.openExternal; globalThis.__opened = []; shell.openExternal = async (u) => { globalThis.__opened.push(String(u)) } })
+  const windowsBefore = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+  await contactBtn.click()
+  await page.locator('.contact .ct-links a').first().waitFor({ timeout: 10000 })
+  await page.screenshot({ path: join(shots, '2g-contact.png') })
+  await page.locator('.contact .ct-links a').nth(2).click()
+  await sleep(1000)
+  const after = await app.evaluate(({ BrowserWindow }) => ({ opened: globalThis.__opened, windows: BrowserWindow.getAllWindows().length, url: BrowserWindow.getAllWindows()[0].webContents.getURL() }))
+  check(JSON.stringify(after.opened) === JSON.stringify(['https://github.com/Eas00000n/OpenFish/issues']), '联系作者：「问题反馈」交给系统浏览器打开 ' + JSON.stringify(after.opened))
+  check(after.windows === windowsBefore && after.url.startsWith(url1.replace(/\/$/, '')) && await page.locator('.contact').isVisible(), `联系作者：窗口还在 OpenFish，没多开窗口（${after.windows}/${windowsBefore} ${after.url}）`)
+  await app.evaluate(({ shell }) => { shell.openExternal = globalThis.__realOpenExternal })
+  await page.locator('.nav .nav-btn').first().click()
+  await sleep(500)
+} else check(false, '联系作者：导航栏上没有「联系作者」')
+
 // ---- 2. close to tray: window hidden, server still answers, pet message while hidden -> notification + badge
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
 await sleep(800)
