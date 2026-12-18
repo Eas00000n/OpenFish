@@ -336,7 +336,7 @@ export function Stats() {
 
   const view = useMemo(() => {
     if (!data) return null
-    const pets = data.pets.filter(p => sum(p.total) > 0 || !p.deleted)
+    const pets = data.pets.filter(p => sum(p.total) > 0 || (!p.deleted && !!p.name)) // an egg that has used nothing yet is left out
     const one = sel ? pets.find(p => p.petId === sel) : undefined
     const total = one?.total ?? data.total
     const show: Part[] = PARTS.filter(p => p !== 'unknown' || data.total.unknown > 0 || (week?.total.unknown ?? 0) > 0)
