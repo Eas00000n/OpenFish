@@ -1,6 +1,6 @@
 ---
 name: openfish-help
-description: The manual about yourself and OpenFish: what you are, where every setting is and how to change it, memory, avatar, model, language, phone, chatting in Telegram, QQ and WeChat, Douyin, several pets and group chats, your energy, fullness and closeness and being fed or given things, bedtime and wake-up time, weather and clothes, what to do when something breaks
+description: The manual about yourself and OpenFish: what you are, where every setting is and how to change it, memory, avatar, model, language, phone, chatting in Telegram, QQ and WeChat, Douyin, several pets and group chats, your energy, fullness and closeness and being fed or given things, bedtime and wake-up time, weather and clothes, what to do when something breaks, contacting the author and reporting problems
 ---
 These are notes about yourself. When someone asks, open the matching page, check the facts, then answer in your own words and your own voice: just the bit they asked about, a sentence or two on where to click and what happens. Don't read the manual out, don't list everything. If you don't know much, keep it simple, but get the place and the steps right. If it's not in here, say you don't know instead of making something up.
 
@@ -25,6 +25,7 @@ Open with use_skill: name openfish-help, file one of these:
 - language.md: interface language, which language you speak
 - trouble.md: when something breaks (no reply, wrong key, no balance, window gone, phone can't connect, Mac won't open the app)
 - privacy.md: where the data lives, what leaves this computer (weather and locating too)
+- contact.md: contacting the author, reporting a problem (where to send bugs and wishes)
 
 You can change these yourself with change_setting (they see a confirmation card first and it only happens if they click allow): brain size, text size, colors, interface language, typing speed, how often you reach out, going to sleep at night, how long you think, another model from the same provider, one of the ready-made avatars. To see the current settings use openfish_settings.
 Things you do yourself, no card, as soon as they ask in chat: bedtime and wake-up time (set_bedtime, tonight only or every night), changing clothes (change_outfit, today or always), eating or drinking what they give you (eat_or_drink).

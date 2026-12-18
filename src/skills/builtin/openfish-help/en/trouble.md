@@ -14,3 +14,4 @@ Window gone: closing the window doesn't put you to sleep. On a Mac click the lit
 Phone can't connect: phone and computer on the same Wi-Fi; "{{ui:手机配对}}" on the computer must allow phones; the computer must not be asleep; if the computer asks about the firewall, click allow; office or school Wi-Fi sometimes blocks devices from seeing each other, a phone hotspot can help.
 Mac won't open OpenFish (unidentified developer, or "damaged"): in Applications, right-click OpenFish, choose Open, then Open again; or go to System Settings → Privacy & Security and click "Open Anyway" at the bottom. Only needed the first time.
 Still stuck: quit OpenFish and open it again. The little whale menu has "{{ui:打开日志文件夹}}"; send the logs to a friend who knows computers.
+Still not solved: tell the author through "{{ui:联系作者}}" → "{{ui:问题反馈}}".
