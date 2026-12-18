@@ -16,6 +16,8 @@ export interface App {
   hub?: Hub
   skills?: SkillsApi // src/skills/
   activity?: ActivityApi // src/activity/
+  weather?: WeatherApi // round 4, src/weather/: ONE instance shared by all pets of the process (getWeather(hubHome))
+  wardrobe?: WardrobeApi // round 4, src/weather/wardrobe.ts: this pet's clothes
   screens?: Partial<Record<'browser' | 'desktop', ScreenDriver>> // set by the desktop shell / src/computer/
   log(scope: string, msg: string, extra?: unknown): void // never log API keys
 }
@@ -61,6 +63,9 @@ export type AppEvent =
   | { type: 'memory'; op: 'add' | 'update' | 'remove'; memory: MemoryItem }
   | { type: 'error'; message: string } // plain Chinese, fit to show
   | { type: 'settings'; patch: DeepPartial<Config> } // she changed a setting after the user agreed (never holds keys); the UI applies it at once, theme and font size on this device too
+  | { type: 'care'; care: CareEvent } // round 4: she was fed / given something / ate what was offered in chat; the room stage animates it
+  | { type: 'wardrobe'; wardrobe: WardrobeState } // round 4: her clothes or the wardrobe settings changed (a 'status' follows too)
+  | { type: 'weather'; weather: WeatherInfo } // round 4: new forecast or place. Weather is shared: emitted on the MAIN pet's bus only (wire petId 'main'); pages treat it as global
 export interface Bus { emit(e: AppEvent): void; on(fn: (e: AppEvent) => void): () => void }
 
 // ---------- chat ----------
@@ -69,6 +74,7 @@ export interface ChatMessage {
   ts: number; turnId: string; proactive?: boolean; clientId?: string
   thinking?: string // her chain of thought for this turn, only on the first pet bubble of the turn; shown folded
   activityId?: string // a live remark made during an activity
+  care?: CareRef // round 4: a user bubble that is food/a drink/a gift handed over from the chat (or a gift from the room); shown as a card, text is what the model reads
 }
 /** A longer computer-use session. It runs in its own small context; only her remarks and a short summary enter the main chat. */
 export interface Activity {
@@ -186,8 +192,10 @@ export interface PetProfile { name: string; species: string; avatar: string; tag
 export interface PetStatus {
   activity: string // machine id of the scene: 'sleep' | 'eat' | 'knit' | 'read' | 'game' | 'daydream' | 'chat' | 'work' | 'browse' | 'walk' ...
   text: string // what she is doing right now, in Chinese, e.g. 「抱着海苔发呆」
-  mood: string; moodEmoji: string; energy: number; hunger: number; affection: number // 0..100
+  mood: string; moodEmoji: string; energy: number; hunger: number; affection: number // 0..100. hunger = 100 - fullness (kept for old clients); affection is 亲近
   asleep: boolean; since: number; until?: number; busyWith?: string // busyWith: label of a running tool
+  fullness?: number // round 4: 饱食 0..100, high = full. Same numbers as life.body(): the panel and the model never disagree
+  outfit?: OutfitNow // round 4: what she wears today (the stage picks the art; sleep scenes always show pyjamas)
 }
 export interface LifeEvent { ts: number; text: string; activity: string }
 export type KnowledgeLevel = 'kid' | 'normal' | 'ai' // 傻子（小孩） / 正常人（大学学历） / AI 助手（不设上限）
@@ -212,13 +220,25 @@ export interface LifeApi {
   /** Splits a raw model reply into bubbles, sticker, mood delta; strips AI-isms. */
   shapeReply(raw: string): { bubbles: { text: string; sticker?: string; delayMs: number }[]; moodDelta: number }
   onUserMessage(text: string): void
+  // ----- round 4 (src/life/), all optional so stubs and old fakes still compile -----
+  /** Her body right now: the one source for the room panel (via status()) and for the per-turn note. */
+  body?(): Body
+  /** The feed/gift menu for this pet: love, amounts and counts are per pet. */
+  careMenu?(): CareItem[]
+  /** Hand her something from the room panel or the chat composer. Never throws for "she won't eat it": that is an outcome. */
+  care?(r: CareRequest): Promise<CareEvent>
+  /** Pokes from the room picture (canned reactions are drawn by the page); remembered for her next note. */
+  poke?(r: PokeReport): void
+  sleep?(): SleepSettings
+  /** Settings page and the set_bedtime tool. Throws an Error with a UI message when the times are out of bounds. */
+  setSleep?(p: SleepPatch): SleepSettings
   start(): void // clocks and the proactive scheduler; calls app.agent.proactive()
   stop(): void
 }
 
 // ---------- agent ----------
 export interface AgentApi {
-  send(m: { text: string; images: string[]; clientId?: string; sticker?: string }): ChatMessage // returns at once; the reply comes over the bus
+  send(m: { text: string; images: string[]; clientId?: string; sticker?: string; care?: CareRef }): ChatMessage // returns at once; the reply comes over the bus. care: stored in bubbles.care (JSON), round 4
   userTyping(active: boolean): void
   /** She speaks first. The instruction is a one-off note to the model, the result a normal pet message (or nothing if she says SKIP). */
   proactive(instruction: string): Promise<ChatMessage[]>
@@ -286,6 +306,7 @@ export type WireEvent = HubEvent | (AppEvent & { petId: string })
 /** The whole program: shared config, all pets, all rooms. */
 export interface Hub {
   home: string; config: ConfigStore; pets: PetsApi; rooms?: RoomsApi
+  weather?: WeatherApi // round 4: the shared weather service (same object as every app.weather)
   emit(e: HubEvent): void; on(fn: (e: WireEvent) => void): () => void
   log(scope: string, msg: string, extra?: unknown): void
 }
@@ -293,3 +314,102 @@ export interface Hub {
 export interface SkillInfo { name: string; description: string; source: 'builtin' | 'user'; enabled: boolean; error?: string } // error: why a user skill can't be used (shown in settings), plain words
 export interface SkillsApi { list(lang?: Lang): SkillInfo[]; // lang: descriptions and errors for the UI (default: her language)
   read(name: string, file?: string): string; setEnabled(name: string, on: boolean): void; index(): string }
+
+// ---------- round 4: her body, feeding and gifts, pokes, weather and clothes, sleep times (SPEC4) ----------
+/** 0..100 each. fullness = 饱食 (high = full), energy = 精力, closeness = 亲近 (= PetStatus.affection). */
+export interface Body {
+  energy: number; fullness: number; closeness: number
+  /** Band ids from src/life/bands.ts (pure module, also imported by the web): the page shows t(BAND_LABEL[id]), the note her own words. */
+  bands: { energy: BodyBand; fullness: BodyBand; closeness: BodyBand }
+}
+export type BodyBand = 'very_low' | 'low' | 'mid' | 'high' | 'very_high'
+
+export type CareKind = 'food' | 'drink' | 'gift'
+/** One button of the feed/gift menu, for one pet. name: in the page language when sent to the page. */
+export interface CareItem {
+  id: string // 'rice', 'monster', 'flower', ...; 'fav' = her favourite food when it is not on the menu
+  kind: CareKind; name: string; emoji: string
+  icon?: string // '/art/care/<id>.svg' when there is a sticker picture; else the page draws the emoji
+  love: -1 | 0 | 1 | 2 // -1 she refuses it (flung back), 0 eats it without joy, 1 likes, 2 favourite
+  fullness: number; energy: number // what one serving does to her (already scaled by love); gifts: 0
+  count?: number // gifts: how many of this one the user has given her (shown as ×n)
+}
+/** POST /api/life/care. from 'room': her room panel (food: canned reaction only, no model call; gift: also a chat turn). from 'chat': the composer (always a chat turn). */
+export interface CareRequest { kind: CareKind; item: string; from: 'room' | 'chat'; clientId?: string }
+/** What a care bubble in the chat carries (ChatMessage.care). */
+export interface CareRef { kind: CareKind; item: string; name: string; emoji: string; icon?: string }
+/** ate/drank: it counted; kept: a gift she keeps; full: too full (≥ 92); dislike: love -1, flung back; asleep: left beside her (food) or put by the pillow (gift, still counts); declined: a gift she won't take (alarm clock) or a bound/cap hit. */
+export type CareOutcome = 'ate' | 'drank' | 'kept' | 'full' | 'dislike' | 'asleep' | 'declined'
+export interface CareEvent {
+  id: string; ts: number; kind: CareKind; item: string; name: string; emoji: string; icon?: string
+  from: 'room' | 'chat' | 'model' // model: she ate/drank something offered in plain words (tool eat_or_drink)
+  outcome: CareOutcome
+  delta: { fullness?: number; energy?: number; closeness?: number } // what really changed (after caps)
+  body: Body // after
+  love?: CareItem['love']; many?: boolean // many: the 6th gift within 30 s (the site's 「拆不过来了」 lines)
+  messageId?: string // the chat bubble this created, if any
+}
+/** POST /api/life/poke, batched by the page (at most every 2 s). part: from the zone grid of the art; 'off' = beside her; 'any' = no grid (other creatures). */
+export interface PokeReport { pokes: { part: 'head' | 'body' | 'feet' | 'tail' | 'off' | 'any'; ts: number }[]; woke?: boolean; annoyed?: boolean } // woke: ≥6 pokes in 6 s while asleep; annoyed: ≥8 in 6 s awake
+
+/** Per pet, in her life_kv 'sleep'. Times are local 'HH:MM'; bed may be after midnight ('00:30'). Missing = from the hatch answer (sheet). */
+export interface SleepSettings {
+  bed: string; wake: string; nap: boolean
+  exact: boolean // true once the user (or set_bedtime 'always') set the times: no random ±minutes and no weekend lie-in any more
+  tonight?: { day: string; bed?: string; wake?: string; by: 'chat' | 'user' } // one night only; day = the dayKey of the plan it changes
+  source: 'hatch' | 'user' | 'chat'
+}
+export interface SleepPatch { bed?: string; wake?: string; nap?: boolean; scope?: 'always' | 'tonight'; by?: 'chat' | 'user'; clearTonight?: boolean; reset?: boolean } // default scope 'always', by 'user'; reset: back to the hatch answer (exact false)
+
+/** Shared by all pets: <home>/weather.json. */
+export interface Place {
+  name: string; admin?: string; country?: string // as the geocoder gave it, in the language asked for
+  lat: number; lon: number; tz?: string; source: 'search' | 'ip'
+}
+export type WeatherCond = 'clear' | 'cloudy' | 'fog' | 'drizzle' | 'rain' | 'snow' | 'storm'
+export interface WeatherNow {
+  at: number // when it was fetched
+  tempC: number; feelsC: number; cond: WeatherCond; code: number; isDay: boolean // code: WMO weather code
+  todayMaxC: number; todayMinC: number; todayFeelsMaxC: number; todayFeelsMinC: number; todayCond: WeatherCond
+  source: 'open-meteo' | 'wttr'
+}
+/** GET /api/weather and the 'weather' hub event. now null: no place yet or never reached the service. */
+export interface WeatherInfo { place: Place | null; now: WeatherNow | null; stale: boolean; error?: string } // stale: older than 3 h (offline); error: plain words for the settings page
+
+/** The outfit catalog lives in src/weather/outfits.ts. name is a zh-CN key (t()/tFor() it). */
+export interface Outfit {
+  id: string; name: string; emoji: string
+  for: 'whale' | 'any' // whale: the 大肥鱼 preset (has room art); any: every other creature (text + emoji only)
+  minC?: number; maxC?: number // daily feels-like band that picks it when she follows the weather; none = wardrobe only
+  art?: string // whale: the outfit id of the room art to draw ('whalehood' uses 'snowcape')
+  avatar?: string // whale: '/art/avatars/<id>.webp' to show while she wears it (if avatarFollows)
+}
+export interface OutfitNow {
+  id: string; name: string; emoji: string // name in HER language (the model and her status speak it)
+  art?: string; avatar?: string
+  by: 'weather' | 'season' | 'pinned' | 'chat' | 'user' // season: no forecast (offline or no place): picked by month and hemisphere
+  since: number; day: string // dayKey it was chosen for; 'weather'/'season'/'chat' choices end at her next day
+}
+export interface WardrobeState {
+  mode: 'weather' | 'pinned'; pinned?: string
+  current: OutfitNow
+  choices: { id: string; name: string; emoji: string; art?: string; avatar?: string; band?: string }[] // what this pet can wear (whale: only outfits whose art exists); name in the page language; band e.g. '13–22°C'
+  avatarFollows: boolean // whale only: her avatar changes with the outfit; turns itself off when the user picks another avatar
+}
+export interface WeatherApi {
+  info(): WeatherInfo
+  setPlace(p: Place | null): Promise<WeatherInfo> // null forgets the place; fetches at once
+  search(q: string, lang: Lang): Promise<Place[]> // geocoding; [] when nothing or unreachable
+  locate(): Promise<Place> // IP lookup, ONLY when the user pressed 「定位我」; throws an Error with a UI message
+  refresh(force?: boolean): Promise<WeatherInfo> // cached 60 min; never throws (keeps the last good one, stale)
+  stop(): void
+}
+export interface WardrobeApi {
+  state(): WardrobeState
+  current(): OutfitNow
+  pin(id: string | null): WardrobeState // null = follow the weather again
+  wear(id: string, by: 'chat' | 'user'): OutfitNow // today only; throws an Error with a UI message for an unknown id
+  setAvatarFollows(on: boolean): WardrobeState
+  /** One or two lines for her per-turn note in her language ('' when nothing new to say): weather + what she wears. */
+  note(userText: string): string
+}
