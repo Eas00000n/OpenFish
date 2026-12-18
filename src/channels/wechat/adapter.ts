@@ -325,7 +325,7 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
         status('error', net
           ? tFor(L(), '连不上微信的服务器，会自己再试。可能是网断了，或者要用代理（在「高级」里填）。')
           : tFor(L(), '微信的服务器暂时出错了，会自己再试。'))
-        if (fails === 1 || wait === o.backoff[o.backoff.length - 1]) ctx.log('微信收消息失败', net ? (e as { code?: string }).code ?? 'network' : (e as Error).message)
+        if (fails === 1) ctx.log('微信收消息失败', net ? (e as { code?: string }).code ?? 'network' : (e as Error).message)
         await sleep(wait, signal)
       }
     }
