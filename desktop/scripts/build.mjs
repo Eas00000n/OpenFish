@@ -59,6 +59,15 @@ await build({
 // server.mjs must not be the process entry: src/main.ts runs its CLI main() when it is.
 writeFileSync(join(out, 'server/boot.mjs'), "await import('./server.mjs')\n")
 
+// Files the server finds next to its own code (new URL('./x', import.meta.url)): in the bundle that is out/server/, so
+// they have to be copied there. Without the built-in skills she has no help pages at all in the app (use_skill fails).
+const besideServer = { 'src/skills/builtin': 'builtin' }
+for (const [from, to] of Object.entries(besideServer)) cpSync(join(root, from), join(out, 'server', to), { recursive: true })
+const bundled = readFileSync(join(out, 'server/server.mjs'), 'utf8')
+for (const m of bundled.matchAll(/new URL\("\.\/([^"]*)", import\.meta\.url\)/g)) {
+  if (!existsSync(join(out, 'server', m[1]))) throw new Error(`server.mjs 要找 out/server/${m[1]}，但构建没有放进去：在 desktop/scripts/build.mjs 的 besideServer 里加上`)
+}
+
 // The macOS helper for her using the real desktop (built by the activity module's script, cached by source date).
 const helperSrc = join(root, 'src/computer/helper.swift')
 if (process.platform === 'darwin' && existsSync(helperSrc)) {

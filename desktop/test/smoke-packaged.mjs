@@ -6,7 +6,7 @@
 // SMOKE_AGAIN=1 with the same E2E_DIR: after an uninstall and a new install, only checks that both pets and the group are
 // still there and that it quits cleanly.
 import { spawn } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
@@ -90,6 +90,45 @@ check(!!second?.id && hatched2.status === 200, '孵出第二条：' + (hatched2.
 const sent2 = await call(url, `/api/messages?pet=${second.id}`, { text: '你是谁', images: [], clientId: 's2' })
 const reply2 = await replyAfter(url, second.id, sent2.body?.ts ?? 0)
 check(!!reply2, '第二条也会回：' + (reply2?.text ?? ''))
+
+// her help pages are in the package: every built-in skill loads, and she reads every topic of every skill through her
+// use_skill tool in all three languages (0.2.1 had none in the package: "怎么新建一个大肥鱼" -> use_skill failed).
+// The second pet is asked, so that the first one's chat history checked after the restart is not crowded out.
+const skillsSrc = join(here, '../src/skills/builtin')
+const builtins = readdirSync(skillsSrc, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
+const skillList = (await call(url, '/api/skills')).body ?? []
+for (const name of builtins) {
+  const s = skillList.find((x) => x.name === name)
+  check(!!s && s.enabled && !s.error, `内置技能 ${name} 在包里，能用` + (s?.error ? '：' + s.error : s ? '' : '：没有（' + JSON.stringify(skillList.map((x) => x.name)) + '）'))
+}
+// the start of a page's first line, as the mock model quotes the tool result back (whitespace squeezed, 60 characters)
+const heading = (file) => (readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/^---[\s\S]*?\n---\r?\n/, '').trim().split(/\r?\n/)[0] ?? '').replace(/^#+\s*/, '').split('{{')[0].trim().slice(0, 10)
+// her answer after a tool call comes in several bubbles (mock: 弄好啦 // <first 60 characters of the result> // 就是这样)
+const ask = async (pet, text) => {
+  const s = await call(url, `/api/messages?pet=${pet}`, { text, images: [], clientId: 'k' + Date.now() + Math.random() })
+  const said = async () => ((await call(url, `/api/messages?limit=20&pet=${pet}`)).body ?? []).filter((m) => m.role === 'pet' && m.ts >= (s.body?.ts ?? 0)).map((m) => m.text).join(' // ')
+  return (await waitFor(async () => { const t = await said(); return /就是这样|好吧/.test(t) && t }, 20000)) || (await said())
+}
+const plain = await ask(second.id, '[mock:tool:use_skill] 怎么新建一个大肥鱼')
+check(!/没有叫|坏了|被主人|出错|失败/.test(plain) && plain.length > 12, '问「怎么新建一个大肥鱼」，她打开了说明书：' + plain.slice(0, 80))
+for (const lang of ['zh-CN', 'zh-TW', 'en']) {
+  await call(url, `/api/pets/${second.id}`, { lang }, 'PATCH')
+  const bad = []
+  let n = 0
+  for (const name of builtins) {
+    const dir = join(skillsSrc, name)
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.md'))) {
+      const own = existsSync(join(dir, lang, f)) ? join(dir, lang, f) : join(dir, f)
+      const want = heading(own)
+      const got = await ask(second.id, `[mock:tool:use_skill][mock:args:${JSON.stringify({ name, file: f })}] 说明书 ${f}`)
+      n++
+      if (!want || !got.replace(/\s+/g, ' ').includes(want)) bad.push(`${name}/${f}：想看到「${want}」，她说「${got.slice(0, 60)}」`)
+    }
+  }
+  check(n > 10 && bad.length === 0, `${lang}：${n} 个说明书主题都读得到` + (bad.length ? '\n    ' + bad.slice(0, 6).join('\n    ') : ''))
+}
+await call(url, `/api/pets/${second.id}`, { lang: 'zh-CN' }, 'PATCH')
+
 const room = (await call(url, '/api/rooms', { name: '鱼塘', members: ['main', second.id] })).body
 await call(url, `/api/rooms/${room?.id}/messages`, { text: '大家晚上吃什么' })
 const roomReply = await waitFor(async () => (await call(url, `/api/rooms/${room.id}/messages`)).body.find((m) => m.from === 'main' || m.from === second.id), 40000)
