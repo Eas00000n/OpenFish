@@ -17,6 +17,7 @@ import { RoomChat, RoomSheet, RoomSide } from './ui/Room.tsx'
 import { PetStrip, Sheets } from './ui/Manage.tsx'
 import { Hatch } from './ui/Hatch.tsx'
 import { Stats } from './ui/Stats.tsx'
+import { Contact, ContactEntry } from './ui/Contact.tsx'
 
 function useMedia(q: string) {
   const [m, setM] = useState(() => matchMedia(q).matches)
@@ -174,7 +175,7 @@ function Shell() {
           </button>
         )}
         {tabs.map(([id, label, icon]) => (
-          <button key={id} type="button" className={'nav-btn' + (shown === id ? ' on' : '')} aria-current={shown === id ? 'page' : undefined}
+          <button key={id} type="button" className={'nav-btn' + (shown === id || (!desktop && id === 'settings' && shown === 'contact') ? ' on' : '')} aria-current={shown === id ? 'page' : undefined}
             onClick={() => set({ tab: id })}>
             <span className="nav-ic"><Icon name={icon} size={22} />{id === 'chat' && shown !== 'chat' && (unread > 0 || asking) && <i className="badge" aria-label={t('有新消息')} />}</span>
             <span>{t(label)}</span>
@@ -183,6 +184,12 @@ function Shell() {
         {desktop && !many && (
           <button type="button" className="nav-btn nav-new" onClick={() => set({ sheet: { kind: 'new' } })} title={t('再养一条，或者建个群')}>
             <span className="nav-ic"><Icon name="plus" size={22} /></span><span>{t('新建')}</span>
+          </button>
+        )}
+        {desktop && (
+          <button type="button" className={'nav-btn nav-contact' + (shown === 'contact' ? ' on' : '')} aria-current={shown === 'contact' ? 'page' : undefined}
+            onClick={() => set({ tab: 'contact' })} title={t('问题反馈、作者的 X 和 GitHub')}>
+            <span className="nav-ic"><Icon name="mail" size={22} /></span><span>{t('联系作者')}</span>
           </button>
         )}
       </nav>
@@ -195,8 +202,9 @@ function Shell() {
         {shown === 'chat' && !phoneList && desktop && liveOpen && (room ? <RoomSide key={room} id={room} side /> : <Live side />)}
         {shown === 'live' && <><PetStrip what="live" /><Live side={false} /></>}
         {shown === 'memory' && <><PetStrip what="memory" /><Memory /></>}
-        {shown === 'settings' && <><PetStrip what="settings" /><Settings /></>}
+        {shown === 'settings' && <><PetStrip what="settings" /><Settings />{!desktop && <ContactEntry />}</>}
         {shown === 'stats' && <Stats />}
+        {shown === 'contact' && <Contact phone={!desktop} />}
       </main>
       {hatching && <Hatch key={hatching} id={hatching} />}
       <RoomSheet />
