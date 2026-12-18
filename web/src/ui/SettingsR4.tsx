@@ -45,6 +45,8 @@ export function SleepSection({ name, config }: { name: string; config: Config })
   const petId = useStore(s => s.petId)
   // she can change them herself in the chat (set_bedtime): read again when that finishes
   const bedtimeRuns = useStore(s => s.tools.filter(r => r.name === 'set_bedtime' && r.state !== 'running').length)
+  // ...and the server sends a 'status' after it (no sleep event of its own): read again on each new status too
+  const status = useStore(s => s.status)
   const [cur, setCur] = useState<SleepSettings | null>(null)
   const [bed, setBed] = useState('')
   const [wake, setWake] = useState('')
@@ -53,7 +55,7 @@ export function SleepSection({ name, config }: { name: string; config: Config })
   const edited = useRef(false)
   const apply = (s: SleepSettings) => { setCur(s); if (!edited.current) { setBed(s.bed); setWake(s.wake) } }
   const load = () => { r4.sleep(petId).then(s => { setErr(''); apply(s) }).catch(e => setErr(errText(e))) }
-  useEffect(load, [petId, bedtimeRuns])
+  useEffect(load, [petId, bedtimeRuns, status])
   useEffect(() => { const f = () => { if (!document.hidden) load() }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f) }, [petId])
 
   const put = async (p: SleepPatch, done?: string) => {

@@ -4,6 +4,9 @@
 //   2. settings → 天气: the place and today's weather, what she wears; search a city → pick it → its weather;
 //      the sentence about what 「定位我」 sends is on screen BEFORE pressing it; pressing it finds a place
 //   3. offline (MOCK_OFFLINE=1): a plain sentence instead of the weather
+//   6. the real server with the mock model (NO_REAL=1 skips it): a bedtime set in the chat shows up in the open settings
+//      page at once; 喂她 from the chat box makes a card and she answers
+//   5. first run (MOCK_FRESH=1): the food question of the very first egg, 16 foods and 「自己写」
 //   4. a one-to-one chat: 喂她 in the chat box → the tray → 大白饭 → a card bubble 「给她：大白饭」 and her answer under it;
 //      a gift the same way; no 喂她 in a group chat
 // After every step nothing may scroll the window or the app shell, and nothing may be wider than its box.
@@ -230,6 +233,91 @@ try {
       await page.context().close()
     }
     await vite.close()
+  }
+  {
+    // first run: the food question in the very first egg, at both widths
+    delete process.env.MOCK_OFFLINE
+    process.env.MOCK_FRESH = '1'
+    const vite = await startVite()
+    for (const lang of LANGS) for (const [w, h] of SIZES) {
+      const label = `${lang} ${w}×${h} 第一次打开`
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, locale: lang === 'en' ? 'en-US' : lang })
+      const page = await ctx.newPage()
+      page.errors = []
+      page.on('pageerror', e => page.errors.push(e.message))
+      await page.addInitScript(lang => localStorage.setItem('openfish:lang', lang), lang)
+      try {
+        await page.goto(vite.url)
+        await page.locator('.setup-actions .btn.primary').click() // look → model
+        await page.locator('.setup-card input[type="password"]').fill('sk-test-mock')
+        await page.locator('.setup-card .btn.primary').last().click()
+        await page.locator('.question').waitFor({ timeout: 15000 })
+        for (let i = 0; i < 12 && !await page.locator('.tile-grid').count(); i++) {
+          const next = page.locator('.q-actions button[type="submit"]')
+          if (await next.isDisabled()) {
+            const t = page.locator('.question input.q-text')
+            if (await t.count()) await t.first().fill('Bo'); else await page.locator('.question label.choice:not(.off)').first().click()
+          }
+          await next.click(); await page.waitForTimeout(60)
+        }
+        const g = await page.evaluate(() => {
+          const tiles = [...document.querySelectorAll('.tile-grid .tile')]
+          return { n: tiles.filter(t => !t.classList.contains('wide')).length, wide: tiles.filter(t => t.classList.contains('wide')).length, over: tiles.some(t => t.scrollWidth > t.clientWidth + 1) || document.documentElement.scrollWidth > innerWidth }
+        })
+        check(g.n === 16 && g.wide === 1 && !g.over, `${label}：第 7 题是 16 种吃的加「自己写」，没有东西出框`)
+        await page.locator('.tile.wide').click()
+        await page.locator('.custom-species input').fill(lang === 'en' ? 'Pho' : '螺蛳粉')
+        check(await page.locator('.q-actions button[type="submit"]').isEnabled(), `${label}：自己写了以后能下一题`)
+        await shot(page, `${lang}-${w}-first-run-food`)
+        // the first-run page is a plain page that scrolls up and down by design (no app shell yet): only sideways is wrong
+        const side = await page.evaluate(() => ({ x: scrollX, wide: document.documentElement.scrollWidth > innerWidth + 1 }))
+        check(!side.x && !side.wide && !page.errors.length, `${label}：没有东西比页面宽${page.errors.length ? '：' + page.errors.join(' | ') : ''}`)
+      } catch (e) { check(false, `${label}：没走完：${e?.stack || e}`); await shot(page, `${lang}-${w}-first-run-stuck`) }
+      await ctx.close()
+    }
+    await vite.close()
+  }
+  if (!process.env.NO_REAL) {
+    // the real server (throwaway data folder, the mock model): a bedtime she agrees to in the chat shows up in the open
+    // settings page at once; feeding from the chat box makes a card and she answers. No weather here: that would go online.
+    const { mkdtempSync, mkdirSync: mk, rmSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { startMock } = await import(join(root, 'test/mock-llm.ts'))
+    const { startOpenFish } = await import(join(root, 'src/main.ts'))
+    const base = mkdtempSync(join(tmpdir(), 'openfish-pages-')), home = join(base, 'home')
+    mk(home, { recursive: true })
+    const mock = await startMock({ port: 0, quiet: true })
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { lan: false }, provider: { id: 'custom', baseUrl: mock.url, apiKey: 'mock', model: 'deepseek-flash' },
+      tools: { workspace: join(base, 'files') }, ui: { language: 'zh-CN' }, human: { proactive: 'off' } }))
+    const srv = await startOpenFish({ home, port: 0, quiet: true })
+    const call = async (m, p, body) => { const r = await fetch(srv.url + p, { method: m, headers: { 'content-type': 'application/json', origin: srv.url }, body: body === undefined ? undefined : JSON.stringify(body) }); if (!r.ok) throw new Error(`${m} ${p}: ${r.status} ${await r.text()}`); return r.json() }
+    await call('POST', '/api/onboarding', { answers: { name: '大肥鱼', userName: 'Sam', food: 'hotpot' } })
+    delete process.env.MOCK_FRESH
+    process.env.OPENFISH_API = srv.url
+    const vite = await startVite()
+    try {
+      for (const [w, h] of SIZES) {
+        const label = `真服务器 ${w}×${h}`, narrow = w < 900
+        const page = await open(browser, vite.url, { w, h, theme: 'light', lang: 'zh-CN' })
+        await settings(page, 'zh-CN')
+        await goSection(page, 's-sleep')
+        const S = page.locator('#s-sleep')
+        await S.locator('.sleep-night').waitFor()
+        const bed = w > 900 ? '00:40' : '01:10'
+        await call('POST', '/api/messages', { text: `以后每天晚点睡吧 [mock:tool:set_bedtime][mock:args:{"bed":"${bed}","wake":"09:20","scope":"always"}]`, images: [] })
+        const shown = await page.waitForFunction(b => document.querySelector('#s-sleep input[type="time"]')?.value === b, bed, { timeout: 20000 }).then(() => true, () => false)
+        check(shown, `${label}：她在聊天里答应以后 ${bed} 睡，开着的设置页马上变成 ${bed}（「${await text(S.locator('.sleep-night'))}」）`)
+        check(await S.locator('.sleep-src').count() === 1 && (await text(S.locator('.sleep-src'))) === tFor('zh-CN', '这是你在聊天里让她改的。'), `${label}：写着是在聊天里改的`)
+        await shot(page, `real-${w}-sleep-from-chat`)
+        await layout(page, label + ' 作息')
+        await feedSteps(page, `real-${w}`, 'zh-CN', label, narrow)
+        await page.context().close()
+      }
+    } catch (e) { check(false, `真服务器：没走完：${e?.stack || e}`) }
+    await vite.close().catch(() => {})
+    delete process.env.OPENFISH_API
+    await srv.stop(); await mock.close()
+    rmSync(base, { recursive: true, force: true })
   }
 } finally {
   await browser.close()
