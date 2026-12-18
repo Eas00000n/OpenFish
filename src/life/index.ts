@@ -181,6 +181,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   const where = (t: number): { plan: DayPlan; block: Block } => {
     let plan = planFor(dayKey(t))
     if (t < plan.wake) plan = planFor(prevKey(plan.key))
+    else if (t >= plan.nextWake) plan = planFor(keyAfter(plan.key)) // she gets up before 05:00, when dayKey still names the day before
     const block = plan.blocks.find(b => t >= b.start && t < b.end) ?? plan.blocks.at(-1)!
     return { plan, block }
   }
@@ -265,7 +266,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     } else if (busyWith) { activity = 'game_pc'; text = tl('在电脑前帮{U}干活', { U: U() }); since = t }
     else if (asleep) { activity = 'sleep'; text = nap ? tl('在睡午觉') : tl('在睡觉') }
     else if (block.asleep) {
-      const night = new Date(t).getHours() < 7 || new Date(t).getHours() >= 22
+      const night = !nap && block.end - t > HOUR // her own night, whatever the clock says (day-sleepers too); the last hour before her wake is just early
       activity = night && !nap ? 'grumpy' : 'wake'; text = night && !nap ? tl('被吵醒了，迷迷糊糊的') : tl('刚被叫醒'); since = S.wokeAt
     } else if (chatting) { activity = 'phone'; text = tl('在跟{U}聊天', { U: U() }); since = Math.max(S.lastUserTs, S.lastPetTs) }
     const outfit = outfitNow()
@@ -401,7 +402,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     if (act) { S.nextProAt = t + (10 + rand() * 20) * MIN; save(); return } // she is already talking while she watches
     const level = (app.config.get().human?.proactive ?? 'normal') as Level
     const { plan, block } = where(t)
-    const window: [number, number] = [Math.max(plan.wake + 45 * MIN, at(plan.key, 9 * 60)), Math.min(plan.sleep - 45 * MIN, at(plan.key, 22 * 60 + 30))]
+    const window = plan.window // 45 min after her wake to 45 min before bed, within her own day hours (day.ts)
     const history = proLog().filter(h => h.ts > t - 30 * DAY)
     const why = gate({ now: t, level, asleep: isAsleep(t), window, dayStart: plan.wake, lastUserTs: S.lastUserTs, lastPetTs: S.lastPetTs,
       history, optedOut: S.optedOut, crisisAt: S.crisisAt })
