@@ -20,6 +20,7 @@ import { userSticker } from './stickers.ts'
 import { handleLifeApi } from '../life/http.ts'
 import { tokenStats } from '../stats/http.ts'
 import { handleWeatherApi } from '../weather/http.ts'
+import { handleChannelsApi } from '../channels/http.ts'
 
 const WEB_DIST = resolve(fileURLToPath(new URL('../../web/dist', import.meta.url)))
 const WEB_PUBLIC = resolve(fileURLToPath(new URL('../../web/public', import.meta.url)))
@@ -540,6 +541,17 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         if (seg.length > 3) break
         const wid = seg[1] === 'wardrobe' ? 'wardrobe' : id
         const out = await handleWeatherApi(pet(), { method: m, id: wid, query: q, body: m === 'GET' ? {} : await json(req) })
+        if (out === undefined) break
+        return send(res, 200, out)
+      }
+      // chat apps: Telegram / QQ / WeChat per pet (src/channels/http.ts)
+      case 'GET /api/channels':
+      case 'GET /api/channels/:id':
+      case 'PUT /api/channels/:id':
+      case 'POST /api/channels/:id':
+      case 'DELETE /api/channels/:id': {
+        const petId = q.get('pet') || hub.defaultPet() || 'main'
+        const out = await handleChannelsApi(hub, petId, { method: m, seg: seg.slice(2).map(decodeURIComponent), query: q, body: m === 'GET' || m === 'DELETE' ? {} : await json(req) })
         if (out === undefined) break
         return send(res, 200, out)
       }

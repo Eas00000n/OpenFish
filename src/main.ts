@@ -8,6 +8,7 @@ import { createTools } from './tools/index.ts'
 import { createLife } from './life/index.ts'
 import { createSkills } from './skills/index.ts'
 import { createRooms } from './rooms/index.ts'
+import { createChannels } from './channels/manager.ts'
 import { getWeather } from './weather/index.ts'
 import { createWardrobe } from './weather/wardrobe.ts'
 import { createHub, type CoreHub, type PetHandle } from './core/hub.ts'
@@ -104,11 +105,19 @@ export async function startOpenFish(o: StartOptions = {}): Promise<Started> {
   } catch (e) {
     hub.log('main', '群聊模块启动失败', e)
   }
+  // chat apps (Telegram / QQ / WeChat): bots of every pet, started from <home>/channels.json
+  let channels: Awaited<ReturnType<typeof createChannels>> | null = null
+  try {
+    channels = await createChannels(hub)
+  } catch (e) {
+    hub.log('main', '聊天软件模块启动失败', e)
+  }
   const app = hub.pet(hub.defaultPet())
   let srv
   try {
     srv = await startServer(hub, o.port !== undefined ? { port: o.port } : {})
   } catch (e) {
+    await channels?.shutdown().catch(() => {})
     await hub.rooms?.shutdown().catch(() => {})
     await hub.shutdown()
     const code = (e as NodeJS.ErrnoException).code
@@ -120,6 +129,7 @@ export async function startOpenFish(o: StartOptions = {}): Promise<Started> {
     (stopped ??= (async () => {
       hub.log('main', '关闭')
       try {
+        await channels?.shutdown().catch((e) => hub.log('main', '关聊天软件出错', e))
         await hub.rooms?.shutdown().catch((e) => hub.log('main', '关群聊出错', e))
         await srv.close()
         await hub.shutdown()
