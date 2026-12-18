@@ -110,7 +110,8 @@ export function createAgent(app: App): CoreAgent {
       } finally {
         busy = false
         // a message that came while she was busy (greeting, compacting) found the queue taken: answer it now
-        if (pending.length && !closed && !timer) schedule()
+        // (not after a failed turn: that waits for the next message or a settings change, as before)
+        if (pending.length && !closed && !timer && !stalled && llm.hasKey()) schedule()
       }
     })
     chain = run.catch(() => {})
