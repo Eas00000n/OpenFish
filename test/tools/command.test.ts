@@ -18,7 +18,9 @@ test('runs in the workspace, always asks, returns exit code', async () => {
   const hi = unix || /^zh/i.test(Intl.DateTimeFormat().resolvedOptions().locale) ? '你好' : 'hello'
   let r = await t.run('run_command', { command: unix ? `pwd; echo ${hi}` : `cd & echo ${hi}` })
   assert.ok(!r.isError, r.text)
-  assert.ok(r.text.includes(fs.realpathSync(t.ws)) && r.text.includes(hi), r.text)
+  // Windows: the temp folder may come as a short 8.3 name (RUNNER~1); cmd prints the long one
+  const ws = unix ? fs.realpathSync(t.ws) : fs.realpathSync.native(t.ws).toLowerCase()
+  assert.ok((unix ? r.text : r.text.toLowerCase()).includes(ws) && r.text.includes(hi), r.text)
   r = await t.run('run_command', { command: 'exit 3' })
   assert.ok(r.isError && /退出码 3/.test(r.text))
 })
