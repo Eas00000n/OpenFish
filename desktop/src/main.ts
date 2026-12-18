@@ -560,7 +560,11 @@ ipcMain.on('shell:theme', (e, theme: string, pref: string | null) => {
   state.theme = theme
   state.themePref = pref
   win?.setBackgroundColor(BG[theme])
-  if (win32) win?.setTitleBarOverlay(captionNow())
+  if (win32 && win) {
+    const c = captionNow()
+    win.setTitleBarOverlay(c)
+    log(`标题栏按钮换成 ${theme}（${c.color}）`)
+  }
   saveState()
 })
 ipcMain.handle('shell:login:get', (e) => fromUs(e) && openAtLoginNow())
@@ -773,16 +777,23 @@ async function findOtherInstance(home: string): Promise<{ pid?: number; port?: n
     }
     return { pid: pids[0] }
   }
-  // Windows: no lsof. SQLite keeps a -shm file while the database is open; if it exists, ask the configured port.
-  if (!existsSync(db + '-shm')) return null
+  // Windows: no lsof. SQLite keeps a -shm file while a database is open; if one exists, ask the configured port.
+  const shm = dbs.filter((f) => existsSync(f + '-shm'))
+  if (!shm.length) {
+    log(`没有别的 OpenFish 开着这份数据（${dbs.map((f) => f.slice(home.length + 1)).join('、')} 都没有 -shm）`)
+    return null
+  }
   let port = 5210
   try {
     port = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).server?.port ?? port
   } catch {}
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/api/boot`, { signal: AbortSignal.timeout(1500) })
+    const r = await fetch(`http://127.0.0.1:${port}/api/boot`, { signal: AbortSignal.timeout(2500) })
     if (r.ok && 'onboarded' in ((await r.json()) as object)) return { port }
-  } catch {}
+    log(`数据库开着（${shm.length} 个 -shm），端口 ${port} 回了 ${r.status}`)
+  } catch (e) {
+    log(`数据库开着（${shm.length} 个 -shm），端口 ${port} 没回`, String((e as Error)?.message ?? e))
+  }
   return null
 }
 

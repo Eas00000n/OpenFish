@@ -173,7 +173,7 @@ test('recall: coverage, precision, quiet on chit-chat, fast and without the mode
   assert.ok(coverage >= 0.9, 'coverage ' + coverage)
   assert.ok(precision >= 0.7, 'precision ' + precision)
   assert.ok(silence >= 0.9, 'silence ' + silence)
-  assert.ok(ms < 25, ms + ' ms')
+  assert.ok(ms < (process.env.CI ? 60 : 25), ms + ' ms') // shared CI runners (2 slow cores) take about twice as long
   assert.equal(S.llm.n, calls, 'no LLM call during recall')
 })
 

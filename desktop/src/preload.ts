@@ -24,6 +24,28 @@ function mark() {
 }
 if (!mark()) document.addEventListener('readystatechange', mark, { once: true })
 
+// Windows: the title bar is drawn here, on every page of the window (first run, chat, error pages alike): a strip in the
+// theme's colours that the window can be dragged by; the minimize / maximize / close buttons sit on its right end
+// (main.ts CAPTION, same colours). It hangs off <html>, outside the page's React tree.
+function titleBar() {
+  if (document.getElementById('openfish-titlebar')) return
+  const bar = document.createElement('div')
+  bar.id = 'openfish-titlebar'
+  bar.setAttribute('aria-hidden', 'true')
+  bar.textContent = 'OpenFish'
+  bar.style.cssText = [
+    'position:fixed', 'top:0', 'left:0', 'right:0', 'height:32px', 'box-sizing:border-box', 'padding:0 0 0 12px', 'margin:0',
+    'font:12px/31px "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif', 'color:var(--text-2,#888)',
+    'background:var(--surface,transparent)', 'border-bottom:1px solid var(--line,transparent)', 'user-select:none',
+    '-webkit-app-region:drag', 'z-index:86', // over the group sheet (80) and the new-egg layer (85), under dialogs (90)
+  ].join(';')
+  document.documentElement.appendChild(bar)
+}
+if (win32) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', titleBar, { once: true })
+  else titleBar()
+}
+
 // The tray or a notification asks to show one chat: the page follows #pet=<id> / #room=<id>.
 ipcRenderer.on('shell:open', (_e, hash: unknown) => {
   if (typeof hash === 'string' && /^#(pet|room)=[\w%-]+$/.test(hash)) location.hash = hash

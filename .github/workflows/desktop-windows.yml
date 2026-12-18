@@ -53,17 +53,22 @@ jobs:
           "安装包：$($exe.Name)，$([math]::Round($exe.Length / 1MB, 1)) MB"
           $p = Start-Process -FilePath $exe.FullName -ArgumentList '/S' -PassThru -Wait
           "安装程序退出码 $($p.ExitCode)"
-          $dir = Join-Path $env:LOCALAPPDATA 'Programs\OpenFish'
-          for ($i = 0; $i -lt 60 -and -not (Test-Path "$dir\OpenFish.exe"); $i++) { Start-Sleep 1 }
+          $key = $null
+          for ($i = 0; $i -lt 60 -and -not $key; $i++) {
+            $key = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object DisplayName -like 'OpenFish*'
+            if (-not $key) { Start-Sleep 1 }
+          }
+          if (-not $key) { throw '“应用”列表里没有 OpenFish（当前用户）' }
+          # the folder the uninstaller sits in: "C:\...\Uninstall OpenFish.exe" /currentuser
+          $dir = Split-Path ($key.UninstallString -replace '^"([^"]+)".*$', '$1')
+          if (-not $dir.StartsWith($env:LOCALAPPDATA)) { throw "没有装在用户自己的文件夹里：$dir" }
           if (-not (Test-Path "$dir\OpenFish.exe")) { throw "没装上：$dir" }
           if (Test-Path "$dir\resources\helper") { throw 'Windows 版不该带 Mac 的屏幕助手' }
           $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'OpenFish.lnk'
           $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'OpenFish.lnk'
           if (-not (Test-Path $desktop)) { throw "桌面没有快捷方式：$desktop" }
           if (-not (Test-Path $menu)) { throw "开始菜单没有快捷方式：$menu" }
-          $key = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object DisplayName -eq 'OpenFish'
-          if (-not $key) { throw '“应用”列表里没有 OpenFish（当前用户）' }
-          "装在 $dir；桌面、开始菜单都有快捷方式；卸载项：$($key.UninstallString)"
+          "装在 $dir（$($key.DisplayName) $($key.DisplayVersion)）；桌面、开始菜单都有快捷方式；卸载项：$($key.UninstallString)"
           "OPENFISH_DIR=$dir" >> $env:GITHUB_ENV
           Get-ChildItem $dir | Format-Table Name, Length
       - name: 检查装好的程序（模拟模型）
@@ -123,6 +128,8 @@ jobs:
         if: success() || failure()
         with:
           name: screenshots
-          path: ${{ runner.temp }}/shots/
+          path: |
+            ${{ runner.temp }}/shots/
+            ${{ runner.temp }}/*/home/logs/
           if-no-files-found: warn
           retention-days: 14

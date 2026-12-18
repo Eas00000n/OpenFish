@@ -46,7 +46,7 @@ await api('POST', `/api/rooms/${room.id}/read`)
 // window hidden: unread of non-muted pets counts on the badge, a muted one does not
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
 await sleep(500)
-check((await badgeOf(app)) === 0, 'badge 0 after reading everything')
+check(await waitFor(async () => (await badgeOf(app)) === 0, 8000), 'badge 0 after reading everything (' + (await badgeOf(app)) + ')')
 await api('PATCH', '/api/pets/' + ids[2], { muted: true })
 await api('POST', '/api/messages?pet=' + ids[1], { text: '在吗' })
 await api('POST', '/api/messages?pet=' + ids[2], { text: 'hey' })
@@ -54,6 +54,8 @@ await waitFor(async () => (await api('GET', '/api/pets')).json.filter((p) => p.u
 await sleep(1500)
 const pets = (await api('GET', '/api/pets')).json
 const rooms = (await api('GET', '/api/rooms')).json
+const want0 = pets.filter((p) => !p.muted).reduce((n, p) => n + p.unread, 0) + rooms.filter((r) => !r.muted).reduce((n, r) => n + r.unread, 0)
+await waitFor(async () => (await badgeOf(app)) === want0, 8000) // the shell hears about unread a moment later than the API
 const badge = await badgeOf(app)
 const want = pets.filter((p) => !p.muted).reduce((n, p) => n + p.unread, 0) + rooms.filter((r) => !r.muted).reduce((n, r) => n + r.unread, 0)
 check(badge > 0 && badge === want && pets.find((p) => p.muted).unread > 0, `badge ${badge} = unread of non-muted pets and groups (${pets.map((p) => p.profile?.name + ':' + p.unread + (p.muted ? '(muted)' : '')).join(' ')}, group ${rooms[0].unread})`)

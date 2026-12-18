@@ -236,7 +236,7 @@ export function fileTools(app: App, guard: Guard): Tool[] {
           if (!e.isFile()) continue
           scanned++
           if (nameRe && !nameRe.test(e.name)) continue
-          const rel = path.relative(r.real, full)
+          const rel = path.relative(r.real, full).split(path.sep).join('/') // the same on Windows (it takes / too)
           if (!contentRe) {
             hits.push(rel)
           } else {

@@ -69,6 +69,7 @@ await sleep(1500)
 const afterBack = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getURL())
 check(!canBack && afterBack.startsWith(url1.replace(/\/$/, '')), `页面载入后退不回加载页（能后退 ${canBack}，后退两次以后在 ${afterBack}）`)
 await page.screenshot({ path: join(shots, '1-first-run.png') })
+if (win32) check(await page.evaluate(() => !!document.getElementById('openfish-titlebar')), 'Windows：第一次打开的页面上也有标题栏（能拖动窗口）')
 screenShot(join(shots, '1-first-run-screen.png'))
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1004, 707))
 await sleep(800)
@@ -113,17 +114,22 @@ const look = async (theme, name) => {
 if (win32) await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.showInactive(); w.moveTop() }) // in front for the screen pictures
 await look('light', '2a-chat-light')
 const chrome = await page.evaluate(() => {
-  const strip = document.querySelector('.shell-drag')
+  const strip = document.getElementById('openfish-titlebar') ?? document.querySelector('.shell-drag')
   const cs = strip ? getComputedStyle(strip) : null
   return { platform: document.documentElement.dataset.platform, inset: getComputedStyle(document.documentElement).getPropertyValue('--titlebar-inset').trim(), strip: cs ? [cs.display, cs.height, cs.backgroundColor] : null, font: getComputedStyle(document.body).fontFamily.slice(0, 60) }
 })
 console.log('  窗口顶部', JSON.stringify(chrome))
 if (win32) {
-  check(chrome.inset === '32px' && chrome.strip?.[0] === 'block' && chrome.strip?.[1] === '32px', 'Windows：页面自己画了 32px 的标题栏，窗口按钮在它上面 ' + JSON.stringify(chrome.strip))
+  check(chrome.inset === '32px' && chrome.strip?.[0] === 'block' && chrome.strip?.[1] === '32px' && chrome.strip?.[2] === 'rgb(247, 247, 246)', 'Windows：窗口自己画了 32px 的标题栏，窗口按钮在它上面 ' + JSON.stringify(chrome.strip))
   const overlay = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMenuBarVisible())
   check(overlay === false, 'Windows：没有灰色的系统菜单栏')
 }
 await look('dark', '2b-chat-dark')
+if (win32) {
+  const { readFileSync } = await import('node:fs')
+  const lines = readFileSync(join(home, 'logs/desktop.log'), 'utf8').split('\n').filter((l) => l.includes('标题栏按钮'))
+  check(lines.some((l) => l.includes('dark')), 'Windows：换深色时窗口按钮也跟着换 ' + lines.slice(-2).join(' | '))
+}
 await look('navy', '2c-chat-navy')
 await look('light', '2d-light-again')
 const settingsBtn = page.locator('.nav .nav-btn').filter({ hasText: /设置|Settings/ }).first()

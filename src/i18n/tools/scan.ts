@@ -46,7 +46,7 @@ function propName(n: ts.PropertyName): string {
 export function scan(root: string, opts: { skipFiles?: (rel: string) => boolean } = {}): ScanResult {
   const keys: Key[] = [], naked: Naked[] = [], promptFiles: string[] = []
   for (const abs of listFiles(root)) {
-    const file = relative(root, abs)
+    const file = relative(root, abs).split('\\').join('/') // the same keys on Windows
     if (file.startsWith('src/i18n/') || opts.skipFiles?.(file)) continue
     const src = readFileSync(abs, 'utf8')
     if (/^\/\/ i18n-prompts:/m.test(src.slice(0, 2000))) { promptFiles.push(file); continue }
