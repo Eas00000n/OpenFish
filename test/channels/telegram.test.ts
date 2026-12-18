@@ -310,6 +310,9 @@ test('Telegram: a wrong token shows a plain status and is not retried in a tight
     assert.equal((await api('PUT', '/api/channels/telegram?pet=main', { config: { token } })).status, 200)
     const info = await waitFor(async () => { const j = (await api('GET', '/api/channels/telegram?pet=main')).json; return j.state === 'error' ? j : null }, 10_000)
     assert.match(info.text, /token 不对/)
+    // read after a language switch: the status in the page's language now, not the one it had when it happened
+    assert.match((await api('GET', '/api/channels/telegram?pet=main&lang=en')).json.text, /^Telegram says this token is wrong/)
+    assert.match((await api('GET', '/api/channels/telegram?pet=main&lang=zh-TW')).json.text, /token 不對/)
     const n = fake.requests
     await sleep(1500)
     assert.ok(fake.requests - n <= 4, `retried ${fake.requests - n} times`)

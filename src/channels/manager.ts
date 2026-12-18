@@ -11,7 +11,7 @@ import { ChannelError } from './types.ts'
 import { openChannelStore, newRec, type AccountRec, type ChannelStore } from './store.ts'
 import { loadDefinitions } from './registry.ts'
 import { channelHttp, parseProxy } from './net.ts'
-import { getLang, tFor } from '../i18n/index.ts'
+import { getLang, relang, tFor } from '../i18n/index.ts'
 import { maskKey, isMasked } from '../core/config.ts'
 import { readFileRef, saveFile, sniffImage } from '../core/files.ts'
 import { STICKERS } from '../life/presets/index.ts'
@@ -164,7 +164,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
     }
     const isConf = configured(def, r)
     let state: ChannelState = a?.state ?? 'off'
-    let text = a?.text ?? ''
+    let text = relang(a?.text ?? '', lang) // saved in the language of the moment it happened
     if (setup.unavailable) (state = 'unavailable'), (text = setup.unavailable)
     else if (!isConf) (state = 'off'), (text = tFor(lang, '还没设置'))
     else if (r && !r.enabled) (state = 'off'), (text = tFor(lang, '已关掉'))

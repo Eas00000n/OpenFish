@@ -79,6 +79,20 @@ export function tFor(lang: Lang, zh: string, vars?: Vars): string {
   const e = dicts[lang][zh]
   return fill(e === undefined ? zh : pick(e, lang, vars), vars)
 }
+let back: Map<string, string> | null = null
+let backAreas = -1
+/** A finished sentence (no {vars}) kept in one language, said again in another: a status saved while the page was
+ *  in English and read after a switch to Chinese. Text that is not a known sentence comes back unchanged. */
+export function relang(text: string, lang: Lang): string {
+  if (!text) return text
+  if (!back || backAreas !== serverAreas.length) {
+    back = new Map()
+    backAreas = serverAreas.length
+    for (const l of ['en', 'zh-TW'] as const) for (const [zh, e] of Object.entries(dicts[l])) if (typeof e === 'string' && !zh.includes('{')) back.set(e, zh)
+  }
+  const zh = back.get(text) ?? text
+  return zh.includes('{') ? text : tFor(lang, zh)
+}
 /** Text in the current UI language. */
 export function t(zh: string, vars?: Vars): string { return tFor(current, zh, vars) }
 /** Marks a string as a key that is translated later with t(variable), e.g. in a list of labels. Returns it unchanged. */
