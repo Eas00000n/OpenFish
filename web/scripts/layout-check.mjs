@@ -11,66 +11,32 @@
 //   node web/scripts/layout-check.mjs http://localhost:5273/   checks a page that is already running
 //   QUICK=1 ...    one theme and one text size per window size; MAX_FAIL=n stops after n problems (default 40)
 //   LANGS=en,zh-TW ...   page languages to check (default: zh-CN, zh-TW and en, one after the other)
-//   ONLY=chats | ONLY=settings   run one of the two walks (default both)
+//   ONLY=chats | ONLY=settings | ONLY=hatch   run one part only (default all three)
+// At the end it runs hatch-check.mjs: more pets made through the UI against a real server (its own data folder and
+// the mock model), and the crash card. Its result counts here too.
 // With its own server the mock runs with MOCK_PETS=many (several pets with long names and a group) unless set.
 // Playwright is not a dependency of the web UI: playwright-core is taken from the desktop app's devDependencies
 // (npm --prefix desktop install), or from anywhere Node can find it. The browser is Playwright's Chromium, the
 // installed Google Chrome, or the one in CHROME_PATH.
-import { createRequire } from 'node:module'
-import { existsSync, readdirSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
+import { launch, loadPlaywright, root, startVite } from './browser.mjs'
 
-const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const root = resolve(web, '..')
-
-function loadPlaywright() {
-  for (const from of [join(web, 'package.json'), join(root, 'package.json'), join(root, 'desktop/package.json')]) {
-    for (const name of ['playwright-core', 'playwright']) {
-      try { return createRequire(from)(name) } catch { /* next */ }
-    }
-  }
-  return null
+const ONLY = process.env.ONLY || ''
+/** hatch-check.mjs in its own process: it runs a real server, and its own Vite pointed at it. */
+function hatchCheck() {
+  console.log('\n— 孵化检查（hatch-check.mjs）—')
+  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', join(root, 'web/scripts/hatch-check.mjs')], { stdio: 'inherit' })
+  return r.status === 0
 }
-
-async function launch(chromium) {
-  const tries = []
-  if (process.env.CHROME_PATH) tries.push({ executablePath: process.env.CHROME_PATH })
-  tries.push({}, { channel: 'chrome' })
-  const cache = join(homedir(), process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright')
-  if (existsSync(cache)) {
-    for (const d of readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort().reverse()) {
-      for (const exe of [
-        'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-        'chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-        'chrome-linux/chrome', 'chrome-linux64/chrome', 'chrome-win/chrome.exe', 'chrome-win64/chrome.exe',
-      ]) if (existsSync(join(cache, d, exe))) tries.push({ executablePath: join(cache, d, exe) })
-    }
-  }
-  let last
-  for (const t of tries) {
-    try { return await chromium.launch(t) } catch (e) { last = e }
-  }
-  throw last
-}
+if (ONLY === 'hatch') process.exit(hatchCheck() ? 0 : 1)
 
 async function startServer() {
   process.env.MOCK_PETS ??= 'many'
-  const { createServer } = await import(createRequire(join(web, 'package.json')).resolve('vite'))
-  const server = await createServer({ root: web, configFile: join(web, 'vite.config.ts'), logLevel: 'error', server: { port: 0, host: '127.0.0.1', strictPort: false, watch: null, hmr: false } })
-  // no file watching: an edit anywhere in the repo while the check runs (src/life, the mock, …) would restart Vite and
-  // reload the page mid-step, which showed up as a made-up failure such as 「没有导航栏」
-  await server.listen()
-  const addr = server.httpServer.address()
-  return { url: `http://127.0.0.1:${addr.port}/`, close: () => server.close() }
+  return startVite()
 }
 
 const pw = loadPlaywright()
-if (!pw) {
-  console.error('没找到 playwright-core。先运行 npm --prefix desktop install，或者 npm i -g playwright-core。')
-  process.exit(2)
-}
 
 const { tFor } = await import(join(root, 'src/i18n/index.ts'))
 const LANGS = (process.env.LANGS || 'zh-CN,zh-TW,en').split(',').map(s => s.trim()).filter(Boolean)
@@ -314,8 +280,8 @@ try {
     await Promise.all(VIEWPORTS.map(async vp => {
       const ctx = await browser.newContext({ viewport: { width: vp[0], height: vp[1] }, colorScheme: 'dark', reducedMotion: 'no-preference', locale: lang })
       for (const theme of THEMES) for (const size of SIZES) {
-        if (process.env.ONLY !== 'settings') await chats(ctx, vp, theme, size, lang)
-        if (process.env.ONLY !== 'chats') await combo(ctx, vp, theme, size, lang)
+        if (!ONLY || ONLY === 'chats') await chats(ctx, vp, theme, size, lang)
+        if (!ONLY || ONLY === 'settings') await combo(ctx, vp, theme, size, lang)
       }
       await ctx.close()
     }))
@@ -325,4 +291,5 @@ try {
   await own?.close()
 }
 console.log(`${failures ? '✗' : '✓'} ${steps} 步检查，${failures} 处不对，用了 ${Math.round((Date.now() - t0) / 1000)} 秒`)
-process.exit(failures ? 1 : 0)
+const hatchOk = ONLY ? true : hatchCheck()
+process.exit(failures || !hatchOk ? 1 : 0)

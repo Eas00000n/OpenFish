@@ -151,11 +151,11 @@ function Shell() {
     started.current = true
   }, [])
   useEffect(() => { if (desktop && !view) openPet(petId) }, [desktop, view])
-  // phone: the back button leaves a conversation for the list
+  // phone: the back button leaves a conversation for the list (not while an egg hatches on top: back cancels that first)
   useEffect(() => {
-    if (desktop || !many || !view) return
+    if (desktop || !many || !view || hatching) return
     return onBack(closeView)
-  }, [desktop, many, view?.kind, view?.id])
+  }, [desktop, many, view?.kind, view?.id, hatching])
 
   const shown: Tab = desktop && tab === 'live' ? 'chat' : tab
   const tabs = desktop ? TABS.filter(x => x[0] !== 'live') : TABS
