@@ -1,5 +1,6 @@
 // What the desktop tests need to know about the system they run on (macOS or Windows): where the packaged app's
-// executable is, which processes belong to it, how to ask it to quit, and (Windows CI only) a picture of the whole screen.
+// executable is, which processes belong to it, how to ask it to quit, and (Windows only) pictures: of the whole screen on CI,
+// of our own windows only on someone's own PC (OPENFISH_SHOT_ROOT, set by scripts/win-lan-remote.mjs).
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -42,11 +43,48 @@ export async function quitApp(child, exe, env, appPath) {
   for (let i = 0; i < 80 && appPids(appPath).length; i++) await sleep(250)
 }
 
-/** Windows CI: a picture of the whole screen (window frame, taskbar, tray). Elsewhere nothing: never someone's real Mac. */
+// OPENFISH_SHOT_ROOT=<folder> (the LAN build on someone's own PC): only the windows of programs inside that folder, each
+// drawn by itself (PrintWindow), so nothing else on that person's screen ends up in a picture.
+const WINDOWS_OF = `Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class OfWin {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+}
+'@`
+
+/** Windows: a picture of the whole screen (window frame, taskbar, tray) on CI, or of our own windows only (OPENFISH_SHOT_ROOT).
+ * Elsewhere nothing: never someone's real Mac. */
 export function screenShot(file) {
   if (!win32) return false
   mkdirSync(dirname(file), { recursive: true })
+  const only = process.env.OPENFISH_SHOT_ROOT
   try {
+    if (only) {
+      const n = ps(`Add-Type -AssemblyName System.Drawing
+${WINDOWS_OF}
+$ids = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(${psq(resolve(only) + '\\')}, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { [uint32]$_.ProcessId })
+$hs = New-Object System.Collections.ArrayList
+[void][OfWin]::EnumWindows({ param($h, $l) if ([OfWin]::IsWindowVisible($h)) { $p = [uint32]0; [void][OfWin]::GetWindowThreadProcessId($h, [ref]$p); if ($ids -contains $p) { [void]$hs.Add($h) } }; $true }, [IntPtr]::Zero)
+$i = 0
+foreach ($h in $hs) {
+  $r = New-Object OfWin+RECT; [void][OfWin]::GetWindowRect($h, [ref]$r)
+  $w = $r.R - $r.L; $t = $r.B - $r.T
+  if ($w -lt 80 -or $t -lt 80) { continue }
+  $bmp = New-Object System.Drawing.Bitmap $w, $t
+  $g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc(); [void][OfWin]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc)
+  $f = ${psq(file)}; if ($i) { $f = $f -replace '\.png$', "-$i.png" }
+  $bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $i++
+}
+$i`).trim()
+      console.log(`  截图（只截自己的窗口，${n} 个）${file}`)
+      return Number(n) > 0
+    }
     ps(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
 $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
