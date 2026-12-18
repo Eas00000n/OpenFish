@@ -183,7 +183,7 @@ To see how much you've spent: "Stats" on the left shows how many tokens you used
 
 ### Everyday use
 
-- **She's still there when you close the window.** She stays awake in the background and comes to find you when it's time. To open her again, click the little whale in the menu bar at the top right of the screen on a Mac, or the little whale in the system tray at the bottom right on Windows (it may be hidden under the `^`). The little whale's menu also has "Pause her messages to you", "Open at Login" and "Quit OpenFish".
+- **She's still there when you close the window.** She stays awake in the background and comes to find you when it's time. To open her again, click the little whale in the menu bar at the top right of the screen on a Mac, or the little whale in the system tray at the bottom right on Windows (it may be hidden under the `^`). The little whale's menu (on Windows, right-click it) also has "Pause her messages to you", "Open at Login" and "Quit OpenFish".
 - **Scroll Douyin, browse Bilibili**: tap "Send her to…" next to the message box.
 - **Chat on your phone**: Settings → Pair a phone.
 - **Chat in Telegram / QQ / WeChat**: Settings → Chat apps. Each card explains how to connect. In mainland China, Telegram usually needs a proxy.
@@ -204,7 +204,7 @@ Everything is in a folder called `.openfish` on your computer:
 - Mac: `.openfish` in your home folder (it's a hidden folder; press Command + Shift + . (period) in Finder to see it)
 - Windows: `C:\Users\<your user name>\.openfish`
 
-The easiest way to find it: little whale menu → "Open Data Folder". When you move to a new computer, copy this whole folder to the same place on the new one.
+The easiest way to find it: "Help" → "Open Data Folder" in the menu bar (on a Mac the menu bar is at the top of the screen; on Windows, press Alt in the window to make it appear). When you move to a new computer, copy this whole folder to the same place on the new one.
 
 ### Uninstall
 
@@ -234,7 +234,7 @@ Uninstalling only removes the app. Her chats and memories stay in the `.openfish
 - Phone can't connect: your phone and computer need to be on the same Wi-Fi; in "Settings → Pair a phone" on the computer, phones must be allowed to connect; don't let the computer go to sleep; if the computer asks about the firewall, click allow. Office and school Wi-Fi sometimes stops devices from connecting to each other. Try your phone's hotspot instead.
 - Telegram can't connect: it usually needs a proxy. Turn on your proxy app, or enter a proxy address under "Advanced" on the Telegram card.
 
-**Still not working?** Quit OpenFish and open it again. You can also just ask her "it won't open, what do I do?" and she'll look it up in her manual and tell you. If that doesn't help, report it through the issue tracker below. "Open Logs Folder" in the little whale's menu shows you where the logs are.
+**Still not working?** Quit OpenFish and open it again. You can also just ask her "it won't open, what do I do?" and she'll look it up in her manual and tell you. If that doesn't help, report it through the issue tracker below. "Open Logs Folder" under "Help" in the menu bar shows you where the logs are.
 
 ---
 
