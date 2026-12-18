@@ -2,7 +2,8 @@
 // fake clock, session expiry, reconnect, secrets. No real WeChat account is involved.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { channelHttp } from '../../src/channels/net.ts'
+import { channelHttp, parseProxy } from '../../src/channels/net.ts'
+import { startFakeProxy } from './fake-telegram.ts'
 import type { ChannelContext, ChannelQr, ChannelState, InboundEvent } from '../../src/channels/types.ts'
 import { ChannelError } from '../../src/channels/types.ts'
 import { createWechat, PER_TOKEN, WINDOW_MS } from '../../src/channels/wechat/adapter.ts'
@@ -25,7 +26,7 @@ interface Harness {
 const open: (() => Promise<void>)[] = []
 after(async () => { for (const c of open) await c() })
 
-async function harness(f?: FakeWechat): Promise<Harness> {
+async function harness(f?: FakeWechat, proxy?: string): Promise<Harness> {
   f ??= await startFakeWechat({ hold: 150 })
   const ac = new AbortController()
   const state = new Map<string, unknown>()
@@ -47,8 +48,8 @@ async function harness(f?: FakeWechat): Promise<Harness> {
     setStatus: (s, text) => { h.statuses.push({ state: s, text: text ?? '' }) },
     setQr: (q) => { h.qrs.push(q) },
     emit: (e) => { h.events.push(e) },
-    http: (url, o) => channelHttp(url, { ...o, signal: o?.signal ? AbortSignal.any([o.signal, ac.signal]) : ac.signal }, null),
-    proxy: () => null,
+    http: (url, o) => channelHttp(url, { ...o, signal: o?.signal ? AbortSignal.any([o.signal, ac.signal]) : ac.signal }, proxy ? parseProxy(proxy) : null),
+    proxy: () => (proxy ? parseProxy(proxy) : null),
     log: (msg, extra) => { h.logs.push(msg + ' ' + (extra === undefined ? '' : JSON.stringify(extra))) },
     lang: () => 'zh-CN',
     endpoint: f.url,
@@ -353,4 +354,26 @@ test('the bot token never shows up in logs, statuses, QR pictures, events or err
   const all = JSON.stringify([h.logs, h.statuses, h.qrs, h.events, errs])
   assert.ok(!all.includes(BOT_TOKEN))
   assert.ok(!all.includes('S3cr3t'))
+})
+
+test('the proxy field carries every request: login, polling, pictures both ways', async () => {
+  const proxy = await startFakeProxy()
+  open.push(() => proxy.close())
+  const h = await harness(undefined, proxy.url)
+  const ad = createWechat(h.ctx, FAST)
+  await ad.start()
+  h.f.qrStatuses.push((u: string) => fixtureConfirmed(u))
+  await ad.startLogin!()
+  await h.waitFor(() => h.last()?.state === 'ok')
+  const key = Buffer.from('0f1e2d3c4b5a69788796a5b4c3d2e1f0', 'hex')
+  h.f.files.set('p', enc(PNG, key))
+  h.f.push({ ...fixtureText('', { id: '80' }), item_list: [{ type: 2, image_item: { aeskey: key.toString('hex'), media: { encrypt_query_param: 'p' } } }] })
+  await h.waitFor(() => h.events.length === 1)
+  await ad.sendImage(OWNER, { data: PNG, mime: 'image/png', name: 'a.png' })
+  await ad.stop()
+  await new Promise((r) => setTimeout(r, 50))
+  assert.ok(h.f.reqs.length > 5)
+  assert.equal(proxy.count, h.f.reqs.length) // nothing went around it
+  for (const p of ['/ilink/bot/get_bot_qrcode', '/ilink/bot/get_qrcode_status', '/ilink/bot/getupdates', '/c2c/download', '/ilink/bot/getuploadurl', '/c2c/upload', '/ilink/bot/sendmessage'])
+    assert.ok(h.f.reqs.some((r) => r.path === p), p)
 })
