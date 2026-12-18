@@ -151,9 +151,9 @@ test('QR login: the whole login times out on the clock; a redirect to a foreign 
   await ad.stop()
 })
 
-test('QR login: digits asked on the phone end the login with a plain sentence (no box for them yet)', async () => {
+test('QR login: without a box for the digits, such a login ends with a plain sentence', async () => {
   const h = await harness()
-  const ad = createWechat(h.ctx, FAST)
+  const ad = createWechat(h.ctx, { ...FAST, codeInput: false })
   await ad.start()
   h.f.qrStatuses.push({ status: 'need_verifycode' })
   await ad.startLogin!()
@@ -163,17 +163,28 @@ test('QR login: digits asked on the phone end the login with a plain sentence (n
   await ad.stop()
 })
 
-test('QR login: with a box for the digits, they are passed on with the next poll', async () => {
+test('QR login: the page asks for the digits; they go with the next poll only; wrong ones are asked again', async () => {
   const h = await harness()
-  const ad = createWechat(h.ctx, { ...FAST, codeInput: true })
+  const ad = createWechat(h.ctx, FAST)
   await ad.start()
   h.f.qrStatuses.push({ status: 'need_verifycode' })
   await ad.startLogin!()
-  await h.waitFor(() => /把它填进来/.test(h.last().text))
-  ad.submitLoginCode('12 34')
+  await h.waitFor(() => h.qrs.at(-1)?.askCode === true)
+  assert.match(h.last().text, /把它填进来/)
+  const polls = () => h.f.reqs.filter((r) => r.path === '/ilink/bot/get_qrcode_status')
+  const n = polls().length
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal(polls().length, n) // waits for the digits instead of polling on
+  h.f.qrStatuses.push({ status: 'need_verifycode' }) // the answer to the wrong digits
+  ad.submitLoginCode('9999')
+  await h.waitFor(() => /数字不对/.test(h.last().text))
+  assert.equal(h.qrs.at(-1)?.askCode, true)
   h.f.qrStatuses.push({ status: 'scaned' }, (u: string) => fixtureConfirmed(u))
+  ad.submitLoginCode('12 34')
   await h.waitFor(() => h.last()?.state === 'ok')
-  assert.ok(h.f.reqs.some((r) => r.path === '/ilink/bot/get_qrcode_status' && r.query.get('verify_code') === '1234'))
+  const sent = polls().map((r) => r.query.get('verify_code'))
+  assert.deepEqual(sent.filter(Boolean), ['9999', '1234']) // each set of digits once
+  assert.ok(h.qrs.some((q) => q?.state === 'scanned' && !q.askCode))
   await ad.stop()
 })
 

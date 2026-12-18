@@ -25,6 +25,7 @@ export default {
     '手机微信要你在电脑上输入它显示的几位数字，OpenFish 还不能输入。过几分钟再点「重新获取二维码」重扫一次试试。':
       'WeChat on your phone wants the digits it shows typed in on the computer, and OpenFish can\'t take them yet. Wait a few minutes, then click "Get a new QR code" and try again.',
     '手机微信上出现了几位数字，把它填进来。': 'WeChat on your phone is showing some digits: type them in here.',
+    '数字不对，再看一眼手机上的数字，填一次。': 'Those digits didn\'t match. Check the phone again and type them once more.',
     '这个微信已经连在别处了。先在手机微信里把之前连的断开，再扫一次。': 'This WeChat is already connected somewhere else. Disconnect that first in WeChat on your phone, then scan again.',
     '拿不到微信的二维码。看看网络，或者在「高级」里填代理，再点一次「扫码登录」。':
       'Couldn\'t get a QR code from WeChat. Check your network, or fill in a proxy under "Advanced", then click "Log in with QR code" again.',
@@ -79,6 +80,7 @@ export default {
     '手机微信要你在电脑上输入它显示的几位数字，OpenFish 还不能输入。过几分钟再点「重新获取二维码」重扫一次试试。':
       '手機微信要你在電腦上輸入它顯示的幾位數字，OpenFish 還不能輸入。過幾分鐘再點「重新取得 QR 碼」重掃一次試試。',
     '手机微信上出现了几位数字，把它填进来。': '手機微信上出現了幾位數字，把它填進來。',
+    '数字不对，再看一眼手机上的数字，填一次。': '數字不對，再看一眼手機上的數字，填一次。',
     '这个微信已经连在别处了。先在手机微信里把之前连的断开，再扫一次。': '這個微信已經連在別處了。先在手機微信裡把之前連的斷開，再掃一次。',
     '拿不到微信的二维码。看看网络，或者在「高级」里填代理，再点一次「扫码登录」。':
       '拿不到微信的 QR 碼。看看網路，或者在「進階」裡填代理，再點一次「掃碼登入」。',

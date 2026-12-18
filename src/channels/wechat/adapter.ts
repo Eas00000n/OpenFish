@@ -27,11 +27,11 @@ export interface WechatOpts {
   loginMs?: number // the whole QR login may take this long
   staleRetryMs?: number // after -14: try the old token again after this long
   qrRefreshes?: number // new QR codes after expiry before giving up
-  codeInput?: boolean // the page can take the digits WeChat may show on the phone (submitLoginCode); off: such a login ends with a plain sentence
+  codeInput?: boolean // the page takes the digits WeChat may show on the phone (ChannelQr.askCode → submitLoginCode); off: such a login ends with a plain sentence
 }
 const DEFAULTS: Required<WechatOpts> = {
   backoff: [2_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000],
-  pollMs: 35_000, qrPollMs: 35_000, loginMs: 480_000, staleRetryMs: 3600_000, qrRefreshes: 3, codeInput: false,
+  pollMs: 35_000, qrPollMs: 35_000, loginMs: 480_000, staleRetryMs: 3600_000, qrRefreshes: 3, codeInput: true,
 }
 
 interface Saved { token: string; base: string; botId?: string; owner?: string } // state 'session' (token is masked in logs by the manager: every long state string is)
@@ -119,9 +119,13 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
     let refreshes = 0
     let pollBase = apiBase
     let qr: ChannelQr = { image: cur.image, state: 'wait', expiresAt: deadline }
-    const show = (state: ChannelQr['state']) => {
-      if (qr.state !== state) ctx.setQr((qr = { ...qr, state }))
+    const show = (state: ChannelQr['state'], askCode = false) => {
+      if (qr.state !== state || !!qr.askCode !== askCode) {
+        const { askCode: _, ...rest } = qr
+        ctx.setQr((qr = { ...rest, state, ...(askCode ? { askCode } : {}) }))
+      }
     }
+    let carried = false // the last status poll carried digits
     const expire = () => {
       show('expired')
       status('login', tFor(L(), '二维码过期了，点「重新获取二维码」再来一次。'))
@@ -130,6 +134,7 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
       if (ctx.now() > deadline) return expire()
       let st: QrStatus = { status: 'wait' }
       try {
+        carried = !!pin
         const q = `qrcode=${encodeURIComponent(cur.qrcode)}${pin ? `&verify_code=${encodeURIComponent(pin)}` : ''}`
         const h = headers()
         const r = await ctx.http(`${pollBase}/ilink/bot/get_qrcode_status?${q}`, {
@@ -156,9 +161,12 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
           show('expired')
           return status('login', tFor(L(), '手机微信要你在电脑上输入它显示的几位数字，OpenFish 还不能输入。过几分钟再点「重新获取二维码」重扫一次试试。'))
         }
-        show('scanned')
-        status('login', tFor(L(), '手机微信上出现了几位数字，把它填进来。'))
-        if (!pin) await sleep(3_000, signal)
+        // the digits go along with the next poll only; the same answer again means they were wrong
+        const wrong = carried
+        pin = ''
+        show('scanned', true)
+        status('login', wrong ? tFor(L(), '数字不对，再看一眼手机上的数字，填一次。') : tFor(L(), '手机微信上出现了几位数字，把它填进来。'))
+        while (!pin && !signal.aborted && ctx.now() <= deadline) await sleep(400, signal)
       } else if (s === 'expired' || s === 'verify_code_blocked') {
         pin = ''
         if (++refreshes > o.qrRefreshes) return expire()
