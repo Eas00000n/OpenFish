@@ -370,3 +370,17 @@ test('an old pet (no boosts, gifts, pokes, sleep keys): body = planned day, menu
   assert.ok(life.careMenu!().length >= MENU.length)
   assert.equal((await life.care!({ kind: 'gift', item: 'token', from: 'room' })).outcome, 'kept')
 })
+
+test('group chats: the 【现在】 line carries the same body hints in a few words', async () => {
+  const { nowLine } = await import('../../src/rooms/prompt.ts')
+  const ts = new Date(2026, 11, 15, 11, 0).getTime()
+  const st = (o: object) => ({ text: '在画画', mood: '还行', asleep: false, energy: 60, fullness: 50, affection: 60, ...o })
+  assert.doesNotMatch(nowLine('zh-CN', ts, st({})), /饿|累|撑|生分/)
+  assert.match(nowLine('zh-CN', ts, st({ fullness: 20 })), /心情：还行，有点饿。$/)
+  assert.match(nowLine('zh-CN', ts, st({ fullness: 10, energy: 20 })), /饿得没力气、有点累/)
+  assert.match(nowLine('zh-CN', ts, st({ fullness: 95 })), /吃撑了/)
+  assert.match(nowLine('en', ts, st({ fullness: 20, energy: 8 })), /a bit hungry, exhausted\.$/)
+  assert.doesNotMatch(nowLine('zh-CN', ts, st({ asleep: true, energy: 5 })), /困得不行/) // asleep: no "tired"
+  // an old status without fullness: from hunger
+  assert.match(nowLine('zh-CN', ts, { text: '在画画', mood: '还行', asleep: false, energy: 60, hunger: 85 } as any), /饿得没力气/)
+})
