@@ -84,7 +84,7 @@ test('room art: small enough to ship', () => {
     if (/-(snowcape|tophat|pj)\./.test(f)) site += n
   }
   assert.ok(site <= 9_000_000, `site scenes ${site} bytes`)
-  assert.ok(all <= 11_000_000, `all room art ${all} bytes`)
+  assert.ok(all <= 15_000_000, `all room art ${all} bytes`)
 })
 
 test('care stickers: one small 48×48 svg per menu item, same stroke style, no text or links', () => {

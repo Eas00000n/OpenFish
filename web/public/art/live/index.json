@@ -1,47 +1,86 @@
 {
  "keys": [
+  "anime-cardigan",
+  "anime-hoodie",
+  "anime-scarf",
   "anime-snowcape",
   "anime-summer",
   "anime-tophat",
+  "cook-cardigan",
+  "cook-hoodie",
+  "cook-scarf",
   "cook-snowcape",
   "cook-summer",
   "cook-tophat",
+  "eat-cardigan",
+  "eat-hoodie",
+  "eat-scarf",
   "eat-snowcape",
   "eat-summer",
   "eat-tophat",
+  "game_pc-cardigan",
+  "game_pc-hoodie",
+  "game_pc-scarf",
   "game_pc-snowcape",
   "game_pc-summer",
   "game_pc-tophat",
+  "game_tv-cardigan",
+  "game_tv-hoodie",
+  "game_tv-scarf",
   "game_tv-snowcape",
   "game_tv-summer",
   "game_tv-tophat",
   "grumpy-pj",
+  "music-cardigan",
+  "music-hoodie",
+  "music-scarf",
   "music-snowcape",
   "music-summer",
   "music-tophat",
+  "phone-cardigan",
+  "phone-hoodie",
+  "phone-scarf",
   "phone-snowcape",
   "phone-summer",
   "phone-tophat",
+  "plant-cardigan",
+  "plant-hoodie",
+  "plant-scarf",
   "plant-snowcape",
   "plant-summer",
   "plant-tophat",
   "sick-pj",
   "sleep-pj",
+  "snack-cardigan",
+  "snack-hoodie",
+  "snack-scarf",
   "snack-snowcape",
   "snack-summer",
   "snack-tophat",
+  "sticker-cardigan",
+  "sticker-hoodie",
+  "sticker-scarf",
   "sticker-snowcape",
   "sticker-summer",
   "sticker-tophat",
+  "tidy-cardigan",
+  "tidy-hoodie",
+  "tidy-scarf",
   "tidy-snowcape",
   "tidy-summer",
   "tidy-tophat",
   "wake-pj",
+  "window-cardigan",
+  "window-hoodie",
+  "window-scarf",
   "window-snowcape",
   "window-summer",
   "window-tophat"
  ],
  "faces": {
+  "anime-cardigan": [],
+  "anime-hoodie": [],
+  "anime-scarf": [],
   "anime-snowcape": [
    "surprise",
    "happy",
@@ -53,6 +92,9 @@
    "happy",
    "angry"
   ],
+  "cook-cardigan": [],
+  "cook-hoodie": [],
+  "cook-scarf": [],
   "cook-snowcape": [
    "surprise",
    "happy",
@@ -64,6 +106,9 @@
    "happy",
    "angry"
   ],
+  "eat-cardigan": [],
+  "eat-hoodie": [],
+  "eat-scarf": [],
   "eat-snowcape": [
    "surprise",
    "happy",
@@ -75,6 +120,9 @@
    "happy",
    "angry"
   ],
+  "game_pc-cardigan": [],
+  "game_pc-hoodie": [],
+  "game_pc-scarf": [],
   "game_pc-snowcape": [
    "surprise",
    "happy",
@@ -86,6 +134,9 @@
    "happy",
    "angry"
   ],
+  "game_tv-cardigan": [],
+  "game_tv-hoodie": [],
+  "game_tv-scarf": [],
   "game_tv-snowcape": [
    "surprise",
    "happy",
@@ -102,6 +153,9 @@
    "happy",
    "angry"
   ],
+  "music-cardigan": [],
+  "music-hoodie": [],
+  "music-scarf": [],
   "music-snowcape": [
    "surprise",
    "happy",
@@ -113,6 +167,9 @@
    "happy",
    "angry"
   ],
+  "phone-cardigan": [],
+  "phone-hoodie": [],
+  "phone-scarf": [],
   "phone-snowcape": [
    "surprise",
    "happy",
@@ -124,6 +181,9 @@
    "happy",
    "angry"
   ],
+  "plant-cardigan": [],
+  "plant-hoodie": [],
+  "plant-scarf": [],
   "plant-snowcape": [
    "surprise",
    "happy",
@@ -145,6 +205,9 @@
    "smile",
    "peek"
   ],
+  "snack-cardigan": [],
+  "snack-hoodie": [],
+  "snack-scarf": [],
   "snack-snowcape": [
    "surprise",
    "happy",
@@ -156,6 +219,9 @@
    "happy",
    "angry"
   ],
+  "sticker-cardigan": [],
+  "sticker-hoodie": [],
+  "sticker-scarf": [],
   "sticker-snowcape": [
    "surprise",
    "happy",
@@ -167,6 +233,9 @@
    "happy",
    "angry"
   ],
+  "tidy-cardigan": [],
+  "tidy-hoodie": [],
+  "tidy-scarf": [],
   "tidy-snowcape": [
    "surprise",
    "happy",
@@ -183,6 +252,9 @@
    "happy",
    "angry"
   ],
+  "window-cardigan": [],
+  "window-hoodie": [],
+  "window-scarf": [],
   "window-snowcape": [
    "surprise",
    "happy",
@@ -196,7 +268,10 @@
   ]
  },
  "outfits": [
+  "cardigan",
+  "hoodie",
   "pj",
+  "scarf",
   "snowcape",
   "summer",
   "tophat"
