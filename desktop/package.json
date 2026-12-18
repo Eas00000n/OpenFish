@@ -1,7 +1,7 @@
 {
   "name": "openfish-desktop",
   "productName": "OpenFish",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "OpenFish 桌面版",
   "main": "out/main.cjs",
@@ -120,7 +120,8 @@
       "requestedExecutionLevel": "asInvoker"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
       "perMachine": false,
       "allowElevation": false,
       "runAfterFinish": true,
