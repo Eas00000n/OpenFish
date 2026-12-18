@@ -166,6 +166,13 @@ test('QQ: setup, a stranger, pairing, a conversation with pictures both ways, pr
     fake.dispatch('GROUP_ADD_ROBOT', { group_openid: 'GROUP_OPENID_1', op_member_openid: ME, timestamp: 1 })
     await waitFor(async () => (await api('GET', '/api/channels/qq?pet=main')).json.groups.some((g: any) => g.id === 'GROUP_OPENID_1'), 5000, 'group listed')
 
+    // one bot per pet: the same AppID on a second pet is refused
+    const pet2 = (await api('POST', '/api/pets')).json.id
+    assert.equal((await api('POST', `/api/onboarding?pet=${pet2}`, { answers: { name: '阿紫', userName: '阿明' } })).status, 200)
+    const dup = await api('PUT', `/api/channels/qq?pet=${pet2}`, { config: { appId: fake.appId, appSecret: fake.secret } })
+    assert.equal(dup.status, 409)
+    assert.match(dup.json.error, /小蓝/)
+
     // network drop: it resumes by itself
     fake.drop()
     await waitFor(() => fake.resumes.length >= 1 && fake.wsClients() === 1, 10_000, 'resumed')

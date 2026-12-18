@@ -274,3 +274,40 @@ export async function startFakeQQ(o: { now: () => number; appId?: string; secret
   fake.url = `http://127.0.0.1:${port}`
   return fake
 }
+
+/** An http proxy that counts plain forwards and CONNECT tunnels (the websocket goes through CONNECT). */
+export async function startCountingProxy(): Promise<{ url: string; forwards: number; tunnels: number; close(): Promise<void> }> {
+  const { request } = await import('node:http')
+  const { connect } = await import('node:net')
+  const sockets = new Set<Socket>()
+  const p = { url: '', forwards: 0, tunnels: 0, close: async () => {} }
+  const server = createServer((req, res) => {
+    p.forwards++
+    let target: URL
+    try { target = new URL(req.url ?? '') } catch { res.writeHead(400); return res.end() }
+    const up = request({ host: target.hostname, port: target.port, path: target.pathname + target.search, method: req.method, headers: req.headers }, (r) => {
+      res.writeHead(r.statusCode ?? 502, r.headers)
+      r.pipe(res)
+    })
+    up.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end() })
+    req.pipe(up)
+  })
+  server.on('connect', (req: IncomingMessage, client: Socket, head: Buffer) => {
+    p.tunnels++
+    const [host, port] = String(req.url).split(':')
+    const up = connect(Number(port), host, () => {
+      client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      if (head.length) up.write(head)
+      up.pipe(client)
+      client.pipe(up)
+    })
+    sockets.add(up)
+    up.on('error', () => client.destroy())
+    client.on('error', () => up.destroy())
+  })
+  server.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)) })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+  p.url = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  p.close = () => new Promise<void>((r) => { for (const s of sockets) s.destroy(); server.close(() => r()) })
+  return p
+}

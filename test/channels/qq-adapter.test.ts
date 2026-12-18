@@ -13,12 +13,12 @@ import qq from '../../src/channels/qq/index.ts'
 import { cleanContent } from '../../src/channels/qq/inbound.ts'
 import { acceptKey, encodeFrame, FrameReader, MessageAssembler, connectWs } from '../../src/channels/qq/ws.ts'
 import * as W from '../../src/channels/qq/window.ts'
-import { startFakeQQ, C2C_QUOTE_EXAMPLE, type FakeQQ } from './qq-fake.ts'
+import { startFakeQQ, startCountingProxy, C2C_QUOTE_EXAMPLE, type FakeQQ } from './qq-fake.ts'
 
 const MIN = 60_000
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex')
 
-function harness(fake: FakeQQ, clock: { t: number }, over: Record<string, string | boolean> = {}) {
+function harness(fake: FakeQQ, clock: { t: number }, over: Record<string, string | boolean> = {}, proxy: URL | null = null) {
   const state = new Map<string, unknown>()
   const statuses: { state: ChannelState; text: string; name?: string }[] = []
   const events: InboundEvent[] = []
@@ -31,8 +31,8 @@ function harness(fake: FakeQQ, clock: { t: number }, over: Record<string, string
     setStatus: (s, text, extra) => void statuses.push({ state: s, text: text ?? '', name: extra?.name }),
     setQr: () => {},
     emit: (e) => void events.push(e),
-    http: (url, o) => channelHttp(url, { ...o, signal: o?.signal ? AbortSignal.any([o.signal, ctl.signal]) : ctl.signal }),
-    proxy: () => null,
+    http: (url, o) => channelHttp(url, { ...o, signal: o?.signal ? AbortSignal.any([o.signal, ctl.signal]) : ctl.signal }, proxy),
+    proxy: () => proxy,
     log: (msg, extra) => void logs.push(msg + (extra === undefined ? '' : ' ' + (extra instanceof Error ? extra.message : JSON.stringify(extra)))),
     lang: () => 'zh-CN',
     endpoint: fake.url,
@@ -390,4 +390,26 @@ test('stop() is quick and leaves nothing running; missing fields say what to fil
   assert.match(empty.last().text, /先填好 AppID 和 AppSecret/)
   await empty.stop()
   await fake.close()
+})
+
+test('the proxy field: API calls and the gateway websocket both go through it', { timeout: 20_000 }, async () => {
+  const clock = { t: Date.now() }
+  const fake = await startFakeQQ({ now: () => clock.t })
+  const proxy = await startCountingProxy()
+  const h = harness(fake, clock, { proxy: proxy.url }, new URL(proxy.url))
+  try {
+    await h.adapter.start()
+    await until(() => h.last()?.state === 'ok')
+    assert.ok(proxy.forwards >= 2, 'token and gateway address through the proxy')
+    assert.equal(proxy.tunnels, 1, 'the websocket through CONNECT')
+    fake.userSays('U9', 'hi')
+    await until(() => h.events.length === 1)
+    const f = proxy.forwards
+    await h.adapter.sendText('U9', 'hello')
+    assert.ok(proxy.forwards > f)
+  } finally {
+    await h.stop()
+    await proxy.close()
+    await fake.close()
+  }
 })
