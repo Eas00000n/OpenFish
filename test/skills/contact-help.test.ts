@@ -27,7 +27,7 @@ const ASK: Record<'zh-CN' | 'zh-TW' | 'en', string[]> = {
   'zh-TW': ['怎麼聯絡作者', '去哪裡回報問題', '我想報個 bug', '有個建議想告訴做這個軟體的人'],
   en: ['how do I contact the author', 'where can I report a bug', 'I have a suggestion', 'is there a feature request page'],
 }
-const ADDR: Record<string, RegExp> = { 'zh-CN': /联系作者/, 'zh-TW': /聯絡作者/, en: /Contact the author/ }
+const ADDR: Record<string, RegExp> = { 'zh-CN': /「联系作者」/, 'zh-TW': /「聯絡作者」/, en: /"Contact"/ } // the page's name as the navigation shows it
 
 for (const lang of ['zh-CN', 'zh-TW', 'en'] as const) {
   test(`${lang}: the question finds contact.md, which names the page and the three addresses`, () => {
