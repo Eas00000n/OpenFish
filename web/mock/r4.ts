@@ -222,6 +222,14 @@ export function tick(ctx: R4Ctx) {
 export function avatarPicked(id: string) { st(id).avatarFollows = false }
 
 // ---------- the menu for one pet ----------
+/** Names in every language from package A's real menu (src/life/feed.ts), when it is there. */
+type FeedMod = { MENU: { id: string; name: Record<Lang, string> }[] }
+let feedMod: Promise<FeedMod | null> | null = null
+const feed = () => (feedMod ??= import('../../src/life/feed.ts').then(m => m as unknown as FeedMod).catch(() => null))
+async function nameIn(lang: Lang | null, id: string, zh: string) {
+  const f = await feed(), { t, tFor } = await i18n()
+  return f?.MENU.find(x => x.id === id)?.name[lang ?? (await i18n()).getLang()] ?? (lang ? tFor(lang, zh) : t(zh))
+}
 async function menu(p: R4Pet): Promise<CareItem[]> {
   const { t } = await i18n()
   const taste = TASTE[isWhale(p) ? 'whale' : 'other']
@@ -236,7 +244,7 @@ async function menu(p: R4Pet): Promise<CareItem[]> {
       if (taste.dislikes.includes(b.id)) love = -1
     }
     const k = love === 2 ? 1.4 : love === 0 ? .8 : 1
-    out.push({ id: b.id, kind: b.kind, name: t(b.name), emoji: b.emoji, icon: `/art/care/${b.id}.svg`, love, fullness: Math.round(b.fullness * k), energy: b.energy,
+    out.push({ id: b.id, kind: b.kind, name: await nameIn(null, b.id, b.name), emoji: b.emoji, icon: `/art/care/${b.id}.svg`, love, fullness: Math.round(b.fullness * k), energy: b.energy,
       ...(b.kind === 'gift' ? { count: counts[b.id] ?? 0 } : {}) })
   }
   return out
@@ -290,7 +298,7 @@ async function care(ctx: R4Ctx, id: string, p: R4Pet, r: { kind: CareKind; item:
   const ev: CareEvent = { id: uid('care'), ts: now(), kind: it.kind, item: it.id, name: it.name, emoji: it.emoji, icon: it.icon, from: r.from, outcome, delta, body: bodyOf(p), love: it.love, ...(many ? { many } : {}) }
   // a chat turn: from the chat always, from the room only for a gift she is awake for
   if (r.from === 'chat' || (r.from === 'room' && it.kind === 'gift' && outcome !== 'asleep')) {
-    const ref: CareRef = { kind: it.kind, item: it.id, name: tFor(p.lang, MENU.find(x => x.id === it.id)?.name ?? it.name), emoji: it.emoji, icon: it.icon }
+    const ref: CareRef = { kind: it.kind, item: it.id, name: await nameIn(p.lang, it.id, MENU.find(x => x.id === it.id)?.name ?? it.name), emoji: it.emoji, icon: it.icon }
     const u = p.profile?.userName && p.profile.userName !== '你' ? p.profile.userName : tFor(p.lang, '你')
     const text = it.kind === 'gift' ? tFor(p.lang, '（{U}送了你：{what}）', { U: u, what: ref.name + ref.emoji }) : tFor(p.lang, '（{U}递给你：{what}）', { U: u, what: ref.name + ref.emoji })
     const m: ChatMessage = { id: uid('m'), role: 'user', text, images: [], ts: now(), turnId: uid('t'), clientId: r.clientId, care: ref }
@@ -410,8 +418,8 @@ export async function r4Handle(req: IncomingMessage, res: ServerResponse, url: U
     if (typeof b.closeness === 'number') pet.status.affection = b.closeness
     if (typeof b.asleep === 'boolean') Object.assign(pet.status, b.asleep ? { asleep: true, activity: 'sleep', text: '' } : { asleep: false, activity: b.activity ?? 'window', text: '坐在窗边发呆' })
     else if (b.activity) Object.assign(pet.status, { activity: b.activity })
-    if (b.outfit !== undefined) { st(pid).pinned = b.outfit || undefined; await clothesChanged(ctx, pid, pet) } else emitStatus(ctx, pid, pet)
-    return ok(pet.status)
+    if (b.outfit !== undefined) { st(pid).pinned = b.outfit || undefined; await clothesChanged(ctx, pid, pet) } else if (Object.keys(b).length) emitStatus(ctx, pid, pet)
+    return ok({ ...pet.status, pokes: st(pid).pokes })
   }
   if (p === '/api/life/body') { sync(pid, pet); return ok(bodyOf(pet)) }
   if (p === '/api/life/care' && m === 'GET') return ok(await menu(pet))

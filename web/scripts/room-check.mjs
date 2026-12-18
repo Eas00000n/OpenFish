@@ -144,6 +144,9 @@ const artKey = page => page.evaluate(() => document.querySelector('.room-stage .
   if (!LINES['zh-CN'].angry.includes(cross)) fail(label, `连戳 8 下没生气：「${cross}」`)
   else ok(label, `连戳 8 下：「${cross}」`)
   await page.waitForTimeout(2700)
+  const told = (await api(page, '/api/mock/set', {})).pokes
+  if (!(told >= 9)) fail(label, `戳她的次数没告诉服务端（${told}）`)
+  else ok(label, `服务端知道被戳了 ${told} 下`)
 
   // rice: belly up, hearts, a line about rice
   const f0 = await meter(page, 1)

@@ -5,11 +5,11 @@ import type { AreaDict } from '../index.ts'
 export default {
   en: {
     '饱食 {n}（{word}）': 'Fullness {n} ({word})',
-    '肚子': 'Tummy',
+    '肚子': 'Belly',
     '{name}（已经送过 {n} 个）': '{name} (given {n} so far)',
     '给她东西': 'Give her something',
-    '喂她点什么': 'Feed her',
-    '送她点什么': 'Give her a present',
+    '喂她点什么': 'Feed her something',
+    '送她点什么': 'Give her something',
     '正在拿东西…': 'Getting things…',
     '现在没有可以给她的东西': 'Nothing to give her right now',
     '（点一下{name}会有反应）': ' (tap {name} and see what happens)',
@@ -43,7 +43,7 @@ export default {
     '肚子': '肚子',
     '{name}（已经送过 {n} 个）': '{name}（已經送過 {n} 個）',
     '给她东西': '給她東西',
-    '喂她点什么': '餵她吃點什麼',
+    '喂她点什么': '餵她點什麼',
     '送她点什么': '送她點什麼',
     '正在拿东西…': '正在拿東西…',
     '现在没有可以给她的东西': '現在沒有可以給她的東西',
