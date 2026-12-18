@@ -41,6 +41,9 @@ for (const [i, id] of ids.entries()) { await api('POST', '/api/messages?pet=' + 
 const room = (await api('POST', '/api/rooms', { name: 'Pond', members: ids })).json
 await api('POST', '/api/rooms/' + room.id + '/messages', { text: 'hi all, what is for dinner' })
 check(await waitFor(async () => (await api('GET', '/api/rooms/' + room.id + '/messages')).json.some((m) => ids.includes(m.from)), 30000), 'the group answers')
+// the group goes on for a bit (several pets, several bubbles): read everything only once it has been quiet for 3 s
+const count = async () => (await api('GET', '/api/rooms/' + room.id + '/messages')).json.length + (await Promise.all(ids.map((id) => api('GET', '/api/messages?pet=' + id)))).reduce((n, r) => n + r.json.length, 0)
+for (let last = -1, same = 0, end = Date.now() + 30000; same < 3 && Date.now() < end; ) { const n = await count(); same = n === last ? same + 1 : 0; last = n; await sleep(1000) }
 for (const id of ids) await api('POST', `/api/pets/${id}/read`)
 await api('POST', `/api/rooms/${room.id}/read`)
 // window hidden: unread of non-muted pets counts on the badge, a muted one does not
