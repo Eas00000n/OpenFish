@@ -22,8 +22,9 @@ export default {
     '用手机微信扫这个二维码，然后在手机上点「确认」。': 'Scan this QR code with WeChat on your phone, then tap "Confirm" on the phone.',
     '扫好了，请在手机上点「确认」。': 'Scanned. Now tap "Confirm" on your phone.',
     '二维码过期了，点「扫码登录」再来一次。': 'The QR code expired. Click "Scan to log in" to try again.',
-    '手机微信上出现了几位数字，要在电脑上输入。OpenFish 现在还不能输入它，请过几分钟再点「扫码登录」重扫一次。':
-      'WeChat on your phone is showing digits to type in on the computer. OpenFish can\'t take them yet: wait a few minutes, then click "Scan to log in" and scan again.',
+    '手机微信要你在电脑上输入它显示的几位数字，OpenFish 还不能输入。过几分钟再点「扫码登录」重扫一次试试。':
+      'WeChat on your phone wants the digits it shows typed in on the computer, and OpenFish can\'t take them yet. Wait a few minutes, then click "Scan to log in" and try again.',
+    '手机微信上出现了几位数字，把它填进来。': 'WeChat on your phone is showing some digits: type them in here.',
     '这个微信已经连在别处了。先在手机微信里把之前连的断开，再扫一次。': 'This WeChat is already connected somewhere else. Disconnect that first in WeChat on your phone, then scan again.',
     '拿不到微信的二维码。看看网络，或者在「高级」里填代理，再点一次「扫码登录」。':
       'Couldn\'t get a QR code from WeChat. Check your network, or fill in a proxy under "Advanced", then click "Scan to log in" again.',
@@ -75,8 +76,9 @@ export default {
     '用手机微信扫这个二维码，然后在手机上点「确认」。': '用手機微信掃這個 QR code，然後在手機上點「確認」。',
     '扫好了，请在手机上点「确认」。': '掃好了，請在手機上點「確認」。',
     '二维码过期了，点「扫码登录」再来一次。': 'QR code 過期了，點「掃 QR code 登入」再來一次。',
-    '手机微信上出现了几位数字，要在电脑上输入。OpenFish 现在还不能输入它，请过几分钟再点「扫码登录」重扫一次。':
-      '手機微信上出現了幾位數字，要在電腦上輸入。OpenFish 現在還不能輸入它，請過幾分鐘再點「掃 QR code 登入」重掃一次。',
+    '手机微信要你在电脑上输入它显示的几位数字，OpenFish 还不能输入。过几分钟再点「扫码登录」重扫一次试试。':
+      '手機微信要你在電腦上輸入它顯示的幾位數字，OpenFish 還不能輸入。過幾分鐘再點「掃 QR code 登入」重掃一次試試。',
+    '手机微信上出现了几位数字，把它填进来。': '手機微信上出現了幾位數字，把它填進來。',
     '这个微信已经连在别处了。先在手机微信里把之前连的断开，再扫一次。': '這個微信已經連在別處了。先在手機微信裡把之前連的斷開，再掃一次。',
     '拿不到微信的二维码。看看网络，或者在「高级」里填代理，再点一次「扫码登录」。':
       '拿不到微信的 QR code。看看網路，或者在「進階」裡填代理，再點一次「掃 QR code 登入」。',

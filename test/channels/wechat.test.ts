@@ -151,13 +151,25 @@ test('QR login: the whole login times out on the clock; a redirect to a foreign 
   await ad.stop()
 })
 
-test('QR login: digits asked on the phone are passed on with the next poll; status says so plainly', async () => {
+test('QR login: digits asked on the phone end the login with a plain sentence (no box for them yet)', async () => {
   const h = await harness()
   const ad = createWechat(h.ctx, FAST)
   await ad.start()
   h.f.qrStatuses.push({ status: 'need_verifycode' })
   await ad.startLogin!()
-  await h.waitFor(() => /几位数字/.test(h.last().text))
+  await h.waitFor(() => h.qrs.at(-1)?.state === 'expired')
+  assert.match(h.last().text, /几位数字.*还不能输入/)
+  assert.equal(h.last().state, 'login')
+  await ad.stop()
+})
+
+test('QR login: with a box for the digits, they are passed on with the next poll', async () => {
+  const h = await harness()
+  const ad = createWechat(h.ctx, { ...FAST, codeInput: true })
+  await ad.start()
+  h.f.qrStatuses.push({ status: 'need_verifycode' })
+  await ad.startLogin!()
+  await h.waitFor(() => /把它填进来/.test(h.last().text))
   ad.submitLoginCode('12 34')
   h.f.qrStatuses.push({ status: 'scaned' }, (u: string) => fixtureConfirmed(u))
   await h.waitFor(() => h.last()?.state === 'ok')

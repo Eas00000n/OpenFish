@@ -27,10 +27,11 @@ export interface WechatOpts {
   loginMs?: number // the whole QR login may take this long
   staleRetryMs?: number // after -14: try the old token again after this long
   qrRefreshes?: number // new QR codes after expiry before giving up
+  codeInput?: boolean // the page can take the digits WeChat may show on the phone (submitLoginCode); off: such a login ends with a plain sentence
 }
 const DEFAULTS: Required<WechatOpts> = {
   backoff: [2_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000],
-  pollMs: 35_000, qrPollMs: 35_000, loginMs: 480_000, staleRetryMs: 3600_000, qrRefreshes: 3,
+  pollMs: 35_000, qrPollMs: 35_000, loginMs: 480_000, staleRetryMs: 3600_000, qrRefreshes: 3, codeInput: false,
 }
 
 interface Saved { token: string; base: string; botId?: string; owner?: string } // state 'session' (token is masked in logs by the manager: every long state string is)
@@ -150,8 +151,13 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
         if (st.redirect_host && trustedHost(`https://${st.redirect_host}`, ctx.endpoint)) pollBase = `https://${st.redirect_host}`
         show('scanned')
       } else if (s.includes('need_verifycode')) {
+        if (!o.codeInput) {
+          // the settings page has no box for the digits yet: end this login honestly, the 扫码登录 button comes back
+          show('expired')
+          return status('login', tFor(L(), '手机微信要你在电脑上输入它显示的几位数字，OpenFish 还不能输入。过几分钟再点「扫码登录」重扫一次试试。'))
+        }
         show('scanned')
-        status('login', tFor(L(), '手机微信上出现了几位数字，要在电脑上输入。OpenFish 现在还不能输入它，请过几分钟再点「扫码登录」重扫一次。'))
+        status('login', tFor(L(), '手机微信上出现了几位数字，把它填进来。'))
         if (!pin) await sleep(3_000, signal)
       } else if (s === 'expired' || s === 'verify_code_blocked') {
         pin = ''
