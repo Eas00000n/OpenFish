@@ -17,6 +17,23 @@ export function cleanEnv(): NodeJS.ProcessEnv {
   return { ...env, TERM: 'dumb', NO_COLOR: '1', PAGER: 'cat', GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' }
 }
 
+/** Output of a command line, which on Chinese Windows mixes two encodings: cmd and Windows' own programs write GBK into a
+ * pipe, node, git, python and the like write UTF-8 (`echo 中文 & node -v`). Each line is read on its own, as UTF-8 when it
+ * is valid UTF-8, else as GB18030; decoding everything as GB18030 turned the UTF-8 lines into nonsense (汉字 -> 姹夊瓧). */
+export function decodeOutput(buf: Buffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf)
+  } catch {}
+  const out: string[] = []
+  for (let start = 0; start < buf.length; ) {
+    const nl = buf.indexOf(0x0a, start)
+    const end = nl < 0 ? buf.length : nl + 1
+    out.push(decodeText(buf.subarray(start, end)))
+    start = end
+  }
+  return out.join('')
+}
+
 function killTree(pid: number): void {
   try {
     if (process.platform === 'win32') spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' })
@@ -58,7 +75,8 @@ export function runCommandTool(app: App): Tool {
       const started = Date.now()
       return new Promise((resolve) => {
         // Windows: cmd writes in the system's ANSI code page when its output is a pipe (GBK on Chinese Windows, which
-        // decodeText reads); there is no console here, so `chcp 65001` cannot change that.
+        // decodeOutput reads, line by line next to other programs' UTF-8); there is no console here, so `chcp 65001`
+        // cannot change that.
         const child = spawn(shell, win ? ['/d', '/s', '/c', command] : ['-c', command], {
           cwd, env: cleanEnv(), detached: !win, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, windowsVerbatimArguments: win,
         })
@@ -85,7 +103,7 @@ export function runCommandTool(app: App): Tool {
           clearTimeout(timer)
           c.signal.removeEventListener('abort', onAbort)
           if (child.pid && !win) killTree(child.pid) // leftovers in the group (background jobs) go too
-          const out = clip(decodeText(Buffer.concat(chunks)).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim(), MAX_OUT)
+          const out = clip(decodeOutput(Buffer.concat(chunks)).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim(), MAX_OUT)
           const secs = ((Date.now() - started) / 1000).toFixed(1)
           const status = err ? t('没跑起来：{msg}', { msg: err.message }) : killedBy || t('退出码 {code}', { code: String(code) })
           resolve({

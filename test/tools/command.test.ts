@@ -25,6 +25,18 @@ test('runs in the workspace, always asks, returns exit code', async () => {
   assert.ok(r.isError && /退出码 3/.test(r.text))
 })
 
+test('output that mixes GBK and UTF-8 lines (Chinese Windows) reads right line by line', async () => {
+  const { decodeOutput } = await import('../../src/tools/command.ts')
+  const gbk = Buffer.from([0xd6, 0xd0, 0xce, 0xc4, 0x0d, 0x0a]) // 中文\r\n as cmd writes it
+  assert.equal(decodeOutput(Buffer.concat([gbk, Buffer.from('汉字\n', 'utf8'), gbk])), '中文\r\n汉字\n中文\r\n')
+  assert.equal(decodeOutput(Buffer.from('只有 UTF-8\n', 'utf8')), '只有 UTF-8\n')
+  // the real thing on a Windows whose code page is GBK: cmd's echo, then node printing UTF-8
+  if (!unix && /^zh-(CN|SG)|^zh-Hans/i.test(Intl.DateTimeFormat().resolvedOptions().locale)) {
+    const r = await t.run('run_command', { command: `echo 中文 & "${process.execPath}" -e "console.log('汉字')"` })
+    assert.ok(!r.isError && r.text.includes('中文') && r.text.includes('汉字'), r.text)
+  }
+})
+
 test('no secrets in the environment', async () => {
   process.env.OPENFISH_API_KEY = 'sk-test-should-not-leak'
   process.env.SOME_TOKEN = 'tok-should-not-leak'
