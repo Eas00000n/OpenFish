@@ -163,7 +163,7 @@ async function boot() {
     if (same && other.port) {
       attached = true
       serverUrl = `http://localhost:${other.port}`
-      void win!.loadURL(serverUrl)
+      showApp()
       updateTray()
       return
     }
@@ -217,7 +217,7 @@ function onChildMessage(m: any) {
       serverUrl = m.url
       setInfo(m.info)
       log(`服务启动好了：${serverUrl}`)
-      void win?.loadURL(serverUrl)
+      showApp()
       updateTray()
       return
     case 'fail':
@@ -396,13 +396,14 @@ function createWindow() {
     },
   })
   if (state.maximized) win.maximize()
-  void win.loadFile(join(OUT, 'loading.html'), { query: { theme: themeNow() } })
+  showLoading()
   win.once('ready-to-show', () => {
     if (startHidden) return
     if (process.env.OPENFISH_SHELL_NOFOCUS) win?.showInactive() // for automated tests on someone's working Mac
     else win?.show()
   })
   lockDownContents(win.webContents)
+  guardHistory(win.webContents)
   const remember = () => {
     if (!win || win.isMinimized() || win.isFullScreen()) return
     state.maximized = win.isMaximized()
@@ -440,6 +441,32 @@ function createWindow() {
   })
 }
 
+// ---------- loading page -> app page ----------
+// The window starts on loading.html and goes to the server's page once it answers. The page must never get back to
+// loading.html through its own history (a history.back() too many left the window on 「正在叫醒她……」 for good):
+// once the app page has loaded, the history is cleared, and a history step onto loading.html goes straight back to the app.
+let loadingWanted = true
+function showLoading(error?: string) {
+  if (!win || win.isDestroyed()) return
+  loadingWanted = true
+  void win.loadFile(join(OUT, 'loading.html'), { query: { theme: themeNow(), ...(error ? { error } : {}) } })
+}
+function showApp() {
+  if (!win || win.isDestroyed() || !serverUrl) return
+  loadingWanted = false
+  void win.loadURL(serverUrl)
+}
+function guardHistory(wc: WebContents) {
+  wc.on('did-navigate', (_e, url) => {
+    if (url.startsWith('file:')) {
+      if (!loadingWanted && serverUrl) {
+        log('窗口退回了加载页，回到她的页面')
+        showApp()
+      }
+    } else if (isOurPage(url)) wc.navigationHistory.clear() // nothing left to go back to
+  })
+}
+
 function showWindow() {
   if (!win || win.isDestroyed()) createWindow()
   if (win!.isMinimized()) win!.restore()
@@ -457,7 +484,7 @@ function validBounds(b?: ShellState['bounds']) {
 
 function showError(text: string) {
   if (!win) return
-  void win.loadFile(join(OUT, 'loading.html'), { query: { theme: themeNow(), error: text } })
+  showLoading(text)
   if (!startHidden || !win.isVisible()) win.show()
 }
 
@@ -505,7 +532,7 @@ function lockDownContents(wc: WebContents) {
   })
   wc.on('render-process-gone', (_e, d) => {
     log(`界面进程崩了：${d.reason}`)
-    if (d.reason !== 'clean-exit' && serverUrl) setTimeout(() => win && !win.isDestroyed() && win.loadURL(serverUrl), 500)
+    if (d.reason !== 'clean-exit' && serverUrl) setTimeout(() => showApp(), 500)
   })
 }
 
