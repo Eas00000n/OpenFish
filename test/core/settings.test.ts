@@ -494,6 +494,13 @@ test('computer use: the switches, the desktop, the time limit and 「闲着的�
 
     await b.patch({ computer: { enabled: true } })
     assert.equal((await b.api('GET', '/api/computer')).j.browser.ok, true)
+    // 在后台刷，不弹出她的浏览器窗口：off by default, a boolean switch, bad input refused
+    assert.equal(b.app.config.get().computer.browserHidden, false)
+    assert.equal((await b.patch({ computer: { browserHidden: true } })).status, 200)
+    assert.equal(b.app.config.get().computer.browserHidden, true)
+    assert.equal((await b.patch({ computer: { browserHidden: 'yes' } })).status, 400)
+    assert.equal(b.app.config.get().computer.browserHidden, true)
+    await b.patch({ computer: { browserHidden: false } })
     r = await b.api('POST', '/api/activity', { kind: 'douyin', goal: '' })
     assert.equal(r.status, 200)
     await until(() => cur()?.state === 'running', 8000, '开始刷')

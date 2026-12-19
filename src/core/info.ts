@@ -24,7 +24,7 @@ export interface LiveInfo {
   pets: number; rooms: number; dataDir: string; workspace: string
   ui: { theme: string; fontScale: number; showThinking: boolean }
   human: { typingSpeed: number; proactive: string; respectSleep: boolean }
-  computer: { enabled: boolean; desktop: boolean; selfStart: boolean; maxMinutes: number }
+  computer: { enabled: boolean; desktop: boolean; selfStart: boolean; maxMinutes: number; browserHidden: boolean }
   server: { port: number; lan: boolean }
 }
 
@@ -58,7 +58,7 @@ export function liveInfo(app: App): LiveInfo {
     pets: hub?.pets?.ids().length ?? 1, rooms, dataDir: app.home, workspace: c.tools.workspace,
     ui: { theme: c.ui.theme, fontScale: c.ui.fontScale, showThinking: c.ui.showThinking },
     human: { typingSpeed: c.human.typingSpeed, proactive: c.human.proactive, respectSleep: c.human.respectSleep },
-    computer: { enabled: c.computer.enabled, desktop: c.computer.desktop, selfStart: !!c.computer.selfStart, maxMinutes: c.computer.maxMinutes },
+    computer: { enabled: c.computer.enabled, desktop: c.computer.desktop, selfStart: !!c.computer.selfStart, maxMinutes: c.computer.maxMinutes, browserHidden: !!c.computer.browserHidden },
     server: { port: c.server.port, lan: c.server.lan },
   }
 }

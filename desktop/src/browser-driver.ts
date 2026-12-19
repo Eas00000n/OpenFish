@@ -8,6 +8,7 @@ import type { Activity, ScreenAction, ScreenDriver } from '../../src/types.ts'
 import { keyEvents, parseChord } from './keys.ts'
 
 export const PARTITION = 'persist:fish-browser'
+const mac = process.platform === 'darwin'
 const BAR_H = 40
 const PAGE_W = 1280, PAGE_H = 800
 const SHOT_W = 1280
@@ -18,6 +19,7 @@ export interface BrowserDriverOptions {
   name?: () => string // her name for the bar
   icon?: string
   defaultSound?: () => boolean // initial audio state (from computer.browserSound)
+  defaultHidden?: () => boolean // start with her window off the screen (computer.browserHidden)
   onCommand?: (cmd: BarCommand, activityId?: string, value?: boolean) => void // 停下 / 我登录好了 / 声音 from the bar
   log?: (msg: string, extra?: unknown) => void
 }
@@ -26,6 +28,10 @@ export interface BrowserDriver extends ScreenDriver {
   setSound(on: boolean): void
   refreshBar(): void
   window(): BaseWindow | null
+  /** Shows her window (the owner asked, or she waits for a login / captcha). focus = also take the keyboard. */
+  reveal(focus?: boolean): boolean
+  /** computer.browserHidden: keep her window off the screen while she browses; ignored once revealed. */
+  setHidden(on: boolean): void
   readonly paused: boolean
   setPaused(p: boolean): void
 }
@@ -42,6 +48,8 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
   let waiters: { ok: () => void; no: (e: Error) => void }[] = []
   let activity: Activity | null = null
   let sessionReady = false
+  let hiddenPref = !!o.defaultHidden?.() // computer.browserHidden: keep the window off the screen
+  let revealed = false // the owner asked to see her window (or she waits for a login) in this activity
   const log = o.log ?? (() => {})
 
   function setupSession() {
@@ -79,6 +87,27 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     page.setBounds({ x: 0, y: BAR_H, width, height: Math.max(100, height - BAR_H) })
   }
 
+  /** Puts her window on screen (focus = take the keyboard too) or, in hidden mode, keeps it composited but invisible. */
+  function applyWindowVisibility(focus = false) {
+    if (!win || win.isDestroyed()) return
+    if (hiddenPref && !revealed) {
+      win.setOpacity(0)
+      win.setIgnoreMouseEvents(true)
+      win.setSkipTaskbar(true)
+      if (mac) win.setHiddenInMissionControl(true)
+      if (win.isMinimized()) win.restore()
+      if (!win.isVisible()) win.showInactive() // on screen for the compositor only: no keyboard focus, invisible and click-through
+      return
+    }
+    win.setIgnoreMouseEvents(false)
+    win.setSkipTaskbar(false)
+    if (mac) win.setHiddenInMissionControl(false)
+    win.setOpacity(1)
+    if (win.isMinimized()) win.restore()
+    if (focus) win.show()
+    else if (!win.isVisible()) win.showInactive()
+  }
+
   function onBar(e: Electron.IpcMainEvent, cmd: BarCommand) {
     if (!bar || e.sender !== bar.webContents) return
     if (cmd === 'pause') setPaused(true)
@@ -97,9 +126,12 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
   function ensure(): WebContents {
     if (win && page && !win.isDestroyed()) return page.webContents
     setupSession()
+    // A window that was never shown cannot be captured; hidden mode shows it fully transparent instead.
+    const invisible = hiddenPref && !revealed
     win = new BaseWindow({
       width: PAGE_W, height: PAGE_H + BAR_H, useContentSize: true, minWidth: 480, minHeight: 360,
       title: t('{name}的浏览器', { name: o.name?.() || t('大肥鱼') }), show: false, backgroundColor: '#ffffff', icon: o.icon,
+      ...(invisible ? { opacity: 0, skipTaskbar: true, ...(mac ? { hiddenInMissionControl: true } : {}) } : {}),
     })
     bar = new WebContentsView({
       webPreferences: { preload: join(o.assets, 'bar-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
@@ -205,18 +237,27 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     refreshBar: barState,
     setActivity(a) {
       activity = a
-      if (a && ['done', 'stopped', 'error'].includes(a.state)) setPaused(false)
+      const ended = !!a && ['done', 'stopped', 'error'].includes(a.state)
+      if (ended) setPaused(false)
+      if (ended && hiddenPref) { revealed = false; applyWindowVisibility() } // back out of sight when she is done
       barState()
+    },
+    reveal(focus = false) {
+      if (!win || win.isDestroyed()) return false
+      revealed = true
+      applyWindowVisibility(focus)
+      return true
+    },
+    setHidden(on: boolean) {
+      hiddenPref = !!on
+      applyWindowVisibility()
     },
     async available() {
       return { ok: true }
     },
     async open(url) {
       const wc = ensure()
-      if (!win!.isVisible()) {
-        win!.showInactive() // shows her window without taking the keyboard away from the user
-        if (win!.isMinimized()) win!.restore()
-      }
+      applyWindowVisibility() // hidden mode: on screen for the compositor only, not for the owner
       if (url) await loadAndWait(wc, url)
       else if (!wc.getURL()) await loadAndWait(wc, 'about:blank')
     },

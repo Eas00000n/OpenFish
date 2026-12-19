@@ -53,6 +53,7 @@ export function ActivityCard({ a }: { a: Activity }) {
   const now = useTick(true)
   const name = useStore(s => petName(s.profile))
   const allowAll = useStore(s => !!s.config?.computer?.allowAll)
+  const browserHidden = useStore(s => !!s.config?.computer?.browserHidden)
   const trusted = useTrusted(a.id)
   const waiting = a.state === 'waiting_user'
   const canShow = !!shell()?.showHerBrowser && a.kind !== 'desktop'
@@ -67,6 +68,7 @@ export function ActivityCard({ a }: { a: Activity }) {
         {waiting ? <p className="act-wait" role="alert">{a.note || t('{name}在等你操作一下', { name })}</p> : a.note && <p className="act-note">{a.note}</p>}
         <div className="act-actions">
           {waiting && canShow && <button type="button" className="btn small" onClick={() => void shell()!.showHerBrowser!()}><Icon name="external" size={16} />{t('显示她的窗口')}</button>}
+          {!waiting && browserHidden && canShow && <button type="button" className="btn small" onClick={() => void shell()!.showHerBrowser!()}><Icon name="external" size={16} />{t('显示她的窗口')}</button>}
           {waiting && <button type="button" className="btn small primary" onClick={() => void resumeActivity(a.id)}>{t('我弄好了，继续')}</button>}
           {!allowAll && (
             <button type="button" className="btn small" disabled={trusted} onClick={() => void trustActivitySession(a.id)} title={t('本次观看不再弹窗询问普通操作（付款和密码仍会拦住）')}>

@@ -57,7 +57,7 @@ export interface Config {
     thinking?: ThinkingLevel } // thinking for chat replies, default 'low'
   tools: { workspace: string; approval: 'ask' | 'auto'; disabled: string[]; searchProvider: string; searchKey: string; mcpServers?: McpServerConfig[] }
   ui: { fontScale: number; sound: boolean; notifications: boolean; theme: ThemeId; showThinking: boolean; language?: Lang | 'system' }
-  computer: { enabled: boolean; desktop: boolean; maxMinutes: number; selfStart?: boolean; allowAll?: boolean; browserSound?: boolean } // her own browser window / also the real desktop / session limit (0 = unlimited) / may scroll Douyin by herself when idle / auto-allow browser actions (never payments/passwords) / browser audio on by default
+  computer: { enabled: boolean; desktop: boolean; maxMinutes: number; selfStart?: boolean; allowAll?: boolean; browserSound?: boolean; browserHidden?: boolean } // her own browser window / also the real desktop / session limit (0 = unlimited) / may scroll Douyin by herself when idle / auto-allow browser actions (never payments/passwords) / browser audio on by default / keep her browser window hidden in the background (shown only when she needs you)
   server: { port: number; lan: boolean }
   onboarded: boolean
   lang?: Lang; langChosen?: boolean; petProvider?: PetProvider | null // round 3, per pet: the language she speaks (set at hatch from the UI language); her own provider/model/thinking instead of the shared one
