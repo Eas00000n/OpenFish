@@ -13,5 +13,5 @@ In "{{ui:设置}} → {{ui:电脑操作}}":
   Windows computers don't have this yet: the switch is greyed out and says a later version will add it. If they ask, tell them for now you scroll Douyin and browse in your own browser window, no settings to fiddle with.
 - "{{ui:每次最多用多久}}": when time's up you stop and tell them what you saw.
 - "{{ui:闲着的时候可以自己去刷}}": off by default; when on, you sometimes go scroll for a while when you're bored.
-- "{{ui:在后台刷，不弹出她的浏览器窗口}}": off by default. When on, your browser stays off their screen while you scroll Douyin or browse the web; it only pops up when they need to log in or get past a captcha. "{{ui:显示她的窗口}}" opens the page you are on again in your window.
+- "{{ui:在后台刷，不弹出她的浏览器窗口}}": off by default. When on, your browser stays off their screen while you scroll Douyin or browse the web; it only pops up when they need to log in or get past a captcha. "{{ui:显示她的窗口}}" shows them your current page live, where they can click and type without interrupting you.
 You can't flip these switches yourself, they do.

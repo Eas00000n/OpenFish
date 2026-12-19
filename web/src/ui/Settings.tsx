@@ -736,7 +736,7 @@ function ComputerSection({ config, name }: { config: Config; name: string }) {
       {c.enabled && <Perm s={st?.browser} />}
       <Toggle label={t('在后台刷，不弹出她的浏览器窗口')} checked={browserHidden} disabled={!c.enabled}
         onChange={v => void save({ computer: { browserHidden: v } }, true)}
-        desc={t('打开后，她刷抖音、逛网页时不弹出窗口；需要你登录或过验证码时才弹出来。点「显示她的窗口」会在窗口里重新打开她正在看的网页。')} />
+        desc={t('打开后，她刷抖音、逛网页时不弹出窗口；需要你登录或过验证码时才弹出来。点「显示她的窗口」能看到她现在这个页面，也能直接在上面操作，不会打断她。')} />
       {/* Windows has no real-screen driver yet: the switch stays off and says why */}
       <Toggle label={t('让她用你真正的屏幕')} checked={c.desktop && !st?.desktop.unsupported} disabled={!!st?.desktop.unsupported}
         onChange={v => v ? setAsk(true) : void save({ computer: { desktop: false } }, true)}

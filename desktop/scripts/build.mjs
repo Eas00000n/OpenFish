@@ -1,5 +1,5 @@
 // Builds the shell into desktop/out and stages the web UI next to it:
-//   out/main.cjs, out/preload.cjs, out/bar-preload.cjs, out/*.html   Electron main side
+//   out/main.cjs, out/*-preload.cjs, out/*.html                       Electron main side
 //   out/server/server.mjs (+ boot.mjs)                               the whole TypeScript server, one file
 //   web/dist                                                          copy of ../web/dist (server.ts finds it at ../../web/dist)
 // Usage: node scripts/build.mjs [--web] [--demo]   --web rebuilds the web UI first
@@ -27,10 +27,10 @@ const common = { bundle: true, platform: 'node', target: 'node24', sourcemap: 'l
 // Electron side (CommonJS, electron stays external)
 await build({
   ...common,
-  entryPoints: { main: 'src/main.ts', preload: 'src/preload.ts', 'bar-preload': 'src/bar-preload.ts', ...(args.has('--demo') ? { 'driver-demo': 'scripts/driver-demo.ts' } : {}) },
+  entryPoints: { main: 'src/main.ts', preload: 'src/preload.ts', 'bar-preload': 'src/bar-preload.ts', 'viewer-preload': 'src/viewer-preload.ts', ...(args.has('--demo') ? { 'driver-demo': 'scripts/driver-demo.ts' } : {}) },
   outdir: out, outExtension: { '.js': '.cjs' }, format: 'cjs', external: ['electron'], absWorkingDir: here,
 })
-for (const f of ['bar.html', 'loading.html']) cpSync(join(here, 'src', f), join(out, f))
+for (const f of ['bar.html', 'viewer.html', 'loading.html']) cpSync(join(here, 'src', f), join(out, f))
 cpSync(join(here, 'assets'), join(out, 'assets'), { recursive: true })
 
 // src/main.ts loads ./activity/index.ts through a variable so plain Node can run without it.

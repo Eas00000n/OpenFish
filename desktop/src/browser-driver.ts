@@ -1,8 +1,13 @@
 // The `browser` ScreenDriver: her own window with its own persistent profile, separate from the user's browser.
 // Runs in Electron's main process. Screenshots are JPEG in CSS pixels of the page (about 1280 wide);
 // all coordinates she sends are in the pixels of the latest screenshot.
+//
+// Hidden mode (computer.browserHidden): her page is rendered offscreen inside a window that is never shown, so it
+// works with the screen locked and nothing appears on the owner's screen. When someone has to see or use the page
+// (login, captcha, the owner asked to watch), her window shows a live mirror of the same page (CDP screencast) and
+// forwards what the owner clicks or types to it: the page itself is never reloaded or recreated.
 import { getLang, t } from '../../src/i18n/index.ts'
-import { BaseWindow, WebContentsView, ipcMain, session, type WebContents, type Rectangle } from 'electron'
+import { BaseWindow, clipboard, ipcMain, session, WebContentsView, type WebContents, type Rectangle } from 'electron'
 import { join } from 'node:path'
 import type { Activity, ScreenAction, ScreenDriver } from '../../src/types.ts'
 import { keyEvents, parseChord } from './keys.ts'
@@ -12,11 +17,12 @@ const BAR_H = 40
 const PAGE_W = 1280, PAGE_H = 800
 const SHOT_W = 1280
 const OSR_FPS = 30 // hidden mode: frames for her screenshots and the page's animations (video decoding is not tied to it)
+const SCREENCAST_QUALITY = 80 // hidden mode live view: JPEG quality of the frames sent to her window
 const IDLE_CLOSE_MS = 10 * 60_000 // hidden mode: a page nobody uses any more is closed (it has no window to close)
 
 export type BarCommand = 'pause' | 'continue' | 'stop' | 'resume' | 'sound'
 export interface BrowserDriverOptions {
-  assets: string // folder with bar.html and bar-preload.cjs
+  assets: string // folder with bar.html, viewer.html, bar-preload.cjs and viewer-preload.cjs
   name?: () => string // her name for the bar
   icon?: string
   defaultSound?: () => boolean // initial audio state (from computer.browserSound)
@@ -31,9 +37,11 @@ export interface BrowserDriver extends ScreenDriver {
   refreshBar(): void
   window(): BaseWindow | null
   /** Shows her window. 'user': the owner asked (it stays up until her session ends; focus = also take the keyboard);
-   * 'wait': she needs a login or captcha (shown without the keyboard; in hidden mode she goes back out of sight after). */
+   * 'wait': she needs a login or captcha (shown without the keyboard; in hidden mode the live view closes again when
+   * she carries on). */
   reveal(focus?: boolean, why?: 'user' | 'wait'): boolean
-  /** computer.browserHidden: she browses in a page that is never on screen, until her window is revealed. */
+  /** computer.browserHidden: she browses in an offscreen page that is never on screen; her window shows a live view
+   * of that same page when it is revealed. */
   setHidden(on: boolean): void
   readonly paused: boolean
   setPaused(p: boolean): void
@@ -43,12 +51,13 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const jitter = (a: number, b: number) => a + Math.random() * (b - a)
 
 export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
-  let win: BaseWindow | null = null // her window with the bar, on screen
-  let host: BaseWindow | null = null // hidden mode: never shown, it only holds the offscreen page
-  let bar: WebContentsView | null = null
-  let page: WebContentsView | null = null
-  let offscreen = false // the page renders into memory (hidden mode) instead of into her window
+  let win: BaseWindow | null = null // her window (hidden mode off): the page itself plus the bar
+  let host: BaseWindow | null = null // hidden mode: never shown, it only holds the offscreen page and gives it its size
+  let bar: WebContentsView | null = null // bar of `win`
+  let page: WebContentsView | null = null // her page: offscreen in hidden mode, drawn into `win` otherwise
+  let offscreen = false // the page renders into memory instead of into a window
   let barIpc = false
+  let viewerIpc = false
   let idleTimer: ReturnType<typeof setTimeout> | null = null
   let shot = { w: SHOT_W, cssW: PAGE_W } // scale of the latest screenshot
   let paused = false
@@ -56,8 +65,12 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
   let activity: Activity | null = null
   let sessionReady = false
   let hiddenPref = !!o.defaultHidden?.() // computer.browserHidden
-  let revealed: false | 'user' | 'wait' = false // why her window is on screen although hidden mode is on
-  const wantHidden = () => hiddenPref && !revealed
+  let soundPref = !!o.defaultSound?.() // computer.browserSound
+  let revealed: false | 'user' | 'wait' = false // hidden mode: why her live-view window is on screen
+  let viewerWin: BaseWindow | null = null // hidden mode: the live-view window the owner sees (bar + mirrored page)
+  let viewerBar: WebContentsView | null = null
+  let viewerView: WebContentsView | null = null // canvas that shows the offscreen page's frames
+  let screencastToken = 0
   const active = () => !!activity && !['done', 'stopped', 'error'].includes(activity.state)
   const title = () => t('{name}的浏览器', { name: o.name?.() || t('大肥鱼') })
   const log = o.log ?? (() => {})
@@ -77,17 +90,17 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
   }
 
   function barState() {
-    if (!bar || bar.webContents.isDestroyed()) return
     const a = activity && !['done', 'stopped', 'error'].includes(activity.state) ? activity : null
-    bar.webContents.send('fishbar:state', {
+    const state = {
       name: o.name?.() || t('大肥鱼'),
       lang: getLang(),
       active: !!a,
       paused,
       waiting: a?.state === 'waiting_user' ? a.note || t('等你在这个窗口里登录，好了点「我好了」') : '',
       activityId: a?.id,
-      sound: page ? !page.webContents.isAudioMuted() : !!o.defaultSound?.(),
-    })
+      sound: page && !page.webContents.isDestroyed() ? !page.webContents.isAudioMuted() : soundPref,
+    }
+    for (const b of [bar, viewerBar]) if (b && !b.webContents.isDestroyed()) b.webContents.send('fishbar:state', state)
   }
 
   function layout() {
@@ -97,6 +110,13 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     page.setBounds({ x: 0, y: BAR_H, width, height: Math.max(100, height - BAR_H) })
   }
 
+  function layoutViewer() {
+    if (!viewerWin || !viewerBar || !viewerView) return
+    const { width, height } = viewerWin.getContentBounds()
+    viewerBar.setBounds({ x: 0, y: 0, width, height: BAR_H })
+    viewerView.setBounds({ x: 0, y: BAR_H, width, height: Math.max(100, height - BAR_H) })
+  }
+
   /** BaseWindow does not close the pages of its views: without this her page goes on playing after her window is gone. */
   function closePages(...views: (WebContentsView | null)[]) {
     for (const v of views) if (v && !v.webContents.isDestroyed()) v.webContents.close()
@@ -104,13 +124,12 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
 
   /** Her page. Offscreen (hidden mode) it paints into memory, so it never shows and keeps working while the screen is
    * locked or her window could not be drawn; on screen it is drawn into her window. A page cannot switch between the two. */
-  function makePage(off: boolean, muted: boolean): WebContentsView {
+  function makePage(off: boolean): WebContentsView {
     const view = new WebContentsView({
       webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false, ...(off ? { offscreen: true } : {}) },
     })
     const wc = view.webContents
     if (off) wc.setFrameRate(OSR_FPS)
-    wc.setAudioMuted(muted)
     wc.setWindowOpenHandler(({ url }) => {
       if (/^https?:/i.test(url)) void wc.loadURL(url).catch(() => {})
       return { action: 'deny' }
@@ -122,14 +141,17 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
       if (!/^https?:/i.test(e.url)) e.preventDefault()
     })
     wc.on('page-title-updated', (_e, pageTitle) => {
-      if (page === view) win?.setTitle(title() + ' · ' + pageTitle)
+      if (page !== view) return
+      const label = title() + (pageTitle ? ' · ' + pageTitle : '')
+      win?.setTitle(label)
+      viewerWin?.setTitle(label)
     })
     wc.on('render-process-gone', (_e, d) => log(`她的浏览器页面崩了：${d.reason}`))
     wc.on('audio-state-changed', barState)
     return view
   }
 
-  /** Her window with the bar, around the page. */
+  /** Her window with the bar, around the page (hidden mode off). */
   function openWindow(view: WebContentsView) {
     win = new BaseWindow({
       width: PAGE_W, height: PAGE_H + BAR_H, useContentSize: true, minWidth: 480, minHeight: 360,
@@ -143,7 +165,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     layout()
     win.on('resize', layout)
     if (!barIpc) {
-      ipcMain.on('fishbar:cmd', onBar) // onBar only answers the current bar
+      ipcMain.on('fishbar:cmd', onBar) // onBar only answers a bar of this driver
       barIpc = true
     }
     const bwc = bar.webContents
@@ -165,37 +187,11 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     })
   }
 
-  /** Hidden mode: a window that is never shown holds the offscreen page and gives it its size (the full window size). */
+  /** Hidden mode: a window that is never shown holds the offscreen page and gives it its size. */
   function openHost(view: WebContentsView) {
     host = new BaseWindow({ width: PAGE_W, height: PAGE_H, show: false, frame: false, title: title() })
     host.contentView.addChildView(view)
     view.setBounds({ x: 0, y: 0, width: PAGE_W, height: PAGE_H })
-  }
-
-  /** Opens her page again in the other kind (offscreen or in her window), at the same address. */
-  function switchTo(hidden: boolean, reload = true) {
-    if (!page || page.webContents.isDestroyed() || offscreen === hidden) return
-    const url = page.webContents.getURL()
-    const muted = page.webContents.isAudioMuted()
-    const oldPage = page, oldBar = bar, oldWin = win, oldHost = host
-    win = host = bar = page = null // the old window's 'closed' must not stop what she is doing
-    offscreen = hidden
-    page = makePage(hidden, muted)
-    if (hidden) openHost(page)
-    else openWindow(page)
-    closePages(oldPage, oldBar)
-    if (oldWin && !oldWin.isDestroyed()) oldWin.destroy()
-    if (oldHost && !oldHost.isDestroyed()) oldHost.destroy()
-    if (reload && url && url !== 'about:blank') void page.webContents.loadURL(url).catch(() => {})
-    touch()
-    barState()
-  }
-
-  function showWindow(focus = false) {
-    if (!win || win.isDestroyed()) return
-    if (win.isMinimized()) win.restore()
-    if (focus) win.show()
-    else if (!win.isVisible()) win.showInactive() // without taking the keyboard away from the owner
   }
 
   /** Hidden mode: her page has no window the owner could close, so one that nobody has used for a while is closed. */
@@ -212,14 +208,240 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     idleTimer.unref?.()
   }
 
+  /**
+   * Hidden mode: her audio only plays when the live-view window is on screen, so nothing can be heard while her page
+   * is out of sight. The sound setting is what it will be when the window is shown.
+   */
+  function applyAudio() {
+    if (!page || page.webContents.isDestroyed()) return
+    page.webContents.setAudioMuted(!soundPref || (offscreen && !viewerWin))
+    barState()
+  }
+
+  /** Hidden mode: the live view. One page, two windows around it: the never-shown host and this mirror. */
+  function openViewer(focus = false): boolean {
+    if (!offscreen || !page || page.webContents.isDestroyed()) return false
+    if (!viewerWin || viewerWin.isDestroyed()) {
+      const pt = page.webContents.getTitle()
+      viewerWin = new BaseWindow({
+        width: PAGE_W, height: PAGE_H + BAR_H, useContentSize: true, minWidth: 480, minHeight: 360,
+        title: title() + (pt ? ' · ' + pt : ''), show: false, backgroundColor: '#111111', icon: o.icon,
+      })
+      viewerBar = new WebContentsView({
+        webPreferences: { preload: join(o.assets, 'bar-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+      })
+      viewerView = new WebContentsView({
+        webPreferences: { preload: join(o.assets, 'viewer-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false },
+      })
+      viewerWin.contentView.addChildView(viewerView)
+      viewerWin.contentView.addChildView(viewerBar)
+      layoutViewer()
+      viewerWin.on('resize', layoutViewer)
+      if (!viewerIpc) {
+        ipcMain.on('herview:input', onViewerInput)
+        viewerIpc = true
+      }
+      const bwc = viewerBar.webContents
+      bwc.on('did-finish-load', barState)
+      void bwc.loadFile(join(o.assets, 'bar.html'))
+      bwc.setWindowOpenHandler(() => ({ action: 'deny' }))
+      bwc.on('will-navigate', (e) => e.preventDefault())
+      const vwc = viewerView.webContents
+      vwc.setWindowOpenHandler(() => ({ action: 'deny' }))
+      vwc.on('will-navigate', (e) => e.preventDefault())
+      vwc.on('did-finish-load', () => {
+        if (viewerWin && viewerView && vwc === viewerView.webContents) void startScreencast()
+      })
+      // Keys typed in the live view go to the offscreen page (not to this little mirror page, which has no fields).
+      vwc.on('before-input-event', (e, input) => {
+        if (input.type !== 'keyDown' || !page || page.webContents.isDestroyed() || !offscreen) return
+        const wc = page.webContents
+        const key = input.key
+        const mod = !!input.meta || !!input.control
+        const alt = !!input.alt
+        const lower = key.length === 1 ? key.toLowerCase() : key
+        if (mod && lower === 'w') {
+          e.preventDefault()
+          closeViewer()
+          return
+        }
+        if (mod && lower === 'v') {
+          e.preventDefault()
+          forwardViewerInput(wc, { type: 'paste' })
+          touch()
+          return
+        }
+        if (mod && ['a', 'c', 'x', 'z', 'y'].includes(lower)) {
+          e.preventDefault()
+          forwardViewerInput(wc, { type: 'key', key: lower, mods: { meta: input.meta, ctrl: input.control, alt, shift: input.shift } })
+          touch()
+          return
+        }
+        if (mod || alt) return // leave the app's own shortcuts (hide, quit, ...) to the app
+        if (key.length === 1) {
+          e.preventDefault()
+          forwardViewerInput(wc, { type: 'text', text: key })
+          touch()
+          return
+        }
+        if (['Enter', 'Tab', 'Backspace', 'Delete', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Insert'].includes(key) || /^F([1-9]|1[0-9]|2[0-4])$/.test(key)) {
+          e.preventDefault()
+          forwardViewerInput(wc, { type: 'key', key, mods: { shift: input.shift } })
+          touch()
+        }
+      })
+      void vwc.loadFile(join(o.assets, 'viewer.html'))
+      const self = viewerWin
+      viewerWin.on('closed', () => {
+        if (viewerWin !== self) return // closed by closeViewer() / close()
+        stopScreencast()
+        const v = viewerView, b = viewerBar
+        viewerWin = viewerBar = viewerView = null
+        revealed = false
+        closePages(v, b)
+        applyAudio()
+      })
+    }
+    applyAudio()
+    if (viewerWin!.isMinimized()) viewerWin!.restore()
+    if (focus) viewerWin!.show()
+    else if (!viewerWin!.isVisible()) viewerWin!.showInactive() // without taking the keyboard away from the owner
+    if (focus && viewerView && !viewerView.webContents.isDestroyed()) viewerView.webContents.focus()
+    return true
+  }
+
+  function closeViewer() {
+    const w = viewerWin, v = viewerView, b = viewerBar
+    viewerWin = viewerBar = viewerView = null
+    revealed = false
+    if (w) {
+      stopScreencast()
+      if (!w.isDestroyed()) w.destroy()
+    }
+    closePages(v, b)
+    applyAudio()
+  }
+
+  /** Hidden mode: frames of the offscreen page for the live view, over CDP (what browser-automation live views use). */
+  async function startScreencast() {
+    const wc = page?.webContents
+    if (!wc || wc.isDestroyed() || !offscreen || !viewerView || viewerView.webContents.isDestroyed()) return
+    stopScreencast()
+    const token = ++screencastToken
+    const dbg = wc.debugger
+    try {
+      if (dbg.isAttached()) dbg.detach()
+      dbg.attach('1.3')
+      dbg.on('message', onScreencastMessage)
+      await dbg.sendCommand('Page.enable')
+      if (token !== screencastToken || wc.isDestroyed() || !viewerView) return // a newer open/close owns the debugger now
+      await dbg.sendCommand('Page.startScreencast', { format: 'jpeg', quality: SCREENCAST_QUALITY, maxWidth: PAGE_W, maxHeight: PAGE_H, everyNthFrame: 1 })
+    } catch (e) {
+      if (token === screencastToken) {
+        log('画面同步没开成', String((e as Error)?.message ?? e))
+        try { if (dbg.isAttached()) dbg.detach() } catch {}
+      }
+    }
+  }
+
+  function stopScreencast() {
+    screencastToken++
+    const wc = page?.webContents
+    if (!wc || wc.isDestroyed()) return
+    const dbg = wc.debugger
+    try {
+      dbg.removeAllListeners('message')
+      dbg.removeAllListeners('detach')
+      if (dbg.isAttached()) dbg.detach()
+    } catch {}
+  }
+
+  function onScreencastMessage(_e: unknown, method: string, params: any) {
+    if (method !== 'Page.screencastFrame') return
+    const wc = page?.webContents
+    if (wc && !wc.isDestroyed() && wc.debugger.isAttached()) {
+      void wc.debugger.sendCommand('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {})
+    }
+    if (viewerView && !viewerView.webContents.isDestroyed()) {
+      viewerView.webContents.send('herview:frame', { data: params.data, w: params.metadata?.deviceWidth || PAGE_W, h: params.metadata?.deviceHeight || PAGE_H })
+    }
+  }
+
+  function onViewerInput(e: Electron.IpcMainEvent, ev: any) {
+    if (!viewerView || e.sender !== viewerView.webContents) return
+    const wc = page?.webContents
+    if (!wc || wc.isDestroyed() || !offscreen) return
+    if (ev?.type === 'mouse' && ev.action === 'down' && !viewerView.webContents.isDestroyed()) viewerView.webContents.focus()
+    forwardViewerInput(wc, ev)
+    touch()
+  }
+
+  /** What the owner clicks, scrolls or types in the live view, sent to the offscreen page at 1280x800 coordinates. */
+  function forwardViewerInput(wc: WebContents, ev: any) {
+    if (!ev || typeof ev !== 'object') return
+    const nx = Number(ev.x), ny = Number(ev.y)
+    const ok = Number.isFinite(nx) && Number.isFinite(ny)
+    const x = ok ? Math.max(0, Math.min(PAGE_W - 1, Math.round(nx * PAGE_W))) : 0
+    const y = ok ? Math.max(0, Math.min(PAGE_H - 1, Math.round(ny * PAGE_H))) : 0
+    switch (ev.type) {
+      case 'mouse': {
+        if (!ok) return
+        const action = String(ev.action)
+        const button = ev.button === 2 ? 'right' : ev.button === 1 ? 'middle' : 'left'
+        if (action === 'move') {
+          wc.sendInputEvent({ type: 'mouseMove', x, y, button, modifiers: Number(ev.buttons) & 1 ? ['leftbuttondown'] : [] } as any)
+        } else if (action === 'down' || action === 'up') {
+          const clickCount = Math.min(3, Math.max(1, Number(ev.clickCount) || 1))
+          wc.sendInputEvent({ type: action === 'down' ? 'mouseDown' : 'mouseUp', x, y, button, clickCount })
+        }
+        return
+      }
+      case 'wheel': {
+        if (!ok) return
+        wc.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: -(Number(ev.dx) || 0), deltaY: -(Number(ev.dy) || 0), canScroll: true })
+        return
+      }
+      case 'text': {
+        const text = String(ev.text ?? '').slice(0, 5000)
+        if (text) void wc.insertText(text)
+        return
+      }
+      case 'paste': {
+        void Promise.resolve(clipboard.readText())
+          .then((text) => {
+            const s = typeof text === 'string' ? text.slice(0, 20_000) : ''
+            if (s && !wc.isDestroyed()) void wc.insertText(s)
+          })
+          .catch(() => {})
+        return
+      }
+      case 'key': {
+        const key = String(ev.key ?? '')
+        if (!key) return
+        const m = ev.mods ?? {}
+        const parts: string[] = []
+        if (m.meta) parts.push('cmd')
+        if (m.ctrl) parts.push('ctrl')
+        if (m.alt) parts.push('alt')
+        if (m.shift) parts.push('shift')
+        parts.push(key)
+        try {
+          for (const ke of keyEvents(parseChord(parts.join('+')))) wc.sendInputEvent(ke)
+        } catch {}
+        return
+      }
+    }
+  }
+
   function onBar(e: Electron.IpcMainEvent, cmd: BarCommand) {
-    if (!bar || e.sender !== bar.webContents) return
+    const from = (bar && !bar.webContents.isDestroyed() && e.sender === bar.webContents) || (viewerBar && !viewerBar.webContents.isDestroyed() && e.sender === viewerBar.webContents)
+    if (!from) return
     if (cmd === 'pause') setPaused(true)
     else if (cmd === 'continue') setPaused(false)
     else if (cmd === 'sound' && page) {
-      const next = page.webContents.isAudioMuted()
-      page.webContents.setAudioMuted(!next)
-      o.onCommand?.('sound', activity?.id, next)
+      soundPref = !soundPref
+      applyAudio()
+      o.onCommand?.('sound', activity?.id, soundPref)
     } else if (cmd === 'stop') {
       setPaused(false)
       o.onCommand?.('stop', activity?.id)
@@ -227,22 +449,50 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     barState()
   }
 
+  /** Opens her page again in the other kind (offscreen or drawn in her window). Only used when the setting changes,
+   * because Electron fixes a page's rendering kind when it is created; revealing her window never does this. */
+  function convert(toHidden: boolean, reload = true) {
+    if (!page || page.webContents.isDestroyed() || offscreen === toHidden) return
+    stopScreencast()
+    if (!toHidden) closeViewer()
+    const url = page.webContents.getURL()
+    const oldPage = page, oldBar = bar, oldWin = win, oldHost = host
+    win = host = bar = page = null // the old window's 'closed' must not stop what she is doing
+    offscreen = toHidden
+    page = makePage(toHidden)
+    if (toHidden) openHost(page)
+    else openWindow(page)
+    closePages(oldPage, oldBar)
+    if (oldWin && !oldWin.isDestroyed()) oldWin.destroy()
+    if (oldHost && !oldHost.isDestroyed()) oldHost.destroy()
+    if (reload && url && url !== 'about:blank') void page.webContents.loadURL(url).catch(() => {})
+    applyAudio()
+    touch()
+    barState()
+  }
+
+  function showWindow(focus = false) {
+    if (!win || win.isDestroyed()) return
+    if (win.isMinimized()) win.restore()
+    if (focus) win.show()
+    else if (!win.isVisible()) win.showInactive() // without taking the keyboard away
+  }
+
   function ensure(): WebContents {
     if (page && !page.webContents.isDestroyed()) return page.webContents
     setupSession()
-    offscreen = wantHidden()
-    page = makePage(offscreen, !o.defaultSound?.())
+    offscreen = hiddenPref
+    page = makePage(offscreen)
     if (offscreen) openHost(page)
     else openWindow(page)
+    applyAudio()
     touch()
     return page.webContents
   }
 
   function setSound(on: boolean) {
-    if (page && !page.webContents.isDestroyed()) {
-      page.webContents.setAudioMuted(!on)
-    }
-    barState()
+    soundPref = !!on
+    applyAudio()
   }
   function setPaused(p: boolean) {
     paused = p
@@ -289,7 +539,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     get paused() {
       return paused
     },
-    window: () => win,
+    window: () => win ?? viewerWin,
     setPaused,
     setSound,
     refreshBar: barState,
@@ -297,49 +547,68 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
       activity = a
       const ended = !!a && ['done', 'stopped', 'error'].includes(a.state)
       if (ended) setPaused(false)
-      if (ended || a?.state === 'starting') revealed = false // the next session starts out of sight again
-      else if (revealed === 'wait' && a?.state === 'running') {
-        revealed = false // the owner logged in or got past the check for her: she carries on out of sight
-        if (hiddenPref) switchTo(true)
+      if (hiddenPref) {
+        if (ended || a?.state === 'starting') {
+          if (viewerWin || revealed) closeViewer()
+          revealed = false
+        } else if (revealed === 'wait' && a?.state === 'running') {
+          // the owner logged in or got past the check for her: she carries on out of sight
+          closeViewer()
+        }
       }
       touch()
       barState()
     },
     reveal(focus = false, why: 'user' | 'wait' = 'user') {
       if (!page || page.webContents.isDestroyed()) return false
+      if (!hiddenPref) {
+        if (!win || win.isDestroyed()) return false
+        showWindow(focus)
+        return true
+      }
       if (revealed !== 'user') revealed = why
-      switchTo(false) // hidden mode: her page opens again in her window, at the same address
-      showWindow(focus)
-      return !!win
+      return openViewer(focus)
     },
     setHidden(on: boolean) {
-      hiddenPref = !!on
-      if (revealed) return // a window the owner sees stays until her session ends
-      switchTo(on)
-      if (!on) showWindow()
+      on = !!on
+      if (on === hiddenPref) return
+      hiddenPref = on
+      if (on) {
+        revealed = false
+        if (!offscreen && page) convert(true)
+      } else {
+        if (viewerWin || revealed) closeViewer()
+        revealed = false
+        if (offscreen && page) convert(false)
+        if (win) showWindow()
+      }
+      applyAudio()
+      touch()
+      barState()
     },
     async available() {
       return { ok: true }
     },
     async open(url) {
-      switchTo(wantHidden(), !url)
+      const hadPage = !!page && !page.webContents.isDestroyed()
+      if (hadPage && offscreen !== hiddenPref) convert(hiddenPref, !url)
       const wc = ensure()
       if (!offscreen) showWindow()
       touch()
       if (url) await loadAndWait(wc, url)
-      else if (!wc.getURL()) await loadAndWait(wc, 'about:blank')
+      else if (!hadPage) await loadAndWait(wc, 'about:blank')
     },
     async screenshot() {
       const wc = ensure()
       const { width, height } = pageSize()
       touch()
-      let img = await wc.capturePage(undefined, { stayHidden: false, stayAwake: true })
+      const img = await wc.capturePage(undefined, { stayHidden: false, stayAwake: true })
       if (img.isEmpty()) throw new Error(t('截不到她浏览器的画面（窗口可能被最小化了）'))
       const w = Math.min(SHOT_W, width)
       const h = Math.round((height * w) / width)
-      img = img.resize({ width: w, height: h, quality: 'good' })
+      const small = img.resize({ width: w, height: h, quality: 'good' })
       shot = { w, cssW: width }
-      return { data: img.toJPEG(80), mime: 'image/jpeg', width: w, height: h }
+      return { data: small.toJPEG(80), mime: 'image/jpeg', width: w, height: h }
     },
     async act(a: ScreenAction) {
       const wc = ensure()
@@ -428,9 +697,14 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
       release(new Error(t('她的浏览器关了')))
       if (idleTimer) clearTimeout(idleTimer)
       idleTimer = null
+      const vw = viewerWin, vv = viewerView, vb = viewerBar
+      viewerWin = viewerBar = viewerView = null
+      revealed = false
+      stopScreencast()
+      closePages(vv, vb)
+      if (vw && !vw.isDestroyed()) vw.destroy()
       const v = page, b = bar, w = win, h = host
       win = host = bar = page = null
-      revealed = false
       closePages(v, b) // otherwise her page goes on playing (and can still be heard) after the session
       if (w && !w.isDestroyed()) w.destroy()
       if (h && !h.isDestroyed()) h.destroy()
