@@ -1,4 +1,4 @@
-﻿﻿; OpenFish additions to the Windows installer (electron-builder includes this file, see "nsis.include" in package.json).
+﻿; OpenFish additions to the Windows installer (electron-builder includes this file, see "nsis.include" in package.json).
 ; The installer is the assisted kind (oneClick false) with one page to pick the folder: per user, no admin rights.
 ; Pages: folder -> installing -> finish ("run OpenFish"). The "for me / for everyone" page is never shown (customInstallMode).
 ; Upgrading from the old one-click installer (0.2.x, 0.3.0): electron-builder reads the old folder from
