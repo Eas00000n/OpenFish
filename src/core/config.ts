@@ -1,8 +1,8 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import type { Config, ConfigStore, DeepPartial, Lang, PetProvider, ThinkingLevel } from '../types.ts'
-import { keySlot, presetOf } from './providers.ts'
+import type { Config, ConfigStore, DeepPartial, Lang, McpServerConfig, PetProvider, ProviderProfile, ThinkingLevel } from '../types.ts'
+import { isProviderId, keySlot, presetOf, sameOrigin } from './providers.ts'
 import { contextShape } from './llm.ts'
 
 // DeepSeek (checked against api-docs.deepseek.com, 2026-12): `deepseek-flash` has a 1M context, vision,
@@ -22,12 +22,44 @@ export function defaultConfig(home: string): Config {
   }
 }
 
+export const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,120}$/
+
+export function cleanHeadersRecord(v: unknown): Record<string, string> | undefined {
+  if (!isObj(v)) return undefined
+  const out: Record<string, string> = {}
+  let n = 0
+  for (const [rawK, rawV] of Object.entries(v)) {
+    if (n >= 50) break
+    const k = rawK.trim()
+    if (!k || !HEADER_NAME.test(k) || k.toLowerCase() === 'content-type' || typeof rawV !== 'string') continue
+    const val = rawV.replace(/[\r\n]+/g, ' ').trim()
+    if (!val) continue
+    out[k] = val.slice(0, 2000)
+    n++
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
 export function deepMerge<T>(base: T, patch: unknown): T {
   if (!isObj(base) || !isObj(patch)) return (patch === undefined ? base : patch) as T
   const out: Record<string, unknown> = { ...(base as Record<string, unknown>) }
-  const open = Object.keys(out).length === 0 // e.g. provider.keys: a free-form map
+  const open = Object.keys(out).length === 0 && !('apiKey' in out) // e.g. provider.keys: a free-form map
+  const isProv = 'apiKey' in out && 'baseUrl' in out
+  const isTools = 'workspace' in out && 'approval' in out
   for (const [k, v] of Object.entries(patch)) {
-    if (v === undefined || (!open && !(k in out))) continue // unknown keys are dropped
+    if (v === undefined) continue
+    const allowedExtra = (isProv && (k === 'headers' || k === 'profiles' || k === 'activeProfile' || k === 'utilityProfile')) || (isTools && k === 'mcpServers')
+    if (!open && !(k in out) && !allowedExtra) continue // unknown keys are dropped
+    if (isProv && k === 'headers') {
+      const cleaned = cleanHeadersRecord(v)
+      if (cleaned) out[k] = cleaned
+      else delete out[k]
+      continue
+    }
+    if (isProv && (k === 'activeProfile' || k === 'utilityProfile') && (v === '' || v === null)) {
+      delete out[k]
+      continue
+    }
     out[k] = isObj(out[k]) && isObj(v) ? deepMerge(out[k], v) : v
   }
   return out as T
@@ -55,7 +87,7 @@ export function migrateConfig(raw: any): any {
 
 const ENUMS: [keyof Config, string, string[]][] = [
   ['human', 'proactive', ['off', 'low', 'normal', 'high']], ['human', 'thinking', ['off', 'low', 'medium', 'high']], ['tools', 'approval', ['ask', 'auto']],
-  ['tools', 'searchProvider', ['auto', 'tavily', 'brave', 'bocha']], ['ui', 'theme', ['system', 'light', 'dark', 'navy']], ['ui', 'language', ['system', 'zh-CN', 'zh-TW', 'en']],
+  ['tools', 'searchProvider', ['auto', 'tavily', 'brave', 'bocha']], ['ui', 'theme', ['system', 'light', 'dark', 'navy']], ['ui', 'language', ['system', 'zh-CN', 'zh-TW', 'en', 'ja']],
 ]
 const RANGES: [keyof Config, string, number, number][] = [
   ['human', 'typingSpeed', 1, 100], ['human', 'debounceMs', 0, 20_000], ['computer', 'maxMinutes', 1, 240], ['ui', 'fontScale', 0.7, 1.6],
@@ -88,6 +120,74 @@ export function sanitizeConfig(c: Config, def: Config): Config {
   if (!out.provider.baseUrl.trim() && preset) out.provider.baseUrl = preset.baseUrl
   if (!out.provider.model.trim() && preset?.models[0]) out.provider.model = preset.models[0].id
   if (!out.provider.utilityModel.trim()) out.provider.utilityModel = out.provider.model
+  const hdrs = cleanHeadersRecord((c as any)?.provider?.headers)
+  if (hdrs) out.provider.headers = hdrs
+  else delete out.provider.headers
+  const rawProfiles = (c as any)?.provider?.profiles
+  if (Array.isArray(rawProfiles)) {
+    const seen = new Set<string>()
+    const profiles: ProviderProfile[] = []
+    for (const item of rawProfiles) {
+      if (!isObj(item) || typeof item.id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(item.id.trim()) || seen.has(item.id.trim())) continue
+      const id = item.id.trim()
+      const providerId = isProviderId(item.providerId) ? item.providerId : 'custom'
+      const pr = presetOf(providerId)
+      const baseUrl = (typeof item.baseUrl === 'string' && item.baseUrl.trim()) || pr?.baseUrl || ''
+      if (!baseUrl) continue
+      seen.add(id)
+      const prof: ProviderProfile = {
+        id,
+        name: (typeof item.name === 'string' && item.name.trim() ? item.name.trim() : pr?.name ?? id).slice(0, 100),
+        providerId,
+        baseUrl: baseUrl.slice(0, 500),
+        apiKey: typeof item.apiKey === 'string' ? item.apiKey.trim().slice(0, 2000) : '',
+      }
+      const ph = cleanHeadersRecord(item.headers)
+      if (ph) prof.headers = ph
+      profiles.push(prof)
+      if (profiles.length >= 50) break
+    }
+    out.provider.profiles = profiles
+  } else delete out.provider.profiles
+  if (typeof out.provider.activeProfile !== 'string' || !out.provider.profiles?.some((x) => x.id === out.provider.activeProfile)) delete out.provider.activeProfile
+  if (typeof out.provider.utilityProfile !== 'string' || !out.provider.profiles?.some((x) => x.id === out.provider.utilityProfile)) delete out.provider.utilityProfile
+  const rawMcp = (c as any)?.tools?.mcpServers
+  if (Array.isArray(rawMcp)) {
+    const seen = new Set<string>()
+    const servers: McpServerConfig[] = []
+    for (const item of rawMcp) {
+      if (!isObj(item) || typeof item.id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(item.id.trim()) || seen.has(item.id.trim())) continue
+      if (item.transport !== 'stdio' && item.transport !== 'http') continue
+      const id = item.id.trim()
+      const srv: McpServerConfig = {
+        id,
+        name: (typeof item.name === 'string' && item.name.trim() ? item.name.trim() : id).slice(0, 100),
+        transport: item.transport,
+        enabled: typeof item.enabled === 'boolean' ? item.enabled : true,
+      }
+      if (item.transport === 'stdio') {
+        const cmd = typeof item.command === 'string' ? item.command.trim() : ''
+        if (!cmd) continue
+        srv.command = cmd.slice(0, 500)
+        if (Array.isArray(item.args)) srv.args = item.args.filter((x): x is string => typeof x === 'string').slice(0, 100).map((x) => x.slice(0, 4000))
+        if (isObj(item.env)) {
+          const env = Object.fromEntries(Object.entries(item.env).filter(([k, v]) => /^[A-Za-z_][A-Za-z0-9_]{0,120}$/.test(k) && typeof v === 'string').slice(0, 100).map(([k, v]) => [k, (v as string).slice(0, 2000)]))
+          if (Object.keys(env).length) srv.env = env
+        }
+        if (typeof item.cwd === 'string' && item.cwd.trim()) srv.cwd = item.cwd.trim().slice(0, 1000)
+      } else {
+        const u = typeof item.url === 'string' ? item.url.trim() : ''
+        if (!u) continue
+        srv.url = u.slice(0, 500)
+        const sh = cleanHeadersRecord(item.headers)
+        if (sh) srv.headers = sh
+      }
+      seen.add(id)
+      servers.push(srv)
+      if (servers.length >= 50) break
+    }
+    out.tools.mcpServers = servers
+  } else delete out.tools.mcpServers
   if (!out.tools.workspace.trim()) out.tools.workspace = def.tools.workspace
   const shape = contextShape(out.context.maxTokens)
   const { reserveTokens: r, keepRecentTokens: k } = out.context
@@ -137,15 +237,32 @@ export function createConfig(home: string): ConfigStore {
  * sent to another host.
  */
 function followKey(before: Config['provider'], after: Config['provider'], p: DeepPartial<Config['provider']>): Config['provider'] {
+  const activeProf = after.activeProfile ? after.profiles?.find((x) => x.id === after.activeProfile) : undefined
+  if (activeProf) {
+    const pid = isProviderId(activeProf.providerId) ? activeProf.providerId : 'custom'
+    const baseUrl = activeProf.baseUrl || presetOf(pid)?.baseUrl || after.baseUrl
+    const slot = keySlot(pid, baseUrl)
+    const keys = { ...after.keys }
+    const apiKey = typeof p.apiKey === 'string' ? p.apiKey : (activeProf.apiKey || keys[slot] || '')
+    if (apiKey) keys[slot] = apiKey
+    const next: Config['provider'] = { ...after, id: pid, baseUrl, apiKey, keys }
+    const hdrs = p.headers !== undefined ? after.headers : activeProf.headers
+    if (hdrs && Object.keys(hdrs).length) next.headers = hdrs
+    else delete next.headers
+    return next
+  }
   const slot = keySlot(after.id, after.baseUrl)
   const keys = { ...after.keys }
+  const sameSlot = slot === keySlot(before.id, before.baseUrl)
+  const next: Config['provider'] = { ...after, keys }
+  if (!sameSlot && p.headers === undefined && !sameOrigin(after.baseUrl, before.baseUrl)) delete next.headers
   if (typeof p.apiKey === 'string') {
     if (p.apiKey) keys[slot] = p.apiKey
     else delete keys[slot]
-    return { ...after, keys }
+    return next
   }
-  if (slot === keySlot(before.id, before.baseUrl)) return after
-  return { ...after, apiKey: keys[slot] ?? '' }
+  if (sameSlot) return next
+  return { ...next, apiKey: keys[slot] ?? '' }
 }
 
 export function maskKey(k: string): string {
@@ -153,16 +270,47 @@ export function maskKey(k: string): string {
   return k.length <= 8 ? '••••' : `${k.slice(0, 3)}••••${k.slice(-4)}`
 }
 export const isMasked = (k: unknown) => typeof k === 'string' && k.includes('•')
+export const SECRET_HEADER = /auth|token|key|secret|cookie/i
+export const SECRET_ENV = /auth|token|key|secret|cookie|password|passwd|pwd/i
+
+export function maskHeaders(h?: Record<string, string>): Record<string, string> | undefined {
+  if (!h || !Object.keys(h).length) return undefined
+  return Object.fromEntries(Object.entries(h).map(([k, v]) => [k, SECRET_HEADER.test(k) ? maskKey(v) : v]))
+}
+
+export function maskEnv(e?: Record<string, string>): Record<string, string> | undefined {
+  if (!e || !Object.keys(e).length) return undefined
+  return Object.fromEntries(Object.entries(e).map(([k, v]) => [k, SECRET_ENV.test(k) ? maskKey(v) : v]))
+}
+
+export function maskMcpServer(s: McpServerConfig): McpServerConfig {
+  return {
+    ...s,
+    ...(s.headers ? { headers: maskHeaders(s.headers) } : {}),
+    ...(s.env ? { env: maskEnv(s.env) } : {}),
+  }
+}
 
 export function maskedConfig(c: Config): Config {
   const keys = Object.fromEntries(Object.entries(c.provider.keys ?? {}).map(([id, k]) => [id, maskKey(k)]))
-  return { ...c, provider: { ...c.provider, apiKey: maskKey(c.provider.apiKey), keys }, tools: { ...c.tools, searchKey: maskKey(c.tools.searchKey) } }
+  const provider: Config['provider'] = { ...c.provider, apiKey: maskKey(c.provider.apiKey), keys }
+  if (c.provider.headers) provider.headers = maskHeaders(c.provider.headers)
+  if (c.provider.profiles) {
+    provider.profiles = c.provider.profiles.map((p) => ({
+      ...p,
+      apiKey: maskKey(p.apiKey),
+      ...(p.headers ? { headers: maskHeaders(p.headers) } : {}),
+    }))
+  }
+  const tools: Config['tools'] = { ...c.tools, searchKey: maskKey(c.tools.searchKey) }
+  if (c.tools.mcpServers) tools.mcpServers = c.tools.mcpServers.map(maskMcpServer)
+  return { ...c, provider, tools }
 }
 
 // ---------- round 3: shared config + per pet config ----------
 /** Sections that belong to one pet; everything else is shared by all pets (keys, appearance, server, computer use). */
 export const PET_SECTIONS = ['human', 'context', 'onboarded'] as const
-const LANGS = ['zh-CN', 'zh-TW', 'en']
+const LANGS = ['zh-CN', 'zh-TW', 'en', 'ja']
 const THINK = ['off', 'low', 'medium', 'high']
 
 interface PetFile { human?: Config['human']; context?: Config['context']; onboarded?: boolean; lang?: Lang; langChosen?: boolean; provider?: PetProvider | null } // langChosen: someone set her language; without it lang is only the guess made when her folder was created
@@ -181,24 +329,42 @@ function writeJson(dir: string, file: string, data: unknown) {
 }
 
 export function cleanPetProvider(v: unknown): PetProvider | null {
-  if (!isObj(v) || typeof v.id !== 'string' || typeof v.model !== 'string' || !v.model.trim()) return null
-  if (v.id !== 'custom' && !presetOf(v.id)) return null
-  const out: PetProvider = { id: v.id, model: v.model.trim().slice(0, 200) }
+  if (!isObj(v) || typeof v.model !== 'string' || !v.model.trim()) return null
+  const profileId = typeof v.profileId === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(v.profileId.trim()) ? v.profileId.trim() : undefined
+  const rawId = typeof v.id === 'string' && v.id.trim() ? v.id.trim() : profileId ? 'custom' : ''
+  if (!rawId || (rawId !== 'custom' && !presetOf(rawId) && !profileId)) return null
+  const id = rawId !== 'custom' && !presetOf(rawId) ? 'custom' : rawId
+  const out: PetProvider = { id, model: v.model.trim().slice(0, 200) }
   if (typeof v.thinking === 'string' && THINK.includes(v.thinking)) out.thinking = v.thinking as ThinkingLevel
+  if (profileId) out.profileId = profileId
   return out
 }
 
-/** The provider a pet really uses: the shared one, or her own model (with the shared key of that provider). */
+/** The provider a pet really uses: the shared one, or her own model (with the shared key of that provider or a saved profile). */
 export function withPetProvider(c: Config, o: PetProvider | null | undefined): Config {
   if (!o) return c
   const p = c.provider
   let provider = p
-  if (o.id === p.id) provider = { ...p, model: o.model, utilityModel: o.model }
-  else if (o.id !== 'custom') {
+  const prof = (o.profileId ? p.profiles?.find((x) => x.id === o.profileId) : undefined)
+    ?? (o.id === 'custom' ? p.profiles?.find((x) => x.providerId === 'custom' && (x.id === p.activeProfile || x.baseUrl === p.baseUrl)) ?? p.profiles?.find((x) => x.providerId === 'custom') : undefined)
+  const utilModel = p.utilityProfile ? p.utilityModel : o.model
+  if (prof) {
+    const pid = isProviderId(prof.providerId) ? prof.providerId : 'custom'
+    const baseUrl = prof.baseUrl || presetOf(pid)?.baseUrl || ''
+    const apiKey = prof.apiKey || p.keys?.[keySlot(pid, baseUrl)] || (pid === p.id && baseUrl === p.baseUrl ? p.apiKey : '')
+    const info = presetOf(pid)?.models.find((m) => m.id === o.model)
+    provider = { ...p, id: pid, baseUrl, apiKey, headers: prof.headers, activeProfile: prof.id, model: o.model, utilityModel: utilModel, vision: info?.vision ?? p.vision }
+  } else if (o.id === p.id && !p.activeProfile) {
+    const info = presetOf(o.id)?.models.find((m) => m.id === o.model)
+    provider = { ...p, activeProfile: undefined, model: o.model, utilityModel: utilModel, vision: info?.vision ?? p.vision }
+  } else if (o.id !== 'custom') {
     const preset = presetOf(o.id)!
     const baseUrl = preset.baseUrl
     const info = preset.models.find((m) => m.id === o.model)
-    provider = { ...p, id: o.id, baseUrl, model: o.model, utilityModel: o.model, apiKey: p.keys?.[keySlot(o.id, baseUrl)] ?? '', vision: info?.vision ?? p.vision }
+    const headers = o.id === p.id && sameOrigin(baseUrl, p.baseUrl) ? p.headers : undefined
+    provider = { ...p, id: o.id, baseUrl, model: o.model, utilityModel: utilModel, apiKey: p.keys?.[keySlot(o.id, baseUrl)] ?? '', headers, activeProfile: undefined, vision: info?.vision ?? p.vision }
+  } else if (p.id === 'custom') {
+    provider = { ...p, activeProfile: undefined, model: o.model, utilityModel: utilModel }
   }
   return { ...c, provider, human: o.thinking ? { ...c.human, thinking: o.thinking } : c.human }
 }

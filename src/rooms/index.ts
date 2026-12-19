@@ -149,8 +149,8 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
       persona = p.app.life.persona()
     } catch {}
     const words = new Set<string>()
-    for (const m of persona.matchAll(/(?:最爱吃|爱吃|喜欢吃|平时喜欢|爱好是?|喜欢|loves?|likes?|into|favou?rite food is)\s*([^。.\n]{1,40})/gi))
-      for (const w of m[1].split(/[、，,和与及\s]|and|or/)) if (w.trim().length >= 2 && w.trim().length <= 10) words.add(w.trim())
+    for (const m of persona.matchAll(/(?:最爱吃|爱吃|喜欢吃|平时喜欢|爱好是?|喜欢|一番好きなのは|好きなもの：|ふだん好きなこと：|loves?|likes?|into|favou?rite food is)\s*([^。.\n]{1,40})/gi))
+      for (const w of m[1].split(/[、，,・和与及と\s]|and|or/)) if (w.trim().length >= 2 && w.trim().length <= 10) words.add(w.trim())
     const v = { talk: talkativeness(hash(p.id), persona), interests: [...words].slice(0, 12), at: clock.now() }
     traits.set(p.id, v)
     return v
@@ -268,7 +268,7 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     const ids = store.members(roomId).map((m) => m.petId)
     const desc = (id: string) => {
       const prof = summary(id)?.profile
-      return [prof?.species, prof?.tagline].filter(Boolean).join(p.lang === 'en' ? '; ' : '，').slice(0, 120) // i18n-ok
+      return [prof?.species, prof?.tagline].filter(Boolean).join(p.lang === 'en' ? '; ' : p.lang === 'ja' ? '、' : '，').slice(0, 120) // i18n-ok
     }
     const parts = [
       P.roomRules(p.lang, { room: room?.name ?? '', user: p.userName, me: nm.get(p.id) ?? p.name, kid: p.kid }),
@@ -511,7 +511,7 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
       typing(roomId, p.id, false)
     }
     // i18n-ok: the sticker tag she was taught in her own persona
-    const said = posted.length ? posted.map((m) => m.text + (m.sticker ? (p.lang === 'en' ? ` [sticker:${m.sticker}]` : p.lang === 'zh-TW' ? ` [貼圖:${m.sticker}]` : ` [表情包:${m.sticker}]`) : '')).join('\n//\n') : 'SKIP'
+    const said = posted.length ? posted.map((m) => m.text + (m.sticker ? (p.lang === 'en' || p.lang === 'ja' ? ` [sticker:${m.sticker}]` : p.lang === 'zh-TW' ? ` [貼圖:${m.sticker}]` : ` [表情包:${m.sticker}]`) : '')).join('\n//\n') : 'SKIP'
     const final = working.at(-1)!
     working[working.length - 1] = { ...final, content: posted.length < bubbles.length ? said + '\n' + P.stoppedNote(p.lang) : said }
     ctx.append(working, c.upto, clock.now())

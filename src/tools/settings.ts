@@ -42,40 +42,41 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
 const norm = (v: unknown) => str(v).trim().toLowerCase().replace(/\s+/g, '')
 
 const THEME_WORDS: Record<string, string[]> = {
-  system: ['system', 'auto', '跟随系统', '自动', '跟系统'], // i18n-ok: words people type
-  light: ['light', 'white', '浅色', '白', '亮', '淺色', '白色'], // i18n-ok
-  dark: ['dark', 'black', 'grey', 'gray', '深色', '黑', '暗', '夜间', '夜間', '灰'], // i18n-ok
-  navy: ['navy', 'blue', '深海蓝', '深海藍', '蓝', '藍'], // i18n-ok
+  system: ['system', 'auto', '跟随系统', '自动', '跟系统', 'システム', '自動', 'システムに合わせる'], // i18n-ok: words people type
+  light: ['light', 'white', '浅色', '白', '亮', '淺色', '白色', 'ライト', '明るい'], // i18n-ok
+  dark: ['dark', 'black', 'grey', 'gray', '深色', '黑', '暗', '夜间', '夜間', '灰', 'ダーク', '暗い', '黒'], // i18n-ok
+  navy: ['navy', 'blue', '深海蓝', '深海藍', '蓝', '藍', 'ネイビー', '青', '紺'], // i18n-ok
 }
 const THEME_LABEL: Record<string, string> = { system: tk('跟随系统'), light: tk('浅色'), dark: tk('深色'), navy: tk('深海蓝') }
 const LANG_WORDS: Record<string, string[]> = {
-  system: ['system', 'auto', '跟随系统', '自动'], // i18n-ok
-  'zh-CN': ['zh-cn', 'zh', 'zh-hans', '简体', '简体中文', '中文', '簡體', '簡體中文', 'chinese', 'simplifiedchinese'], // i18n-ok
-  'zh-TW': ['zh-tw', 'zh-hant', 'zh-hk', '繁体', '繁體', '繁体中文', '繁體中文', 'traditionalchinese', '台湾', '台灣'], // i18n-ok
+  system: ['system', 'auto', '跟随系统', '自动', 'システム', '自動', 'システムに合わせる'], // i18n-ok
+  'zh-CN': ['zh-cn', 'zh', 'zh-hans', '简体', '简体中文', '中文', '簡體', '簡體中文', 'chinese', 'simplifiedchinese', '中国語', '簡体字'], // i18n-ok
+  'zh-TW': ['zh-tw', 'zh-hant', 'zh-hk', '繁体', '繁體', '繁体中文', '繁體中文', 'traditionalchinese', '台湾', '台灣', '繁体字'], // i18n-ok
   en: ['en', 'english', '英文', '英语', '英語'], // i18n-ok
+  ja: ['ja', 'jp', 'japanese', '日语', '日語', '日文', '日本语', '日本語', 'にほんご'], // i18n-ok
 }
 const PRO_WORDS: Record<string, string[]> = {
-  off: ['off', 'never', 'none', '从不', '從不', '不要', '关', '關'], // i18n-ok
-  low: ['low', 'rarely', 'seldom', '偶尔', '偶爾', '少'], // i18n-ok
-  normal: ['normal', 'sometimes', 'default', '平常', '正常', '默认', '預設'], // i18n-ok
-  high: ['high', 'often', 'clingy', '粘人', '黏人', '经常', '經常', '多'], // i18n-ok
+  off: ['off', 'never', 'none', '从不', '從不', '不要', '关', '關', 'オフ', 'なし', 'しない'], // i18n-ok
+  low: ['low', 'rarely', 'seldom', '偶尔', '偶爾', '少', 'たまに', '少なめ'], // i18n-ok
+  normal: ['normal', 'sometimes', 'default', '平常', '正常', '默认', '預設', 'ふつう', '普通', '標準'], // i18n-ok
+  high: ['high', 'often', 'clingy', '粘人', '黏人', '经常', '經常', '多', '甘えん坊', 'よく', '多め'], // i18n-ok
 }
 const PRO_LABEL: Record<string, string> = { off: tk('从不'), low: tk('偶尔'), normal: tk('平常'), high: tk('粘人') }
 const THINK_WORDS: Record<string, string[]> = {
-  off: ['off', 'none', 'no', '不想', '不思考', '关'], // i18n-ok
-  low: ['low', 'little', '想一下', '一点', '一點'], // i18n-ok
-  medium: ['medium', 'mid', '认真想', '認真想', '中'], // i18n-ok
-  high: ['high', 'max', '想很久', '最多', '最久'], // i18n-ok
+  off: ['off', 'none', 'no', '不想', '不思考', '关', 'オフ', '考えない'], // i18n-ok
+  low: ['low', 'little', '想一下', '一点', '一點', 'ちょっと考える', '少し'], // i18n-ok
+  medium: ['medium', 'mid', '认真想', '認真想', '中', 'しっかり考える'], // i18n-ok
+  high: ['high', 'max', '想很久', '最多', '最久', 'じっくり考える'], // i18n-ok
 }
 const THINK_LABEL: Record<string, string> = { off: tk('不想'), low: tk('想一下'), medium: tk('认真想'), high: tk('想很久') }
-const BIGGER = /^(bigger|larger|more|up|faster|\+|大一点|大一點|大点|大些|更大|调大|調大|加大|快一点|快一點|快点|更快)$/ // i18n-ok
-const SMALLER = /^(smaller|less|down|slower|-|小一点|小一點|小点|小些|更小|调小|調小|减小|慢一点|慢一點|慢点|更慢)$/ // i18n-ok
+const BIGGER = /^(bigger|larger|more|up|faster|\+|大一点|大一點|大点|大些|更大|调大|調大|加大|快一点|快一點|快点|更快|大きく|もっと大きく|速く|もっと速く)$/ // i18n-ok
+const SMALLER = /^(smaller|less|down|slower|-|小一点|小一點|小点|小些|更小|调小|調小|减小|慢一点|慢一點|慢点|更慢|小さく|もっと小さく|遅く|もっと遅く)$/ // i18n-ok
 const pickWord = (table: Record<string, string[]>, v: unknown) => {
   const n = norm(v)
   return Object.keys(table).find((k) => k.toLowerCase() === n || table[k].includes(n)) ?? null
 }
-const ON = /^(true|on|yes|1|开|開|打开|打開|要|是)$/ // i18n-ok
-const OFF = /^(false|off|no|0|关|關|关掉|關掉|不要|否)$/ // i18n-ok
+const ON = /^(true|on|yes|1|开|開|打开|打開|要|是|オン|有効|はい)$/ // i18n-ok
+const OFF = /^(false|off|no|0|关|關|关掉|關掉|不要|否|オフ|無効|いいえ)$/ // i18n-ok
 
 /** What one change means, in her language: what, old -> new, the effect, and the patch (or an avatar id). */
 interface Plan { what: string; from: string; to: string; effect: string; patch?: DeepPartial<Config> & { petProvider?: PetProvider }; avatar?: string; note?: string }
@@ -88,7 +89,7 @@ function skillLabel(name: string, file: string): string {
   if (!file) return t('查说明书')
   if (name === 'openfish-help' && /^[\w-]+(\.md)?$/.test(file)) {
     const f = file.replace(/\.md$/, '') + '.md'
-    const dir = { 'zh-CN': '', 'zh-TW': 'zh-TW/', en: 'en/' }[getLang()]
+    const dir = { 'zh-CN': '', 'zh-TW': 'zh-TW/', en: 'en/', ja: 'ja/' }[getLang()]
     for (const p of [dir + f, f]) {
       try {
         const head = fs.readFileSync(BUILTIN_DIR + 'openfish-help/' + p, 'utf8').match(/^# (.+)$/m)?.[1]?.trim()
@@ -163,7 +164,7 @@ async function plan(app: App, setting: string, value: unknown, lang: Lang): Prom
       let want: number | null = null
       if (BIGGER.test(v)) want = cur + 0.1
       else if (SMALLER.test(v)) want = cur - 0.1
-      else if (/^(default|reset|normal|默认|預設|恢复默认|正常)$/.test(v)) want = 1 // i18n-ok
+      else if (/^(default|reset|normal|默认|預設|恢复默认|正常|デフォルト|標準|リセット)$/.test(v)) want = 1 // i18n-ok
       else {
         const m = v.match(/^(\d+(?:\.\d+)?)(%)?$/)
         if (m) want = m[2] || Number(m[1]) > 3 ? Number(m[1]) / 100 : Number(m[1])
@@ -252,7 +253,7 @@ async function plan(app: App, setting: string, value: unknown, lang: Lang): Prom
       return { what: tFor(lang, '头像'), from: cur ? tFor(lang, cur.name) : tFor(lang, '现在这张'), to: tFor(lang, hit.name), effect: tFor(lang, '马上就换。'), avatar: hit.id }
     }
   }
-  if (/bed|wake|作息|几点睡|幾點睡/i.test(setting)) return { refuse: tFor(lang, '几点睡、几点起不用这个改：用 set_bedtime（今晚或者以后每天），不用弹卡片。') } // i18n-ok: words of a setting name
+  if (/bed|wake|作息|几点睡|幾點睡|就寝|起床|睡眠|生活リズム/i.test(setting)) return { refuse: tFor(lang, '几点睡、几点起不用这个改：用 set_bedtime（今晚或者以后每天），不用弹卡片。') } // i18n-ok: words of a setting name
   const away = ELSEWHERE.find(([re]) => re.test(setting))
   if (away) return { refuse: tFor(lang, '这个我自己改不了，要主人自己去{where}改。', { where: where(lang, ...away[1]) }) }
   return { refuse: tFor(lang, '我能帮着改的只有：脑容量、字的大小、颜色、界面语言、打字速度、主动找你、到点就睡觉、回复前想多久、模型、头像。') }
@@ -354,7 +355,7 @@ export function selfTools(app: App): Tool[] {
 
   const change: Tool = {
     name: 'change_setting',
-    description: '帮对方改你自己的一项设置。对方会先看到一张确认卡片（从什么改成什么），点了允许才改，改完马上生效。只能改这几样：context_length 脑容量（128k、256k、512k、max 或数字）、font_size 字的大小（80%~160%、bigger、smaller）、theme 颜色（system、light、dark、navy）、language 界面语言（zh-CN、zh-TW、en、system）、typing_speed 打字速度（每秒几个字、faster、slower）、proactive 主动找人（off、low、normal、high）、sleep 到点就睡觉（on、off）、thinking 回复前想多久（off、low、medium、high）、model 同一家服务商里的模型、avatar 现成的头像。key、接口地址、换服务商、工作文件夹、动电脑前问不问、手机连接、电脑操作开关、认知档位、人设都改不了，告诉对方去哪里点（查 openfish-help）。对方没同意就照实说没改。',
+    description: '帮对方改你自己的一项设置。对方会先看到一张确认卡片（从什么改成什么），点了允许才改，改完马上生效。只能改这几样：context_length 脑容量（128k、256k、512k、max 或数字）、font_size 字的大小（80%~160%、bigger、smaller）、theme 颜色（system、light、dark、navy）、language 界面语言（zh-CN、zh-TW、en、ja、system）、typing_speed 打字速度（每秒几个字、faster、slower）、proactive 主动找人（off、low、normal、high）、sleep 到点就睡觉（on、off）、thinking 回复前想多久（off、low、medium、high）、model 同一家服务商里的模型、avatar 现成的头像。key、接口地址、换服务商、工作文件夹、动电脑前问不问、手机连接、电脑操作开关、认知档位、人设都改不了，告诉对方去哪里点（查 openfish-help）。对方没同意就照实说没改。',
     parameters: {
       type: 'object',
       properties: {

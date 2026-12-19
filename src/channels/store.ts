@@ -5,13 +5,15 @@ import { join } from 'node:path'
 import type { ChannelKind } from '../types.ts'
 
 export interface OwnerRec { id: string; name: string; chatId: string; since: number }
+export interface GroupRec { id: string; title: string; at: number; enabled?: boolean }
 export interface AccountRec {
   config: Record<string, string | boolean>
   enabled: boolean
   proactive: boolean
+  allowGroups?: boolean
   owner: OwnerRec | null
   state: Record<string, unknown> // the adapter's own (offsets, sessions)
-  groups: { id: string; title: string; at: number }[]
+  groups: GroupRec[]
 }
 interface FileShape { version: 1; pets: Record<string, Partial<Record<ChannelKind, AccountRec>>> }
 

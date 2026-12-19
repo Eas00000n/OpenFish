@@ -10,7 +10,7 @@ import { cleanPlace } from './index.ts'
 export interface WeatherApiRequest { method: string; id: string; query: URLSearchParams; body: any }
 
 const bad = (msg: string, status = 400) => Object.assign(new Error(msg), { status })
-const LANGS: Lang[] = ['zh-CN', 'zh-TW', 'en']
+const LANGS: Lang[] = ['zh-CN', 'zh-TW', 'en', 'ja']
 
 export async function handleWeatherApi(app: App, r: WeatherApiRequest): Promise<unknown> {
   const m = r.method.toUpperCase()

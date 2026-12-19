@@ -97,7 +97,39 @@ function ChannelCard({ c, petId, name, onChange }: { c: ChannelInfo; petId: stri
           {s.login === 'qr' && c.state !== 'ok' && <QrLogin c={c} petId={petId} busy={busy === 'login'} onLogin={() => void run('login', () => channelsApi.login(petId, c.kind))} onChange={onChange} />}
           <Pairing c={c} name={name} busy={busy} onPair={() => void run('pair', () => channelsApi.pair(petId, c.kind))}
             onCancel={() => void run('cancel', () => channelsApi.cancelPair(petId, c.kind))} onUnpair={() => setAsk('unpair')} />
-          {c.groups.length > 0 && (
+          {c.kind === 'qq' && (
+            <label className="toggle-row">
+              <span className="toggle-text">
+                <span>{t('允许在 QQ 群里聊天')}</span>
+                <small>{t('把机器人拉进群后，群友 @它 说话就会回复。需要先完成上面的私聊配对。')}</small>
+              </span>
+              <input type="checkbox" role="switch" checked={c.allowGroups ?? true} disabled={!!busy}
+                onChange={e => void run('allowGroups', () => channelsApi.save(petId, c.kind, { allowGroups: e.target.checked }))} />
+              <span className="switch" aria-hidden="true" />
+            </label>
+          )}
+          {c.kind === 'qq' && c.groups.length > 0 && (
+            <div className="ch-groups">
+              <p className="ch-groups-title">{t('已加入的 QQ 群')}</p>
+              {c.groups.map((g, i) => {
+                const shortId = g.id.replace(/^group:/, '').slice(-6)
+                const label = g.title && g.title !== t('一个 QQ 群') ? g.title : `${t('QQ 群')} #${i + 1} (${shortId})`
+                const on = (c.allowGroups ?? true) && (g.enabled ?? true)
+                return (
+                  <label key={g.id} className="toggle-row ch-group-row">
+                    <span className="toggle-text">
+                      <span>{label}</span>
+                      <small>{on ? t('在群里 @她 就会回复') : t('已在这个群里静音')}</small>
+                    </span>
+                    <input type="checkbox" role="switch" checked={g.enabled ?? true} disabled={!!busy || !(c.allowGroups ?? true)}
+                      onChange={e => void run('group:' + g.id, () => channelsApi.save(petId, c.kind, { groupToggle: { id: g.id, enabled: e.target.checked } }))} />
+                    <span className="switch" aria-hidden="true" />
+                  </label>
+                )
+              })}
+            </div>
+          )}
+          {c.kind !== 'qq' && c.groups.length > 0 && (
             <p className="ch-note" role="note">{t('有人把她拉进了群：{names}。她在群里不说话，只和配对过的你私聊。', { names: c.groups.map(g => t('「{title}」', { title: g.title || t('没名字的群') })).join(t('、')) })}</p>
           )}
           <label className="toggle-row">

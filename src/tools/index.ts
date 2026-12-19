@@ -5,16 +5,19 @@ import { webFetchTool } from './fetch.ts'
 import { fileTools } from './files.ts'
 import { createGuard } from './guard.ts'
 import { miscTools } from './misc.ts'
+import { createMcpManager, handleMcpApi, mcpToolName, type McpManager, type McpServerStatus, type McpTestResult, type McpToolInfo } from './mcp.ts'
 import { createReminderTable, reminderTools, startReminders, stopReminders } from './reminders.ts'
 import { webSearchTool } from './search.ts'
 import { selfTools } from './settings.ts'
 import { stage2Tools } from './stage2.ts'
 import { errText } from './util.ts'
 
-export { startReminders, stopReminders }
+export { startReminders, stopReminders, createMcpManager, handleMcpApi, mcpToolName, type McpManager, type McpServerStatus, type McpTestResult, type McpToolInfo }
 
 export interface ToolsApi extends ToolRegistry {
-  /** Starts the reminder clock; main calls it once everything (app.agent) is in place. */
+  unregister(name: string): void
+  mcp: McpManager
+  /** Starts the reminder clock and enabled MCP servers; main calls it once everything (app.agent) is in place. */
   start(): void
   stop(): void
 }
@@ -56,10 +59,15 @@ export function createTools(app: App): ToolsApi {
   createReminderTable(app)
   const tools = new Map<string, Tool>()
   const disabled = () => new Set(app.config.get().tools.disabled ?? [])
+  const mcp = createMcpManager(app)
   const registry: ToolsApi = {
     register(t) {
       tools.set(t.name, safe(t))
     },
+    unregister(name) {
+      tools.delete(name)
+    },
+    mcp,
     // the result sits in the cached prefix: sorted, built only from constant strings
     defs(): LlmToolDef[] {
       const off = disabled()
@@ -71,8 +79,14 @@ export function createTools(app: App): ToolsApi {
     get(name) {
       return disabled().has(name) ? undefined : tools.get(name)
     },
-    start: () => startReminders(app),
-    stop: () => stopReminders(app),
+    start: () => {
+      startReminders(app)
+      mcp.start()
+    },
+    stop: () => {
+      mcp.stop()
+      stopReminders(app)
+    },
   }
   const guard = createGuard(app)
   for (const tool of [...fileTools(app, guard), webSearchTool(app), webFetchTool(app), runCommandTool(app), ...miscTools(app), ...reminderTools(app), ...stage2Tools(app), ...selfTools(app)]) registry.register(tool)

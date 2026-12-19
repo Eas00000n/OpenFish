@@ -124,7 +124,9 @@ export function createWardrobe(app: App, o: WardrobeOpts = {}): Wardrobe {
   function dressAvatar(out: OutfitNow) {
     if (!out.avatar || !app.life?.setAvatar || !follows()) return
     try {
-      if (app.life.profile()?.avatar !== out.avatar) app.life.setAvatar(out.avatar)
+      const prof = app.life.profile()
+      if (!prof) return
+      if (prof.avatar !== out.avatar) app.life.setAvatar(out.avatar)
       set('avatarSet', out.avatar)
     } catch (e) {
       app.log('wardrobe', '换头像失败', String(e))
@@ -200,7 +202,8 @@ export function createWardrobe(app: App, o: WardrobeOpts = {}): Wardrobe {
       if (on) {
         del('avatarSet') // following again: her avatar is the outfit's from now on
         const cur = evaluate()
-        if (cur.avatar && app.life?.setAvatar) {
+        const prof = app.life?.profile?.()
+        if (cur.avatar && prof && app.life?.setAvatar) {
           try {
             app.life.setAvatar(cur.avatar)
             set('avatarSet', cur.avatar)

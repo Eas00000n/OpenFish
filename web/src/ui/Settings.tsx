@@ -9,7 +9,12 @@ import { t, num, fmtCompact, useLang, LANGS, LANG_NAMES } from '../i18n.ts'
 import { Dialog } from './Viewer.tsx'
 import { Avatar } from './Avatar.tsx'
 import { LangHeading, LangPicker, SizePicker, ThemePicker } from './Look.tsx'
-import { fmtCtx, LEVELS, ModelSetup, useProviders } from './ModelSetup.tsx'
+import { fmtCtx, LEVELS, ModelSetup, PetModelPicker, useProviders } from './ModelSetup.tsx'
+import { McpSection } from './McpSettings.tsx'
+import { LanPairSection } from './LanPairSection.tsx'
+import { TutorialTrigger } from './Tutorial.tsx'
+import { MobileConnectionSection } from '../mobile/ConnectScreen.tsx'
+import { isMobileApp } from '../mobile/bridge.ts'
 import { SleepSection, WeatherSection } from './SettingsR4.tsx'
 import { ChannelsSection } from './Channels.tsx'
 import './settings.css'
@@ -49,7 +54,7 @@ function goTo(id: string) {
 // Two groups: what belongs to this one pet, and what all of them share. Her help text names these menus, keep the words.
 const PET_TOC = (): [string, string][] => [['s-pet', t('她')], ['s-human', t('像个真人')], ['s-sleep', t('作息')], ['s-chatapps', t('聊天软件')], ['s-persona', t('人设')], ['s-ctx', t('脑容量')]]
 const APP_TOC = (desktopApp: boolean): [string, string][] => [
-  ['s-look', t('外观')], ['s-weather', t('天气')], ['s-model', t('模型')], ['s-tools', t('让她干活')], ['s-skills', t('技能')], ['s-computer', t('电脑操作')], ['s-phone', t('手机配对')],
+  ['s-look', t('外观')], ['s-weather', t('天气')], ['s-model', t('模型')], ['s-tools', t('让她干活')], ['s-mcp', 'MCP'], ['s-skills', t('技能')], ['s-computer', t('电脑操作')], ['s-phone', t('手机配对')],
   ...(desktopApp ? [['s-app', t('桌面应用')] as [string, string]] : []),
 ]
 
@@ -106,10 +111,13 @@ export function Settings() {
             )}
           </Section>
           <ToolsSection config={config} />
+          <McpSection />
           <SkillsSection />
           <ComputerSection config={config} name={name} />
-          <PhoneSection />
+          {isMobileApp() && <MobileConnectionSection />}
+          <LanPairSection />
           {desktopApp && <AppSection />}
+          <TutorialTrigger variant="card" />
         </div>
       </section>
     </div>
@@ -204,7 +212,7 @@ function PetSection({ name, config }: { name: string; config: Config }) {
         <small className="hint">{t('超出这个水平的东西她是真的不懂。改了以后只换掉人设里讲「懂多少」的那一段，你自己改过的地方不动。')}</small>
       </fieldset>
       <PetLang config={config} name={name} />
-      <PetModel config={config} name={name} />
+      <PetModelPicker config={config} name={name} />
     </Section>
   )
 }

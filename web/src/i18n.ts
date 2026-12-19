@@ -11,7 +11,7 @@ export type LangPref = Lang | 'system'
 
 const KEY = 'openfish:lang' // the last choice on this device, so the first paint (and the pairing page) speak it too
 const store = (() => { try { return localStorage } catch { return null } })()
-const known = (v: unknown): v is LangPref => v === 'system' || v === 'zh-CN' || v === 'zh-TW' || v === 'en'
+const known = (v: unknown): v is LangPref => v === 'system' || v === 'zh-CN' || v === 'zh-TW' || v === 'en' || v === 'ja'
 
 /** Browser languages in order of preference; the first one decides. */
 export const browserLang = (): Lang => resolveLang(navigator.languages?.[0] || navigator.language || 'en')
@@ -20,6 +20,7 @@ const FONTS: Record<Lang, string> = {
   'zh-CN': '-apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Segoe UI", sans-serif',
   'zh-TW': '-apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans CJK TC", "Source Han Sans TC", "Segoe UI", sans-serif',
   en: '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei UI", sans-serif',
+  ja: '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", "Source Han Sans JP", "Segoe UI", sans-serif',
 }
 
 let pref: LangPref = (() => { const v = store?.getItem(KEY); return known(v) ? v : 'system' })()
@@ -48,7 +49,7 @@ export const useLang = () => useSyncExternalStore(subscribe, getLang)
 
 // ---------- formats used across the page ----------
 export const num = (n: number) => fmtNumber(n)
-export const hm = (ts: number) => new Intl.DateTimeFormat(getLang() === 'en' ? 'en-US' : getLang(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ts)
+export const hm = (ts: number) => new Intl.DateTimeFormat(getLang() === 'en' ? 'en-US' : getLang() === 'ja' ? 'ja-JP' : getLang(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ts)
 
 /** 今天 / 昨天 / 星期三 / 12月17日 / 2025年12月17日, in the page language. */
 export function dayLabel(ts: number, now = Date.now()): string {
@@ -57,7 +58,7 @@ export function dayLabel(ts: number, now = Date.now()): string {
   const diff = Math.round((start(n) - start(d)) / 86400000)
   if (diff === 0) return t('今天')
   if (diff === 1) return t('昨天')
-  const loc = getLang() === 'en' ? 'en-US' : getLang()
+  const loc = getLang() === 'en' ? 'en-US' : getLang() === 'ja' ? 'ja-JP' : getLang()
   if (diff > 0 && diff < 7) return new Intl.DateTimeFormat(loc, { weekday: 'long' }).format(d)
   const o: Intl.DateTimeFormatOptions = getLang() === 'en' ? { month: 'short', day: 'numeric' } : { month: 'long', day: 'numeric' }
   if (d.getFullYear() !== n.getFullYear()) o.year = 'numeric'

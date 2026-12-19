@@ -62,6 +62,27 @@ interface Acc {
 const registry = new WeakMap<object, ChannelsApi>()
 export const channelsOf = (hub: object): ChannelsApi | undefined => registry.get(hub)
 
+const DEFENSIVE_SPLIT_RE = /(?:\r?\n|^)[ \t]*(?:\/\/|／／)[ \t]*|[ \t]+(?:\/\/|／／)(?:[ \t]+|(?=\r?\n|$))/g
+
+/** Defensive bubble splitter for outbound channel text: splits stray `//` / `／／` outside URLs & code blocks. */
+export function splitBubbles(text: string, maxBubbles = 4): string[] {
+  if (!/(?:\/\/|／／)/.test(text)) return text.trim() ? [text] : []
+  const saved: string[] = []
+  const keep = (m: string) => `\u0000${saved.push(m) - 1}\u0000`
+  const masked = text
+    .replace(/```[\s\S]*?(?:```|$)/g, keep)
+    .replace(/`[^`\n]+`/g, keep)
+    .replace(/\[[^\]\n]*\]\((?:https?:\/\/|\/|\.)[^)\s]*\)/g, keep)
+    .replace(/https?:\/\/[^\s，。！？、）)\]】"'<>]+/g, keep)
+  const restore = (s: string) => s.replace(/\u0000(\d+)\u0000/g, (_, i) => saved[Number(i)])
+  let parts = masked.split(DEFENSIVE_SPLIT_RE).map((s) => s.trim()).filter((s) => s && !/^\/+$/.test(s))
+  if (!parts.length) return []
+  if (parts.length > maxBubbles) {
+    parts = [...parts.slice(0, maxBubbles - 1), parts.slice(maxBubbles - 1).join('\n')]
+  }
+  return parts.map(restore)
+}
+
 /** Splits a long text at sentence ends so every piece fits the platform. */
 export function splitText(text: string, max: number): string[] {
   const out: string[] = []
@@ -86,7 +107,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
   const loaded = o.defs ? { defs: o.defs, broken: [] } : await loadDefinitions(log)
   const defs = new Map(loaded.defs.map((d) => [d.kind, d]))
   const accs = new Map<string, Acc>()
-  const routes = new Map<string, ChannelKind>() // pet -> where the user last wrote from (none = the app)
+  const routes = new Map<string, { kind: ChannelKind; chatId: string }>() // pet -> where the user last wrote from (none = the app)
   const lastAppInput = new Map<string, number>()
   const forced = new Map<string, { kind: ChannelKind; until: number }>() // pet -> send her next proactive words only here (the hello after pairing)
   const sentIds = new Set<string>()
@@ -120,6 +141,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
     return a
   }
   const rec = (a: Acc): AccountRec | null => store.get(a.petId, a.kind)
+  const allowGroupsOf = (kind: ChannelKind, r: AccountRec | null): boolean => r?.allowGroups ?? (kind === 'qq')
   const fieldsOf = (def: ChannelDefinition) => def.describe('zh-CN').fields
   const configured = (def: ChannelDefinition, r: AccountRec | null) =>
     !!r && fieldsOf(def).every((f) => !f.required || (typeof r.config[f.key] === 'string' ? !!String(r.config[f.key]).trim() : r.config[f.key] !== undefined))
@@ -178,7 +200,8 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
       owner: r?.owner ? { id: r.owner.id, name: r.owner.name, since: r.owner.since } : null,
       pairing: pairing ? { code: pairing.code, expiresAt: pairing.expiresAt, ...(link ? { link } : {}) } : null,
       proactive: r?.proactive ?? true,
-      groups: r?.groups ?? [],
+      allowGroups: allowGroupsOf(kind, r),
+      groups: (r?.groups ?? []).map((g) => ({ ...g, enabled: g.enabled ?? true })),
       rev: a?.rev ?? Date.now(),
     }
   }
@@ -285,12 +308,12 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
     const r = rec(a)
     const ad = a.adapter
     if (!r || !ad || closed) return
-    if (e.type === 'group_added' || (e.type === 'message' && e.chat.type === 'group')) {
+    if (e.type === 'group_added') {
       if (!r.groups.some((g) => g.id === e.chat.id)) {
-        r.groups.push({ id: e.chat.id, title: String(e.chat.title ?? '').slice(0, 80), at: now() })
+        r.groups.push({ id: e.chat.id, title: String(e.chat.title ?? '').slice(0, 80), at: now(), enabled: true })
         r.groups = r.groups.slice(-20)
         store.put(a.petId, a.kind, r)
-        A.log(a, '被拉进了一个群，不说话')
+        A.log(a, allowGroupsOf(a.kind, r) ? '被拉进了一个群' : '被拉进了一个群，不说话')
         emitInfo(a)
       }
       return
@@ -299,19 +322,33 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
     if (e.type === 'action') return onAction(a, r, e)
     if (e.type !== 'message') return
     const L = petLang(a.petId)
-    const isOwner = !!r.owner && r.owner.id === e.from.id
-    if (!isOwner) {
-      const code = e.text.trim().replace(/^\/start(@\S+)?\s*/i, '').replace(/\s+/g, '')
-      const p = a.pairing
-      if (p && p.expiresAt > now() && code === p.code) return paired(a, r, e)
-      if (p && p.expiresAt > now() && /^\d{6}$/.test(code) && ++p.wrong >= WRONG_CODES) {
-        a.pairing = null
-        A.log(a, '配对码试错太多，作废了')
+    const isGroup = e.chat.type === 'group'
+    if (isGroup) {
+      let grp = r.groups.find((g) => g.id === e.chat.id)
+      if (!grp) {
+        grp = { id: e.chat.id, title: String(e.chat.title ?? '').slice(0, 80), at: now(), enabled: true }
+        r.groups.push(grp)
+        r.groups = r.groups.slice(-20)
+        store.put(a.petId, a.kind, r)
+        A.log(a, allowGroupsOf(a.kind, r) ? '被拉进了一个群' : '被拉进了一个群，不说话')
         emitInfo(a)
       }
-      return stranger(a, e.chat.id, e.from.id, L)
+      if (!r.owner || !allowGroupsOf(a.kind, r) || grp.enabled === false) return
+    } else {
+      const isOwner = !!r.owner && r.owner.id === e.from.id
+      if (!isOwner) {
+        const code = e.text.trim().replace(/^\/start(@\S+)?\s*/i, '').replace(/\s+/g, '')
+        const p = a.pairing
+        if (p && p.expiresAt > now() && code === p.code) return paired(a, r, e)
+        if (p && p.expiresAt > now() && /^\d{6}$/.test(code) && ++p.wrong >= WRONG_CODES) {
+          a.pairing = null
+          A.log(a, '配对码试错太多，作废了')
+          emitInfo(a)
+        }
+        return stranger(a, e.chat.id, e.from.id, L)
+      }
     }
-    // the owner: same path as a message typed in the app
+    // the owner (or an allowed group @-message): same path as a message typed in the app
     let app: App
     try {
       app = hub.pet(a.petId)
@@ -345,12 +382,21 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
     }
     const full = [pre.join(''), text, ...notes].filter((x) => x && x.trim()).join(pre.length && text ? '' : '\n').trim()
     if (!full && !images.length) return
+    if (isGroup) {
+      const isOwner = !!r.owner && r.owner.id === e.from.id
+      const senderName = isOwner ? (r.owner!.name || e.from.name || tFor(L, '主人')) : (e.from.name || tFor(L, '群友'))
+      const tag = tFor(L, '[{app}群消息 · {who}]', { app: platformName(a.kind, L), who: senderName })
+      const groupText = full ? `${tag} ${full}` : tag
+      routes.set(a.petId, { kind: a.kind, chatId: e.chat.id })
+      app.agent.send({ text: groupText, images, via: { channel: a.kind, name: senderName } })
+      return
+    }
     if (r.owner && (r.owner.chatId !== e.chat.id || (e.from.name && r.owner.name !== e.from.name))) {
       r.owner.chatId = e.chat.id
       if (e.from.name) r.owner.name = e.from.name
       store.put(a.petId, a.kind, r)
     }
-    routes.set(a.petId, a.kind)
+    routes.set(a.petId, { kind: a.kind, chatId: e.chat.id })
     app.agent.send({ text: full, images, via: { channel: a.kind, ...(e.from.name ? { name: e.from.name } : {}) } })
   }
 
@@ -365,7 +411,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
     let said = false
     try {
       const app = hub.pet(a.petId)
-      routes.set(a.petId, a.kind)
+      routes.set(a.petId, { kind: a.kind, chatId: r.owner.chatId })
       forced.set(a.petId, { kind: a.kind, until: now() + 12 * 60_000 }) // she may first finish what she is saying (up to 10 min)
       const U = app.life.profile()?.userName || tFor(L, '主人')
       // i18n: an instruction for her, in her language
@@ -423,10 +469,15 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
           if (ad.caps.images) last = (await ad.sendImage(chatId, m.image, m.buttons && !m.text ? { buttons: m.buttons } : undefined)).messageId
         }
         if (m.text) {
-          const parts = splitText(m.text, Math.max(20, ad.caps.maxText))
-          for (let i = 0; i < parts.length; i++) {
-            const last2 = i === parts.length - 1
-            last = (await ad.sendText(chatId, parts[i], last2 && m.buttons && ad.caps.buttons ? { buttons: m.buttons } : undefined)).messageId
+          const bubbles = splitBubbles(m.text, 4)
+          for (let bi = 0; bi < bubbles.length; bi++) {
+            if (bi > 0) await new Promise((r) => setTimeout(r, 250))
+            if (closed || !a.adapter) break
+            const parts = splitText(bubbles[bi], Math.max(20, ad.caps.maxText))
+            for (let i = 0; i < parts.length; i++) {
+              const last2 = bi === bubbles.length - 1 && i === parts.length - 1
+              last = (await ad.sendText(chatId, parts[i], last2 && m.buttons && ad.caps.buttons ? { buttons: m.buttons } : undefined)).messageId
+            }
           }
         }
         return last
@@ -451,20 +502,21 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
     return { text: label ? `[${tFor(L, label)}]` : '' }
   }
 
-  function targetsFor(petId: string, m: ChatMessage): Acc[] {
+  function targetsFor(petId: string, m: ChatMessage): { acc: Acc; chatId: string }[] {
     if (m.activityId) return []
     const live = [...accs.values()].filter((a) => a.petId === petId && a.adapter && rec(a)?.owner)
     if (!m.proactive) {
-      const k = routes.get(petId)
-      return live.filter((a) => a.kind === k)
+      const rt = routes.get(petId)
+      if (!rt) return []
+      return live.filter((a) => a.kind === rt.kind).map((a) => ({ acc: a, chatId: rt.chatId || rec(a)!.owner!.chatId }))
     }
     const f = forced.get(petId)
-    if (f && f.until > now()) return live.filter((a) => a.kind === f.kind)
+    if (f && f.until > now()) return live.filter((a) => a.kind === f.kind).map((a) => ({ acc: a, chatId: rec(a)!.owner!.chatId }))
     if (now() - (lastAppInput.get(petId) ?? 0) < APP_ACTIVE_MS) return []
     return live.filter((a) => {
       const r = rec(a)!
       return r.proactive && a.adapter!.caps.proactive && (a.adapter!.canSendNow?.(r.owner!.chatId) ?? true)
-    })
+    }).map((a) => ({ acc: a, chatId: rec(a)!.owner!.chatId }))
   }
 
   async function petMessage(petId: string, m: ChatMessage) {
@@ -476,9 +528,8 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
     const app = hub.pets.get(petId)
     if (!app) return
     const L = petLang(petId)
-    for (const a of targets) {
+    for (const { acc: a, chatId } of targets) {
       stopTyping(a)
-      const chatId = rec(a)!.owner!.chatId
       const pics = a.adapter?.caps.images ?? false // a platform without pictures gets words instead
       if (m.text?.trim()) await sendOut(a, chatId, { text: m.text })
       for (const img of m.images ?? []) {
@@ -498,14 +549,14 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
     a.typing = null
   }
   function typing(petId: string, active: boolean) {
-    const k = routes.get(petId)
+    const rt = routes.get(petId)
     for (const a of accs.values()) {
       if (a.petId !== petId) continue
-      if (!active || a.kind !== k || !a.adapter?.sendTyping || !a.adapter.caps.typing) {
+      if (!active || !rt || a.kind !== rt.kind || !a.adapter?.sendTyping || !a.adapter.caps.typing) {
         stopTyping(a)
         continue
       }
-      const chatId = rec(a)?.owner?.chatId
+      const chatId = rt.chatId || rec(a)?.owner?.chatId
       if (!chatId || a.typing) continue
       const tick = () => {
         if (!a.typing || now() > a.typing.until || !a.adapter?.sendTyping) return stopTyping(a)
@@ -518,8 +569,8 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
   }
 
   async function approval(petId: string, ap: Approval) {
-    const k = routes.get(petId)
-    const a = k ? accs.get(key(petId, k)) : undefined
+    const rt = routes.get(petId)
+    const a = rt ? accs.get(key(petId, rt.kind)) : undefined
     const chatId = a && rec(a)?.owner?.chatId
     if (!a || !a.adapter || !chatId) return
     const L = petLang(petId)
@@ -561,8 +612,14 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
     if (e.type === 'message') {
       const m = e.message
       if (m.role === 'user') {
-        if (m.via) routes.set(petId, m.via.channel)
-        else {
+        if (m.via) {
+          const cur = routes.get(petId)
+          if (!cur || cur.kind !== m.via.channel) {
+            const a = accs.get(key(petId, m.via.channel))
+            const fallback = a && rec(a)?.owner?.chatId
+            if (fallback) routes.set(petId, { kind: m.via.channel, chatId: fallback })
+          }
+        } else {
           routes.delete(petId)
           lastAppInput.set(petId, now())
         }
@@ -623,6 +680,10 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
       }
       if (typeof p.enabled === 'boolean' && p.enabled !== r.enabled) (r.enabled = p.enabled), (restart = true)
       if (typeof p.proactive === 'boolean') r.proactive = p.proactive
+      if (typeof p.allowGroups === 'boolean') r.allowGroups = p.allowGroups
+      if (p.groupToggle && typeof p.groupToggle.id === 'string' && typeof p.groupToggle.enabled === 'boolean') {
+        r.groups = r.groups.map((g) => (g.id === p.groupToggle!.id ? { ...g, enabled: p.groupToggle!.enabled } : g))
+      }
       const bad = a.def.validate?.(r.config, lang)
       if (bad) throw new ChannelsError(400, bad)
       const ak = a.def.accountKey?.(r.config)
@@ -655,7 +716,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
       a.state = 'off'
       a.text = ''
       store.put(petId, kind, null)
-      if (routes.get(petId) === kind) routes.delete(petId)
+      if (routes.get(petId)?.kind === kind) routes.delete(petId)
       emitInfo(a)
       return info(petId, kind)
     },
@@ -687,7 +748,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
         store.put(petId, kind, r)
         A.log(a, '解除配对')
       }
-      if (routes.get(petId) === kind) routes.delete(petId)
+      if (routes.get(petId)?.kind === kind) routes.delete(petId)
       emitInfo(a)
       return info(petId, kind)
     },

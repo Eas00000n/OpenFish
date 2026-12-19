@@ -1,15 +1,17 @@
+import { randomUUID } from 'node:crypto'
 import type { App, Config, Llm, LlmMessage, LlmPart, LlmRequest, LlmResult, LlmToolDef, LlmUsage, ModelInfo, ThinkingLevel } from '../types.ts'
 import { dataUrl, fileInfo } from './files.ts'
 import { kvGet, kvSet } from './db.ts'
 import { t, tk } from '../i18n/index.ts'
-import { anthropicThinking, findModel, flavorOf, presetOf, type Flavor } from './providers.ts'
+import { anthropicThinking, findModel, flavorOf, isProviderId, keySlot, presetOf, sameOrigin, type Flavor } from './providers.ts'
+import { cleanHeadersRecord, HEADER_NAME, isMasked } from './config.ts'
 import { attachStats, recordUsage } from '../stats/index.ts'
 
 export type LlmErrorCode = 'no_key' | 'auth' | 'balance' | 'rate' | 'network' | 'timeout' | 'server' | 'context' | 'bad_request' | 'aborted'
 const MESSAGES: Record<LlmErrorCode, string> = {
   no_key: tk('还没有填 API key，去「设置」里填一下就能聊天啦'),
   auth: tk('API key 不对，去「设置」里检查一下（是不是复制漏了字？换了服务商的话 key 也要换）'),
-  balance: tk('API 账户余额不足了，去服务商的平台充值一下吧'),
+  balance: tk('API 账户余额不足或额度已用完。如果用的是套餐/订阅类的 key，请确认接口地址填的是套餐专用线路（例如阶跃星辰的 Step Plan 线路）。'),
   rate: tk('请求太频繁，被限速了，过一会儿再试'),
   network: tk('连不上模型服务器，检查一下网络或者「接口地址」'),
   timeout: tk('模型太久没回应，超时了'),
@@ -37,7 +39,7 @@ export class LlmError extends Error {
 export type CoreLlmRequest = Omit<LlmRequest, 'thinking'> & { thinking?: ThinkingLevel; toolChoice?: 'auto' | 'none'; timeoutMs?: number }
 /** thinking: the model's own raw reasoning of this call, for display only (missing when the provider gives none or only a summary). */
 export type CoreLlmResult = LlmResult & { thinking?: string }
-export interface Target { providerId: string; baseUrl: string; apiKey: string }
+export interface Target { providerId: string; baseUrl: string; apiKey: string; headers?: Record<string, string>; profileId?: string }
 export type CoreLlm = Omit<Llm, 'chat'> & {
   chat(r: CoreLlmRequest): Promise<CoreLlmResult>
   /** The exact JSON body that would be sent (images expanded): used by tests and the context builder. */
@@ -88,20 +90,69 @@ const chatUrl = (fl: Flavor, base: string) =>
   fl.api === 'anthropic' ? anthropicRoot(base) + '/v1/messages' : trimBase(base).replace(/\/chat\/completions$/, '') + '/chat/completions'
 const modelsUrl = (fl: Flavor, base: string) =>
   fl.api === 'anthropic' ? anthropicRoot(base) + '/v1/models?limit=1000' : trimBase(base).replace(/\/chat\/completions$/, '') + '/models'
-const headersFor = (fl: Flavor, key: string): Record<string, string> => {
+export function headersFor(fl: Flavor, key: string, extraHeaders?: Record<string, string>): Record<string, string> {
   const h: Record<string, string> = { 'content-type': 'application/json' }
   if (fl.api === 'anthropic') {
     h['anthropic-version'] = '2026-10-21'
     if (key) h['x-api-key'] = key
   } else if (key) h.authorization = `Bearer ${key}`
+  if (extraHeaders) {
+    const blocked = new Set(['content-type', 'content-length', 'host', 'transfer-encoding', 'connection'])
+    for (const [rawK, rawV] of Object.entries(extraHeaders)) {
+      const k = rawK.trim()
+      if (!k || !HEADER_NAME.test(k) || typeof rawV !== 'string') continue
+      const lower = k.toLowerCase()
+      if (blocked.has(lower) || isMasked(rawV)) continue
+      const val = rawV.replace(/[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+/g, ' ').trim().replace(/\{\{uuid\}\}/gi, () => randomUUID())
+      if (!val || /[^\x20-\x7e\x80-\xff]/.test(val)) continue
+      for (const existing of Object.keys(h)) {
+        if (existing.toLowerCase() === lower) delete h[existing]
+      }
+      h[k] = val
+    }
+  }
   return h
+}
+
+function unmaskTargetHeaders(c: Config['provider'], baseUrl: string, raw?: Record<string, string>, profileId?: string): Record<string, string> | undefined {
+  const prof = profileId ? c.profiles?.find((x) => x.id === profileId) : c.profiles?.find((x) => sameOrigin(baseUrl, x.baseUrl))
+  const stored: Record<string, string> = {
+    ...(sameOrigin(baseUrl, c.baseUrl) ? c.headers : undefined),
+    ...(prof && sameOrigin(baseUrl, prof.baseUrl) ? prof.headers : undefined),
+  }
+  if (!raw) return Object.keys(stored).length ? stored : undefined
+  const cleaned = cleanHeadersRecord(raw)
+  if (!cleaned) return undefined
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(cleaned)) {
+    if (isMasked(v)) {
+      if (stored[k]) out[k] = stored[k]
+    } else out[k] = v
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
+/** Resolves { providerId, baseUrl?, apiKey?, headers?, profileId? } from an API request body without leaking keys or secret headers across hosts. */
+export function resolveTarget(c: Config['provider'], b: any): Target {
+  const profileId = typeof b?.profileId === 'string' && b.profileId.trim() ? b.profileId.trim() : undefined
+  const prof = profileId ? c.profiles?.find((x) => x.id === profileId) : undefined
+  const providerId = isProviderId(b?.providerId) ? b.providerId : prof && isProviderId(prof.providerId) ? prof.providerId : c.id
+  const baseUrl = String((typeof b?.baseUrl === 'string' && b.baseUrl.trim()) || prof?.baseUrl || (providerId === c.id ? c.baseUrl : presetOf(providerId)?.baseUrl) || '').trim()
+  const typed = typeof b?.apiKey === 'string' && b.apiKey.trim() && !isMasked(b.apiKey) ? b.apiKey.trim() : ''
+  const slot = keySlot(providerId, baseUrl)
+  const fromProf = prof && sameOrigin(baseUrl, prof.baseUrl) ? prof.apiKey : ''
+  const apiKey = typed || fromProf || c.keys?.[slot] || (providerId === c.id && baseUrl === c.baseUrl ? c.apiKey : '')
+  const headers = b?.headers !== undefined
+    ? unmaskTargetHeaders(c, baseUrl, b.headers, profileId)
+    : (prof && sameOrigin(baseUrl, prof.baseUrl) ? prof.headers : (providerId === c.id && sameOrigin(baseUrl, c.baseUrl) ? c.headers : undefined))
+  return { providerId, baseUrl, apiKey, ...(headers ? { headers } : {}), ...(profileId ? { profileId } : {}) }
 }
 
 // Fields some OpenAI-compatible providers return and want back unchanged (only to themselves).
 const KEEP_MSG = ['reasoning_details', 'encrypted_content'] as const
 const KEEP_CALL = ['extra_content'] as const
 
-interface Resolved { providerId: string; flavor: Flavor; baseUrl: string; key: string; model: string; vision: boolean; by: string }
+interface Resolved { providerId: string; flavor: Flavor; baseUrl: string; key: string; headers?: Record<string, string>; model: string; vision: boolean; by: string }
 
 // cacheKnown: the provider said how much of the input hit its cache (local models and some gateways don't); reasoning: the
 // thinking part of the output when reported separately. Both feed the token statistics (src/stats/).
@@ -310,11 +361,25 @@ export function createLlm(app: LlmApp): CoreLlm {
   }
 
   // ---------- shared ----------
-  function resolve(c: Config['provider'], model?: string): Resolved {
+  function resolve(c: Config['provider'], model?: string, purpose?: string): Resolved {
+    const useUtility = purpose !== undefined && purpose !== 'chat' && model !== undefined && model === c.utilityModel && !!c.utilityProfile
+    const profId = useUtility ? c.utilityProfile : c.activeProfile
+    const prof = profId ? c.profiles?.find((x) => x.id === profId) : undefined
+    if (prof) {
+      const pid = isProviderId(prof.providerId) ? prof.providerId : 'custom'
+      const baseUrl = prof.baseUrl || presetOf(pid)?.baseUrl || (useUtility ? '' : c.baseUrl)
+      const key = prof.apiKey || c.keys?.[keySlot(pid, baseUrl)] || (pid === c.id && baseUrl === c.baseUrl ? c.apiKey : '')
+      const headers = prof.headers ?? (!useUtility && pid === c.id && sameOrigin(baseUrl, c.baseUrl) ? c.headers : undefined)
+      const mdl = model ?? c.model
+      const info = mdl !== c.model || pid !== c.id ? llm.modelInfo(pid, mdl) : undefined
+      return { providerId: pid, flavor: flavorOf(pid), baseUrl, key, headers, model: mdl, vision: info?.vision ?? c.vision, by: `${pid}:${mdl}` }
+    }
     const mdl = model ?? c.model
     const info = model && model !== c.model ? llm.modelInfo(c.id, mdl) : undefined
-    return { providerId: c.id, flavor: flavorOf(c.id), baseUrl: c.baseUrl, key: c.apiKey, model: mdl, vision: info?.vision ?? c.vision, by: `${c.id}:${mdl}` }
+    return { providerId: c.id, flavor: flavorOf(c.id), baseUrl: c.baseUrl, key: c.apiKey, headers: c.headers, model: mdl, vision: info?.vision ?? c.vision, by: `${c.id}:${mdl}` }
   }
+  const targetHasKey = (p: Pick<Resolved, 'providerId' | 'baseUrl' | 'key'>) =>
+    !!p.key || (!!p.baseUrl && (presetOf(p.providerId) ? !presetOf(p.providerId)!.needsKey : true))
   const buildBody = (r: CoreLlmRequest, p: Resolved) => JSON.stringify(p.flavor.api === 'anthropic' ? anthropicBody(r, p) : openaiBody(r, p))
 
   async function once(url: string, headers: Record<string, string>, body: string | undefined, signal: AbortSignal | undefined, timeoutMs: number) {
@@ -371,17 +436,14 @@ export function createLlm(app: LlmApp): CoreLlm {
   }
 
   const llm: CoreLlm = {
-    hasKey: () => {
-      const c = app.config.get().provider
-      return !!c.apiKey || (!!c.baseUrl && (presetOf(c.id) ? !presetOf(c.id)!.needsKey : true))
-    },
+    hasKey: () => targetHasKey(resolve(app.config.get().provider)),
     body(r) {
-      return buildBody(r, resolve(app.config.get().provider, r.model))
+      return buildBody(r, resolve(app.config.get().provider, r.model, r.purpose))
     },
     async chat(r: CoreLlmRequest) {
       const c = app.config.get().provider
-      if (!llm.hasKey()) throw new LlmError('no_key')
-      const p = resolve(c, r.model)
+      const p = resolve(c, r.model, r.purpose)
+      if (!targetHasKey(p)) throw new LlmError('no_key')
       const body = buildBody(r, p)
       const est = rawCount(r.messages) + (r.tools ? rawTextTokens(JSON.stringify(r.tools)) : 0)
       const t0 = Date.now()
@@ -389,7 +451,7 @@ export function createLlm(app: LlmApp): CoreLlm {
       const waits = [1000, 3000, 7000, 15000].map((w) => w * scale)
       for (let attempt = 0; ; attempt++) {
         try {
-          const j = await once(chatUrl(p.flavor, p.baseUrl), headersFor(p.flavor, p.key), body, r.signal, r.timeoutMs ?? 240_000)
+          const j = await once(chatUrl(p.flavor, p.baseUrl), headersFor(p.flavor, p.key, p.headers), body, r.signal, r.timeoutMs ?? 240_000)
           let res: ReturnType<typeof openaiResult>
           try {
             res = p.flavor.api === 'anthropic' ? anthropicResult(j, p, !!r.json) : openaiResult(j, p)
@@ -426,12 +488,13 @@ export function createLlm(app: LlmApp): CoreLlm {
       if (!tg.apiKey && (preset?.needsKey ?? false)) return { ok: false, message: t(MESSAGES.no_key) }
       if (!tg.model) return { ok: false, message: t('还没有选模型') }
       const fl = flavorOf(tg.providerId)
-      const p: Resolved = { providerId: tg.providerId, flavor: fl, baseUrl: tg.baseUrl, key: tg.apiKey, model: tg.model, vision: false, by: '' }
+      const hdrs = unmaskTargetHeaders(app.config.get().provider, tg.baseUrl, tg.headers, tg.profileId)
+      const p: Resolved = { providerId: tg.providerId, flavor: fl, baseUrl: tg.baseUrl, key: tg.apiKey, headers: hdrs, model: tg.model, vision: false, by: '' }
       // A real, tiny request with the chosen thinking level, so a wrong model or level shows up now and not in the first chat.
       // i18n-ok: text for the model
       const body = buildBody({ purpose: 'test', messages: [{ role: 'user', content: '你好，回一个字就行' }], maxTokens: fl.api === 'anthropic' ? 64 : 32, thinking: tg.thinking ?? 'off' }, p)
       try {
-        await once(chatUrl(fl, tg.baseUrl), headersFor(fl, tg.apiKey), body, undefined, 45_000)
+        await once(chatUrl(fl, tg.baseUrl), headersFor(fl, tg.apiKey, hdrs), body, undefined, 45_000)
         return { ok: true, message: t('连上了，key 可以用 ✓') }
       } catch (e) {
         const err = e as LlmError
@@ -448,8 +511,9 @@ export function createLlm(app: LlmApp): CoreLlm {
       const fallback = { models: preset?.models ?? [], source: 'preset' as const }
       if (!t.baseUrl || (!t.apiKey && (preset?.needsKey ?? false))) return fallback
       const fl = flavorOf(t.providerId)
+      const hdrs = unmaskTargetHeaders(app.config.get().provider, t.baseUrl, t.headers, t.profileId)
       try {
-        const j = await once(modelsUrl(fl, t.baseUrl), headersFor(fl, t.apiKey), undefined, undefined, 15_000)
+        const j = await once(modelsUrl(fl, t.baseUrl), headersFor(fl, t.apiKey, hdrs), undefined, undefined, 15_000)
         const list: any[] = Array.isArray(j?.data) ? j.data : Array.isArray(j?.models) ? j.models : []
         const skip = /embed|tts|whisper|dall-e|moderation|rerank|transcribe|realtime|audio|image-gen|-image|imagen|veo|speech/i
         const models: ModelInfo[] = []

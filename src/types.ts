@@ -22,21 +22,47 @@ export interface App {
   log(scope: string, msg: string, extra?: unknown): void // never log API keys
 }
 
+export interface ProviderProfile {
+  id: string // unique profile id, e.g. 'default', 'stepfun-plan', 'custom-1'
+  name: string // user-visible label
+  providerId: string // preset id (deepseek, stepfun, stepfun-plan, openai, custom, ...)
+  baseUrl: string
+  apiKey: string
+  headers?: Record<string, string> // optional custom HTTP headers (e.g. x-opencode-session)
+}
+export interface McpServerConfig {
+  id: string
+  name: string
+  transport: 'stdio' | 'http'
+  command?: string // stdio
+  args?: string[] // stdio
+  env?: Record<string, string> // stdio
+  cwd?: string // stdio
+  url?: string // http (Streamable HTTP)
+  headers?: Record<string, string> // http
+  enabled: boolean
+}
 export interface Config {
   // `id` is a key of PROVIDERS (src/core/providers.ts) or 'custom'. `keys` remembers one key per provider id; apiKey is the active one.
   // All keys are masked in every API answer.
-  provider: { id: string; baseUrl: string; apiKey: string; model: string; utilityModel: string; vision: boolean; keys: Record<string, string> }
+  provider: {
+    id: string; baseUrl: string; apiKey: string; model: string; utilityModel: string; vision: boolean; keys: Record<string, string>
+    headers?: Record<string, string> // custom HTTP headers for active provider
+    profiles?: ProviderProfile[] // multi-provider saved profiles
+    activeProfile?: string // selected profile id for main chat (optional)
+    utilityProfile?: string // selected profile id for background tasks (optional)
+  }
   context: { maxTokens: number; reserveTokens: number; keepRecentTokens: number } // default 256_000 / 24_000 / 32_000
   human: { typingSpeed: number; debounceMs: number; proactive: 'off' | 'low' | 'normal' | 'high'; respectSleep: boolean
     thinking?: ThinkingLevel } // thinking for chat replies, default 'low'
-  tools: { workspace: string; approval: 'ask' | 'auto'; disabled: string[]; searchProvider: string; searchKey: string }
+  tools: { workspace: string; approval: 'ask' | 'auto'; disabled: string[]; searchProvider: string; searchKey: string; mcpServers?: McpServerConfig[] }
   ui: { fontScale: number; sound: boolean; notifications: boolean; theme: ThemeId; showThinking: boolean; language?: Lang | 'system' }
   computer: { enabled: boolean; desktop: boolean; maxMinutes: number; selfStart?: boolean } // her own browser window / also the real desktop / session limit / may scroll Douyin by herself when idle (default false)
   server: { port: number; lan: boolean }
   onboarded: boolean
   lang?: Lang; langChosen?: boolean; petProvider?: PetProvider | null // round 3, per pet: the language she speaks (set at hatch from the UI language); her own provider/model/thinking instead of the shared one
 }
-export interface PetProvider { id: string; model: string; thinking?: ThinkingLevel } // the key stays the shared one of that provider
+export interface PetProvider { id: string; model: string; thinking?: ThinkingLevel; profileId?: string } // the key stays the shared one of that provider or a named profile
 export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high'
 export type ThemeId = 'system' | 'light' | 'dark' | 'navy' // default 'system' (light or dark)
 export interface ProviderPreset {
@@ -267,7 +293,7 @@ export interface ContextStats {
 }
 
 // ---------- round 3: several pets, group chats, skills, languages ----------
-export type Lang = 'zh-CN' | 'zh-TW' | 'en'
+export type Lang = 'zh-CN' | 'zh-TW' | 'en' | 'ja'
 /** Every pet is a full App of its own (own data dir, db, memory, life, agent). Config is split: see SPEC3. */
 export interface PetSummary {
   id: string // 'main' = the first pet, whose data dir is the home itself; others live in <home>/pets/<id>/
@@ -469,8 +495,9 @@ export interface ChannelInfo {
   owner?: { id: string; name: string; since: number } | null // the paired account
   pairing?: { code: string; expiresAt: number; link?: string } | null // shown while waiting; link: a deep link that sends the code (Telegram t.me/<bot>?start=<code>)
   proactive: boolean // she may write first there (proactive messages and reminders); default on
-  groups: { id: string; title: string; at: number }[] // groups the bot was added to (she stays silent there)
+  allowGroups?: boolean // whether she may reply when @-mentioned in groups (QQ)
+  groups: { id: string; title: string; at: number; enabled?: boolean }[] // groups the bot was added to
   rev?: number // grows with every change: an answer or event with a smaller rev is older than what the page shows
 }
 /** PUT /api/channels/:kind?pet= body. Secret fields: '' or a masked value = keep the stored one. */
-export interface ChannelPatch { config?: Record<string, string | boolean>; enabled?: boolean; proactive?: boolean }
+export interface ChannelPatch { config?: Record<string, string | boolean>; enabled?: boolean; proactive?: boolean; allowGroups?: boolean; groupToggle?: { id: string; enabled: boolean } }

@@ -8,6 +8,7 @@ export type Lines = Record<string, string[]>
 const SITE: Partial<Record<Lang, Promise<Lines>>> = {}
 /** The live page's lines for the whale, loaded when her room first needs them. */
 export function siteLines(lang: Lang): Promise<Lines> {
+  if (lang === 'ja') return Promise.resolve({})
   SITE[lang] ??= (lang === 'en' ? import('./lines/en.json') : lang === 'zh-TW' ? import('./lines/zh-TW.json') : import('./lines/zh-CN.json'))
     .then(m => (m.default ?? m) as Lines).catch(() => ({}))
   return SITE[lang]!
@@ -44,7 +45,7 @@ export function pokePools(scene: string, part: string | null, cross: boolean, wh
   if (cross) return own ? [part + '_cross', 'grumpy', 'g:grumpy'] : ['grumpy', 'g:grumpy']
   const pools: string[] = []
   if (own) pools.push(part + (scene === 'sleep' ? '_sleep' : scene === 'sick' ? '_sick' : ''))
-  pools.push(POOL[scene] ?? 'phone', scene === 'sleep' ? 'g:poke_sleep' : 'g:poke')
+  pools.push(POOL[scene] ?? 'phone', scene === 'sleep' ? 'g:poke_sleep' : scene === 'sick' ? 'g:sick' : 'g:poke')
   return pools
 }
 

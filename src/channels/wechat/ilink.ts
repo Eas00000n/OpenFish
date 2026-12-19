@@ -57,12 +57,19 @@ export function parseJson<T = any>(text: string): T {
   return JSON.parse(text.replace(/([:\[,]\s*)(-?\d{16,})(?=\s*[,}\]])/g, '$1"$2"'))
 }
 
-export interface Session { base: string; token: string }
+export const newUin = () => Buffer.from(String(randomInt(0, 2 ** 32))).toString('base64')
+/** Stable per-session X-WECHAT-UIN derived from the bot token (uint32 decimal, base64-encoded). */
+export function uinForToken(token: string): string {
+  const n = createHash('sha256').update(token).digest().readUInt32BE(0)
+  return Buffer.from(String(n)).toString('base64')
+}
 
-export function headers(token?: string): Record<string, string> {
+export interface Session { base: string; token: string; uin?: string }
+
+export function headers(token?: string, uin?: string): Record<string, string> {
   const h: Record<string, string> = {
     AuthorizationType: 'ilink_bot_token',
-    'X-WECHAT-UIN': Buffer.from(String(randomInt(0, 2 ** 32))).toString('base64'),
+    'X-WECHAT-UIN': uin ?? (token ? uinForToken(token) : newUin()),
     'iLink-App-Id': 'bot',
     'iLink-App-ClientVersion': CLIENT_VERSION,
   }
@@ -84,7 +91,7 @@ export function trustedHost(url: string, testBase?: string): boolean {
 
 /** POST a bot API call; throws IlinkError on a business error, HttpFailure on network trouble, IlinkError(STALE) on 401. */
 export async function call<T = any>(ctx: ChannelContext, s: Session, path: string, body: Record<string, unknown>, timeoutMs = 15_000, check = true): Promise<T> {
-  const r = await ctx.http(s.base.replace(/\/$/, '') + path, { method: 'POST', headers: headers(s.token), json: { ...body, base_info: baseInfo() }, timeoutMs, signal: ctx.signal })
+  const r = await ctx.http(s.base.replace(/\/$/, '') + path, { method: 'POST', headers: headers(s.token, s.uin), json: { ...body, base_info: baseInfo() }, timeoutMs, signal: ctx.signal })
   return answer<T>(r, check)
 }
 export function answer<T>(r: ChannelHttpResp, check = true): T {

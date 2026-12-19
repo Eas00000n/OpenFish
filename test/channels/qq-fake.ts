@@ -63,6 +63,8 @@ export interface FakeQQ {
   images: Map<string, Buffer>
   /** The user writes to the bot privately. Returns the message id. */
   userSays(openid: string, text: string, o?: { image?: string; username?: string; face?: boolean; raw?: any }): string
+  /** A member @-mentions the bot in a QQ group. Returns the message id. */
+  groupSays(groupOpenid: string, memberOpenid: string, text: string, o?: { username?: string; groupName?: string; image?: string }): string
   dispatch(t: string, d: any): void
   /** Every msg_id so far is past its 60 minutes (for runs on the real clock). */
   expireAll(): void
@@ -119,6 +121,24 @@ export async function startFakeQQ(o: { now: () => number; appId?: string; secret
         ...(x.image ? { attachments: [{ content_type: 'image/png', filename: x.image, url: `${fake.url}/img/${x.image}`, size: fake.images.get(x.image)?.length ?? 0, width: 2, height: 2 }] } : {}),
       }
       fake.dispatch('C2C_MESSAGE_CREATE', { ...d, id })
+      return id
+    },
+    groupSays(groupOpenid, memberOpenid, text, x = {}) {
+      const id = `ROBOT1.0_GRP_${(nextMsg++).toString().padStart(4, '0')}${'x'.repeat(44)}`
+      inbound.set(id, { at: o.now(), replies: 0, seqs: new Set() })
+      const p = peer('group:' + groupOpenid)
+      p.lastUserAt = o.now()
+      p.wakeUsed = new Set()
+      const d = {
+        id,
+        group_openid: groupOpenid,
+        ...(x.groupName ? { group_name: x.groupName } : {}),
+        author: { id: memberOpenid, member_openid: memberOpenid, username: x.username ?? '', bot: false },
+        content: text,
+        timestamp: new Date(o.now()).toISOString(),
+        ...(x.image ? { attachments: [{ content_type: 'image/png', filename: x.image, url: `${fake.url}/img/${x.image}`, size: fake.images.get(x.image)?.length ?? 0, width: 2, height: 2 }] } : {}),
+      }
+      fake.dispatch('GROUP_AT_MESSAGE_CREATE', d)
       return id
     },
     dispatch(t, d) {
@@ -184,10 +204,12 @@ export async function startFakeQQ(o: { now: () => number; appId?: string; secret
     }
     if (!authOk(req)) return json(res, 401, { err_code: 11243, message: 'check token not pass', trace_id: 't' })
     if (req.method === 'GET' && url.pathname === '/gateway') return json(res, 200, { url: fake.url.replace('http://', 'ws://') + '/websocket/' })
-    const m = /^\/v2\/users\/([^/]+)\/(messages|files)$/.exec(url.pathname)
+    const m = /^\/v2\/(users|groups)\/([^/]+)\/(messages|files)$/.exec(url.pathname)
     if (req.method === 'POST' && m) {
-      const openid = decodeURIComponent(m[1])
-      if (m[2] === 'files') {
+      const isGrp = m[1] === 'groups'
+      const rawId = decodeURIComponent(m[2])
+      const openid = isGrp ? 'group:' + rawId : rawId
+      if (m[3] === 'files') {
         if (typeof j?.file_data !== 'string' || j.file_type !== 1) return json(res, 400, { err_code: 850019, message: '不支持的文件格式' })
         fake.uploads.push({ openid, body: j, data: Buffer.from(j.file_data, 'base64') })
         return json(res, 200, { ...UPLOAD_EXAMPLE, file_info: 'FILEINFO_' + fake.uploads.length })

@@ -1,0 +1,625 @@
+/* OpenFish Android / Mobile UI: Welcome & Mode Picker + mobile-first frosted-glass polish
+   Matches OpenFish's three themes (light sea-glass, dark desk-lamp, navy night-sea) with ≥44px touch targets. */
+
+/* ---------- ConnectScreen (Welcome & Dual-Mode Picker) ---------- */
+.mc-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  background:
+    radial-gradient(ellipse 90% 48% at 50% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 68%),
+    radial-gradient(ellipse 75% 42% at 88% 104%, color-mix(in srgb, var(--lamp) 13%, transparent), transparent 72%),
+    var(--bg-fx), var(--bg);
+  color: var(--text);
+  padding:
+    calc(14px + env(safe-area-inset-top, 0px))
+    calc(16px + env(safe-area-inset-right, 0px))
+    calc(34px + env(safe-area-inset-bottom, 0px))
+    calc(16px + env(safe-area-inset-left, 0px));
+}
+
+.mc-wrap {
+  width: 100%;
+  max-width: 540px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: mc-rise .36s var(--ease) both;
+}
+
+@keyframes mc-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-wrap, .mc-logo-wrap img { animation: none !important; }
+}
+
+/* Top bar: Back (when switching) + 4-language pills + Tutorial trigger */
+.mc-topbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mc-topbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mc-langs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.mc-lang-pill {
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: .8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background .16s, color .16s, box-shadow .16s;
+}
+
+.mc-lang-pill:hover {
+  color: var(--text);
+}
+
+.mc-lang-pill.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.mc-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 38px;
+  padding: 0 12px 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--raised) 86%, transparent);
+  color: var(--text);
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+/* Hero whale logo & title */
+.mc-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 6px 4px 2px;
+}
+
+.mc-logo-wrap {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  border-radius: 26px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--raised) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  box-shadow:
+    0 12px 32px color-mix(in srgb, var(--accent) 18%, rgba(0, 0, 0, .14)),
+    inset 0 1px 0 rgba(255, 255, 255, .18);
+  margin-bottom: 2px;
+}
+
+.mc-logo-wrap img {
+  width: 68px;
+  height: 68px;
+  border-radius: 20px;
+  object-fit: cover;
+  animation: mc-float 4.5s ease-in-out infinite;
+}
+
+@keyframes mc-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+.mc-brand {
+  font-size: 1.55rem;
+  font-weight: 760;
+  letter-spacing: -.01em;
+  margin: 0;
+}
+
+.mc-tagline {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+  max-width: 24em;
+}
+
+.mc-sub {
+  margin: 0;
+  font-size: .875rem;
+  color: var(--text-2);
+  max-width: 28em;
+}
+
+/* Mode cards */
+.mc-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mc-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--raised) 86%, transparent);
+  border: 1.5px solid var(--line);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  transition: border-color .18s, transform .15s, box-shadow .18s;
+}
+
+.mc-card.featured {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--accent-soft) 55%, transparent) 0%, transparent 56%),
+    color-mix(in srgb, var(--raised) 90%, transparent);
+}
+
+.mc-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow);
+}
+
+.mc-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.mc-card-ic {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.mc-card-title-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mc-card-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mc-card-title-row h2 {
+  font-size: 1.125rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+.mc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: .75rem;
+  font-weight: 700;
+  background: var(--accent);
+  color: var(--accent-ink);
+  letter-spacing: .01em;
+}
+
+.mc-badge.soft {
+  background: var(--surface-2);
+  color: var(--text-2);
+  border: 1px solid var(--line);
+}
+
+.mc-card-desc {
+  margin: 0;
+  font-size: .9125rem;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.mc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: .8125rem;
+  font-weight: 550;
+  background: color-mix(in srgb, var(--surface-2) 85%, transparent);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+
+.mc-chip .icon {
+  color: var(--accent-text);
+}
+
+.mc-cta {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+  font-size: 1rem;
+  font-weight: 680;
+}
+
+/* LAN pairing form inside Card 2 */
+.mc-lan-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.mc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mc-field-label {
+  font-size: .875rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.mc-addr-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.mc-addr-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--field);
+  color: var(--text);
+  font-size: .95rem;
+}
+
+.mc-addr-row input:focus,
+.mc-pin-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.mc-addr-row .btn {
+  min-height: 46px;
+  border-radius: 12px;
+  white-space: nowrap;
+  flex: none;
+}
+
+.mc-pin-input {
+  width: 100%;
+  min-height: 50px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--field);
+  color: var(--text);
+  text-align: center;
+  font-size: 1.4rem;
+  font-weight: 750;
+  letter-spacing: .28em;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-pin-input::placeholder {
+  font-size: .95rem;
+  font-weight: 450;
+  letter-spacing: normal;
+  color: var(--text-2);
+}
+
+.mc-ping-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: .875rem;
+  line-height: 1.5;
+  background: var(--surface-2);
+}
+
+.mc-ping-box .icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.mc-ping-box.ok {
+  background: color-mix(in srgb, var(--ok) 13%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+}
+
+.mc-ping-box.ok .icon { color: var(--ok); }
+
+.mc-ping-box.bad {
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+}
+
+.mc-ping-box.bad .icon { color: var(--danger); }
+
+.mc-ping-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mc-ping-text b {
+  font-weight: 650;
+}
+
+.mc-ping-text small {
+  color: var(--text-2);
+  font-size: .8125rem;
+}
+
+.mc-resume-btn {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 12px;
+  justify-content: space-between;
+  padding: 0 14px;
+}
+
+/* Settings mode switcher card */
+.mc-settings-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+}
+
+.mc-settings-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 14em;
+}
+
+.mc-settings-info .mc-card-ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+.mc-settings-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mc-settings-text strong {
+  font-size: .95rem;
+  font-weight: 650;
+}
+
+.mc-settings-text span {
+  font-size: .8375rem;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Mobile-First App Shell & Touch Polish (360px–430px & Android APK) ---------- */
+html[data-shell="mobile"],
+html[data-shell="mobile"] body {
+  -webkit-tap-highlight-color: transparent;
+  max-width: 100vw;
+  overflow-x: clip;
+}
+
+/* Frosted-glass bottom tab bar with tactile active pill */
+.app.phone .nav {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter: blur(20px) saturate(1.35);
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
+  border-top: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  padding:
+    6px
+    calc(8px + env(safe-area-inset-right, 0px))
+    calc(6px + env(safe-area-inset-bottom, 0px))
+    calc(8px + env(safe-area-inset-left, 0px));
+  gap: 2px;
+  z-index: 15;
+}
+
+.app.phone .nav-btn {
+  min-height: 48px;
+  padding: 5px 4px 4px;
+  border-radius: 14px;
+  gap: 3px;
+  font-size: .75rem;
+  -webkit-tap-highlight-color: transparent;
+  transition: color .15s, transform .1s;
+}
+
+.app.phone .nav-btn:active {
+  transform: scale(.94);
+}
+
+.app.phone .nav-btn .nav-ic {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 28px;
+  border-radius: 999px;
+  transition: background .18s var(--ease), color .18s;
+}
+
+.app.phone .nav-btn.on .nav-ic {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* Frosted chat header & composer with safe areas */
+.app.phone .chat-head {
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  padding-top: calc(6px + env(safe-area-inset-top, 0px));
+  padding-left: calc(8px + env(safe-area-inset-left, 0px));
+  padding-right: calc(8px + env(safe-area-inset-right, 0px));
+  min-height: calc(52px + env(safe-area-inset-top, 0px));
+}
+
+.app.phone .icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.app.phone .timeline {
+  padding: 4px 14px;
+  gap: 9px;
+}
+
+.app.phone .bubbles {
+  max-width: 82%;
+}
+
+.app.phone .bubble {
+  padding: 8px 13px;
+  line-height: 1.52;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .05);
+}
+
+[data-theme="dark"] .app.phone .bubble.pet,
+[data-theme="navy"] .app.phone .bubble.pet {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .18);
+}
+
+.app.phone .composer-wrap {
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  padding-left: calc(8px + env(safe-area-inset-left, 0px));
+  padding-right: calc(8px + env(safe-area-inset-right, 0px));
+}
+
+/* Zero horizontal overflow on narrow 360px–430px phones */
+@media (max-width: 899px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .set-toc {
+    display: none;
+  }
+  .page {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+  .onb.ask {
+    flex-direction: column;
+    gap: 20px;
+    padding: calc(20px + env(safe-area-inset-top, 0px)) 16px calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+  .egg-side {
+    width: 100%;
+  }
+  .egg {
+    width: 132px;
+    height: 165px;
+  }
+}
+
+@media (max-width: 440px) {
+  .ctx-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .field-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .themes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .choice-grid.three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pics.n2 {
+    grid-template-columns: repeat(2, minmax(0, 132px));
+  }
+  .pics.n3 {
+    grid-template-columns: repeat(3, minmax(0, 96px));
+  }
+  .mc-card {
+    padding: 15px;
+  }
+  .mc-langs {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .mc-lang-pill {
+    flex: 1;
+    padding: 0 6px;
+    text-align: center;
+  }
+}

@@ -1,7 +1,7 @@
 {
   "name": "openfish-desktop",
   "productName": "OpenFish",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "license": "MIT",
   "private": true,
   "description": "OpenFish 桌面版",
@@ -50,7 +50,8 @@
     "electronLanguages": [
       "zh_CN",
       "zh_TW",
-      "en"
+      "en",
+      "ja"
     ],
     "artifactName": "OpenFish-${version}-${os}-${arch}.${ext}",
     "mac": {
@@ -132,7 +133,9 @@
       "uninstallDisplayName": "OpenFish",
       "installerLanguages": [
         "zh_CN",
-        "en_US"
+        "zh_TW",
+        "en_US",
+        "ja_JP"
       ],
       "multiLanguageInstaller": true,
       "unicode": true,

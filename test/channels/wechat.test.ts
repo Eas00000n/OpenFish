@@ -400,3 +400,40 @@ test('the proxy field carries every request: login, polling, pictures both ways'
   for (const p of ['/ilink/bot/get_bot_qrcode', '/ilink/bot/get_qrcode_status', '/ilink/bot/getupdates', '/c2c/download', '/ilink/bot/getuploadurl', '/c2c/upload', '/ilink/bot/sendmessage'])
     assert.ok(h.f.reqs.some((r) => r.path === p), p)
 })
+
+test('stability: stable X-WECHAT-UIN per session, transient -14 absorbed, transient net error absorbed, re-notify on recovery, sleep clock jump resets backoff', async () => {
+  const { h, ad } = await loggedIn()
+  // 1. stable X-WECHAT-UIN across multiple requests
+  await h.waitFor(() => h.f.reqs.filter((r) => r.path === '/ilink/bot/getupdates').length >= 2)
+  const uins = new Set(h.f.reqs.filter((r) => r.path === '/ilink/bot/getupdates').map((r) => r.headers['x-wechat-uin']))
+  assert.equal(uins.size, 1, 'X-WECHAT-UIN stays constant within a session')
+
+  // 2. transient -14 hiccup is absorbed by 1 verification retry without switching to login state
+  const notifBefore = h.f.reqs.filter((r) => r.path === '/ilink/bot/msg/notifystart').length
+  h.f.stale = true
+  await h.waitFor(() => h.logs.some((l) => l.includes('微信返回登录过期（-14）')))
+  assert.equal(h.last().state, 'ok', 'single -14 does not immediately declare login expired')
+  h.f.stale = false
+  await h.waitFor(() => h.f.reqs.filter((r) => r.path === '/ilink/bot/msg/notifystart').length > notifBefore)
+  assert.equal(h.last().state, 'ok')
+
+  // 3. single network blip keeps ok status (no error flash) and re-notifies on recovery
+  const errCountBefore = h.statuses.filter((s) => s.state === 'error').length
+  const notifBefore2 = h.f.reqs.filter((r) => r.path === '/ilink/bot/msg/notifystart').length
+  h.f.down = true
+  await h.waitFor(() => h.logs.some((l) => l.startsWith('微信收消息失败')))
+  h.f.down = false
+  await h.waitFor(() => h.f.reqs.filter((r) => r.path === '/ilink/bot/msg/notifystart').length > notifBefore2)
+  assert.equal(h.statuses.filter((s) => s.state === 'error').length, errCountBefore, 'single blip does not flash error')
+  assert.equal(h.last().state, 'ok')
+
+  // 4. clock jump / system sleep during error backoff resets fails and reconnects cleanly
+  const failLogsBefore = h.logs.filter((l) => l.startsWith('微信收消息失败')).length
+  h.f.down = true
+  await h.waitFor(() => h.logs.filter((l) => l.startsWith('微信收消息失败')).length > failLogsBefore)
+  h.clock.t += 120_000
+  await h.waitFor(() => h.logs.some((l) => l.includes('休眠')))
+  h.f.down = false
+  await h.waitFor(() => h.last().state === 'ok')
+  await ad.stop()
+})

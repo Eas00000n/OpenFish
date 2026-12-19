@@ -121,6 +121,9 @@ const calls: Record<string, (...a: any[]) => unknown> = {
 port.on('message', async ({ data: m }) => {
   if (m.t === 'start') {
     try {
+      if (typeof m.workspace === 'string' && m.workspace && !process.env.OPENFISH_WORKSPACE) {
+        process.env.OPENFISH_WORKSPACE = m.workspace
+      }
       started = await startOpenFish({ home: m.home, quiet: true, screens: { browser: remoteScreen('browser') } })
       started.hub.on(forward)
       // Language, notification and sound switches act in the shell at once, whoever changed them (settings page or she herself).

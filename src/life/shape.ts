@@ -7,14 +7,14 @@ import './lang/index.ts'
 export interface ShapeOpts { typingSpeed: number; rand: () => number; serious: boolean; drowsy: boolean; lang?: Lang }
 export interface Shaped { bubbles: { text: string; sticker?: string; delayMs: number }[]; moodDelta: number }
 
-// a sticker may be named by id or by its label in any of the three languages
+// a sticker may be named by id or by its label in any of the supported languages
 const BY_LABEL: Record<string, string> = {}
-for (const [id, label] of Object.entries(STICKERS)) for (const l of ['zh-CN', 'zh-TW', 'en'] as Lang[]) BY_LABEL[tFor(l, label).toLowerCase()] ??= id
+for (const [id, label] of Object.entries(STICKERS)) for (const l of ['zh-CN', 'zh-TW', 'en', 'ja'] as Lang[]) BY_LABEL[tFor(l, label).toLowerCase()] ??= id
 const MAX_BUBBLES = 4
 
 const MOOD_RE = /[\[【(（]\s*(?:心情|mood)\s*[:：]?\s*([+＋\-－]?\s*\d)\s*[\]】)）]/gi
-const STICKER_RE = /[\[【]\s*(?:表情包|表情|貼圖|贴图|sticker)\s*[:：]\s*([^\]】]{1,16}?)\s*[\]】]/gi
-const SPLIT_RE = /\n[ \t]*(?:\/\/|／／)[ \t]*(?:\n|$)|^[ \t]*(?:\/\/|／／)[ \t]*\n|[ \t]+\/\/[ \t]+/g
+const STICKER_RE = /[\[【]\s*(?:表情包|表情|貼圖|贴图|スタンプ|sticker)\s*[:：]\s*([^\]】]{1,16}?)\s*[\]】]/gi
+const SPLIT_RE = /(?:\r?\n|^)[ \t]*(?:\/\/|／／)[ \t]*|[ \t]+(?:\/\/|／／)(?:[ \t]+|(?=\r?\n|$))/g
 
 // stock openers and service-desk closers; only removed when something real is left
 // zh-CN, zh-TW and English in one pattern; [简繁] where the scripts differ

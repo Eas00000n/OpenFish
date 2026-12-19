@@ -176,9 +176,9 @@ export function createHub(home: string, opts: HubOptions): CoreHub {
 
   const uiLang = (): Lang => {
     const l = config.get().ui.language
-    if (l === 'zh-CN' || l === 'zh-TW' || l === 'en') return l
+    if (l === 'zh-CN' || l === 'zh-TW' || l === 'en' || l === 'ja') return l
     const sys = Intl.DateTimeFormat().resolvedOptions().locale || ''
-    return /^zh[-_](TW|HK|MO|Hant)/i.test(sys) ? 'zh-TW' : /^zh/i.test(sys) || !sys ? 'zh-CN' : 'en'
+    return /^ja/i.test(sys) ? 'ja' : /^zh[-_](TW|HK|MO|Hant)/i.test(sys) ? 'zh-TW' : /^zh/i.test(sys) || !sys ? 'zh-CN' : 'en'
   }
 
   // ---- loading and unloading ----
@@ -462,7 +462,7 @@ export function createHub(home: string, opts: HubOptions): CoreHub {
         const app = load(id)
         const patch: Record<string, unknown> = {}
         if (p.lang !== undefined) {
-          if (!['zh-CN', 'zh-TW', 'en'].includes(p.lang)) throw new HubError(400, t('语言只有简体中文、繁體中文和 English'))
+          if (!['zh-CN', 'zh-TW', 'en', 'ja'].includes(p.lang)) throw new HubError(400, t('语言只有简体中文、繁體中文和 English'))
           patch.lang = p.lang
         }
         if (p.provider !== undefined) {
@@ -549,7 +549,7 @@ export function createHub(home: string, opts: HubOptions): CoreHub {
       return null
     },
     mayProactive(petId, instruction) {
-      if (/【提醒到[点點]】|\[Reminder due\]/.test(instruction)) return true // a promised reminder always goes out
+      if (/【提醒到[点點]】|\[Reminder due\]|【リマインダー/.test(instruction)) return true // a promised reminder always goes out
       if (proInFlight || closed) return false
       const t = now()
       const last = (db.prepare('SELECT MAX(ts) AS t FROM proactive').get() as { t: number | null }).t ?? 0

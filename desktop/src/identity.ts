@@ -13,13 +13,19 @@
 // and never changes "open at login". A renamed test build started any other way (a double-click on its shortcut, a click
 // on a notification) has no data folder of its own: it stops at once rather than open someone's real data. The name stays
 // OpenFish (menus, window titles and the pictures the tests take look like the real thing).
+//
+// For regular (non-test) users relocating data off the system drive:
+// - OPENFISH_HOME (or a portable pointer file `openfish-home.txt` / `data-dir.txt` next to the exe or in resources)
+//   sets the pet data folder; when customized and OPENFISH_SHELL_DATA is not set, desktop shell data is automatically
+//   co-located in `<HOME>/shell-data` (or OPENFISH_USER_DATA if explicitly set) WITHOUT enabling testRun.
 import { app } from 'electron'
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 
 const builtAs = app.getName() // productName from package.json, before setName
 const testBuild = app.isPackaged && builtAs !== 'OpenFish'
-const shellData = process.env.OPENFISH_SHELL_DATA
+const shellData = process.env.OPENFISH_SHELL_DATA?.trim() || ''
 
 export const testRun = !!shellData || testBuild
 export const APP_ID = testRun ? 'app.openfish.test' : 'app.openfish.desktop'
@@ -29,12 +35,53 @@ if (testBuild && !(shellData && process.env.OPENFISH_HOME)) {
   process.exit(3) // at once: nothing below may run (it would open ~/.openfish)
 }
 
+function expandPath(raw: string, baseDir?: string): string {
+  const s = raw.replace(/^\uFEFF/, '').trim().replace(/^(['"])(.*)\1$/, '$2').trim()
+  if (s === '~') return homedir()
+  if (/^~[/\\]/.test(s)) return join(homedir(), s.slice(2))
+  return baseDir && !isAbsolute(s) ? resolve(baseDir, s) : resolve(s)
+}
+
+function readHomePointer(): string | undefined {
+  if (!app.isPackaged) return undefined
+  const dirs = [...new Set([dirname(app.getPath('exe')), process.resourcesPath].filter(Boolean))]
+  for (const dir of dirs) {
+    for (const file of ['openfish-home.txt', 'data-dir.txt']) {
+      const full = join(dir, file)
+      if (!existsSync(full)) continue
+      try {
+        const lines = readFileSync(full, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)
+        const line = lines.map((l) => l.trim()).find((l) => l && !l.startsWith('#'))
+        if (line) return expandPath(line, dir)
+      } catch {}
+    }
+  }
+  return undefined
+}
+
+const DEFAULT_HOME = join(homedir(), '.openfish')
+const envHome = process.env.OPENFISH_HOME?.trim()
+const pointerHome = !envHome && !testBuild ? readHomePointer() : undefined
+
+export const HOME = envHome ? expandPath(envHome) : (pointerHome ?? DEFAULT_HOME)
+export const customHome = resolve(HOME).toLowerCase() !== resolve(DEFAULT_HOME).toLowerCase()
+export const DEFAULT_WORKSPACE = process.env.OPENFISH_WORKSPACE?.trim()
+  ? expandPath(process.env.OPENFISH_WORKSPACE)
+  : customHome && dirname(HOME) !== HOME
+    ? join(dirname(HOME), 'OpenFish-files')
+    : join(homedir(), 'OpenFish-files')
+
+const envUserData = process.env.OPENFISH_USER_DATA?.trim()
+const userDataDir = shellData || (envUserData ? expandPath(envUserData) : customHome ? join(HOME, 'shell-data') : '')
+
 app.setName('OpenFish')
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID)
-if (shellData) {
-  for (const d of ['logs', 'Crashpad']) mkdirSync(join(shellData, d), { recursive: true }) // setPath wants folders that exist
-  app.setPath('userData', shellData)
-  app.setPath('sessionData', shellData)
-  app.setPath('logs', join(shellData, 'logs'))
-  app.setPath('crashDumps', join(shellData, 'Crashpad'))
+if (userDataDir) {
+  for (const d of ['logs', 'Crashpad']) mkdirSync(join(userDataDir, d), { recursive: true }) // setPath wants folders that exist
+  app.setPath('userData', userDataDir)
+  app.setPath('sessionData', userDataDir)
+  app.setPath('logs', join(userDataDir, 'logs'))
+  app.setPath('crashDumps', join(userDataDir, 'Crashpad'))
 }
+
+export const USER_DATA = userDataDir || app.getPath('userData')

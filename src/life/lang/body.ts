@@ -21,6 +21,11 @@ const BAND: Record<Lang, Record<BodyKind, Record<BodyBand, string>>> = {
     energy: { very_low: "can't keep your eyes open", low: 'tired', mid: 'okay', high: 'pretty awake', very_high: 'full of energy' },
     closeness: { very_low: 'a bit distant', low: 'still getting to know each other', mid: 'comfortable', high: 'close', very_high: 'really close' },
   },
+  ja: {
+    fullness: { very_low: 'ぺこぺこで力が出ない', low: 'おなかすいた', mid: 'おなかは平気', high: 'おなかいっぱい', very_high: '食べすぎた' },
+    energy: { very_low: 'ねむくて目が開かない', low: '疲れた', mid: 'まずまず', high: 'なかなか元気', very_high: '元気いっぱい' },
+    closeness: { very_low: 'ちょっとよそよそしい', low: 'まだこれから', mid: '打ち解けた', high: 'とてもなかよし', very_high: 'だいすき' },
+  },
 }
 export const bandWord = (l: Lang, kind: BodyKind, b: BodyBand) => BAND[l][kind][b]
 
@@ -75,6 +80,20 @@ export const BODY: Record<Lang, BodyText> = {
     sep: '; ',
     hungry: "You're hungry (fullness {n}). You could ask {U} for something to eat, a bit cutely, or say what you're craving.",
     short: { fullness_low: 'a bit hungry', fullness_very_low: 'starving', fullness_very_high: 'stuffed', energy_low: 'a bit tired', energy_very_low: 'exhausted', closeness_very_low: 'a bit distant' },
+  },
+  ja: {
+    line: '体調：元気 {e}（{eb}）、満腹 {f}（{fb}）、なかよし {c}（{cb}）。',
+    hint: {
+      fullness_low: 'おなかがすいている：自然なタイミングで何か食べたいと一言言ってみよう（毎回は言わない）',
+      fullness_very_low: 'ぺこぺこで力が出ず、ちょっと不機嫌で口数少なめ。おなかすいたと素直に言う',
+      fullness_very_high: 'おなかいっぱいでこれ以上食べられない。食べ物を渡されても断る',
+      energy_low: 'ちょっと疲れていて、返事が少しゆるめ',
+      energy_very_low: 'すごく眠くて横になりたくて、話し方がぼんやりしている',
+      closeness_very_low: '{U}とは少し距離があって、まだそこまで距離が近くない',
+    },
+    sep: '；',
+    hungry: 'おなかがすいている（満腹 {n}）。{U}にちょっと甘えて何か食べ物をねだったり、今食べたいものを話してみよう。',
+    short: { fullness_low: 'ちょっとおなかすいた', fullness_very_low: 'ぺこぺこ', fullness_very_high: '食べすぎた', energy_low: 'ちょっと疲れた', energy_very_low: 'すごく眠い', closeness_very_low: 'ちょっとよそよそしい' },
   },
 }
 
@@ -175,6 +194,23 @@ export const CARE: Record<Lang, CareText> = {
     woke: 'it woke you for a moment, then you fell back asleep', annoyed: 'it got a bit annoying',
     toolAte: 'You had {what}: {change}', toolNoFull: "Didn't eat it: you're stuffed (fullness {f})", toolNoEnergy: "Didn't drink it: you're already full of energy (energy {e})", toolNoCap: "Didn't have it: you've eaten and drunk too much in the last hour", toolAsleep: "You're asleep, you didn't have it",
     memory: '{date}: {U} gave me {gift}', date: ts => new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+  },
+  ja: {
+    handFood: '（{U}が差し出した：{name}{emoji}）', handDrink: '（{U}が差し出した：{name}{emoji}）', handGift: '（{U}からのプレゼント：{name}{emoji}）',
+    ate: '食べた：{what}', drank: '飲んだ：{what}',
+    fav: '、いちばん大好きなやつ', like: '、けっこう好きなやつ', meh: '',
+    full: '食べなかった：もうおなかいっぱい', dislike: '食べなかった：これは苦手で食べられない', asleep: '食べなかった：さっき寝ていて、{U}がそばに置いてくれた', declined: '受け取らなかった：これはいらない', tooMuch: '食べなかった：さっきから食べすぎている',
+    kept: '受け取った：{what}', keptFirst: '受け取った：{what}、今日初めてもらった', many: '、一度にプレゼントが多すぎて開けきれない', clock: '受け取らなかった：目覚まし時計は大嫌い', giftAsleep: '受け取った：さっき寝ていて、{U}が枕元に置いてくれた',
+    roomFood: 'さっき部屋で{U}が{name}を食べさせてくれた：{what}', roomDrink: 'さっき部屋で{U}が{name}を飲ませてくれた：{what}',
+    roomFull: 'さっき部屋で{U}が{name}をくれようとしたけど、おなかいっぱいで食べられなかった', roomDislike: 'さっき部屋で{U}が{name}をくれようとしたけど、苦手だから押し返した',
+    roomAsleep: '寝ているあいだに{U}がそばに{name}を置いてくれた', roomCap: 'さっき部屋で{U}がまた{name}をくれようとしたけど、食べすぎだからやめておいた',
+    giftAsleepNote: '寝ているあいだに{U}が{name}をくれて、枕元に置いてくれた',
+    fullness: '満腹', energy: '元気', closeness: 'なかよし',
+    arrow: (a, b) => `${a}→${b}`, join: '、',
+    poke: 'さっき部屋で{U}に {n} 回つんつんされた', pokeParts: { head: '頭をなでられた {n} 回', body: 'おなかをつんつんされた {n} 回', feet: '足をくすぐられた {n} 回', tail: 'しっぽを引っ張られた {n} 回' },
+    woke: '一瞬目が覚めたけど、また寝てしまった', annoyed: 'ちょっとうざかった',
+    toolAte: '{what}をいただいた：{change}', toolNoFull: '食べられなかった：もうおなかいっぱい（満腹 {f}）', toolNoEnergy: '飲めなかった：もう元気いっぱい（元気 {e}）', toolNoCap: '食べられなかった：ここ1時間で食べ飲みしすぎている', toolAsleep: '寝ているので食べなかった',
+    memory: '{date}に{U}から{gift}をもらった', date: zhDate,
   },
 }
 

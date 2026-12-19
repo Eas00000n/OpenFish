@@ -3,13 +3,23 @@ import { api } from '../api.ts'
 import { boot, errText, useStore } from '../store.ts'
 import { t } from '../i18n.ts'
 
+export const PAIR_TOKEN_KEY = 'openfish:pairToken'
+
 export function Pair() {
   const [pin, setPin] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const submit = async (code = pin) => {
+    const clean = code.trim()
+    if (clean.length < 4) return
     setBusy(true); setErr('')
-    try { await api.pair(code.trim()); await boot() } catch (e) { setErr(errText(e)); setPin('') }
+    try {
+      const res = (await api.pair(clean)) as { ok?: boolean; token?: string } | null
+      if (res?.token) {
+        try { localStorage.setItem(PAIR_TOKEN_KEY, res.token) } catch { /* private mode */ }
+      }
+      await boot()
+    } catch (e) { setErr(errText(e)); setPin('') }
     setBusy(false)
   }
   // the QR code carries the PIN as #pair=123456, so scanning it pairs straight away

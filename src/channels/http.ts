@@ -27,6 +27,10 @@ export async function handleChannelsApi(
       }
       if (typeof b.enabled === 'boolean') p.enabled = b.enabled
       if (typeof b.proactive === 'boolean') p.proactive = b.proactive
+      if (typeof b.allowGroups === 'boolean') p.allowGroups = b.allowGroups
+      if (b.groupToggle && typeof b.groupToggle === 'object' && typeof b.groupToggle.id === 'string' && typeof b.groupToggle.enabled === 'boolean') {
+        p.groupToggle = { id: b.groupToggle.id, enabled: b.groupToggle.enabled }
+      }
       return ch.patch(petId, kind, p, lang)
     }
     if (m === 'DELETE') return ch.remove(petId, kind)

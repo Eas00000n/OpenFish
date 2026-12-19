@@ -75,8 +75,14 @@ export const CUSTOM: Omit<Preset, 'key' | 'label' | 'being'> = {
   looks: [['头发颜色跟自己的毛色一样'], ['有一个只有自己才知道的小标记'], ['眼睛亮亮的']], quirks: [],
 }
 
+const PRESET_ALIAS: Record<string, string> = {
+  ビッグファットフィッシュ: 'dafeifish', おデブ魚: 'dafeifish',
+  ネコ: 'cat', キツネ: 'fox', ドラゴン: 'dragon', ウサギ: 'rabbit',
+}
+
 export function presetFor(key: string): Preset | undefined {
-  return PRESETS.find(p => p.key === key || p.label === key)
+  const mapped = PRESET_ALIAS[key] ?? key
+  return PRESETS.find(p => p.key === mapped || p.label === mapped)
 }
 
 // ---------- pools a hatch draws from (hidden seed) ----------

@@ -1,13 +1,12 @@
 // OpenFish desktop shell: starts the server in a utility process, shows the web UI in a window,
 // keeps her alive in the menu bar / tray, shows system notifications and gives her her own browser window.
-import { testRun } from './identity.ts' // first: name, app id and folders are settled before anything else runs
+import { DEFAULT_WORKSPACE, HOME, USER_DATA, customHome, testRun } from './identity.ts' // first: name, app id and folders are settled before anything else runs
 import {
   app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, screen, session, shell, utilityProcess,
   type MenuItemConstructorOptions, type UtilityProcess, type WebContents,
 } from 'electron'
 import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Activity } from '../../src/types.ts'
 import { createBrowserDriver, type BrowserDriver } from './browser-driver.ts'
@@ -20,7 +19,6 @@ const mac = process.platform === 'darwin'
 const win32 = process.platform === 'win32'
 const OUT = __dirname
 const ASSETS = join(OUT, 'assets')
-const HOME = process.env.OPENFISH_HOME || join(homedir(), '.openfish')
 const BG: Record<string, string> = { light: '#ffffff', dark: '#171717', navy: '#071330' }
 // Windows: the page draws its own title strip (web/src/styles.css, --surface / --text of each theme); the window
 // buttons sit on it as an overlay in the same colours. Height 31 + the strip's 1px line = --titlebar-inset 32px.
@@ -121,7 +119,7 @@ async function boot() {
   } catch {
     setLang('system')
   }
-  log(`启动 ${app.getVersion()}，数据在 ${HOME}`)
+  log(`启动 ${app.getVersion()}，数据在 ${HOME}，壳数据在 ${USER_DATA}`)
   lockDownSessions()
   Menu.setApplicationMenu(buildMenu())
   driver = createBrowserDriver({
@@ -192,6 +190,7 @@ function helperPath() {
 
 function startServer() {
   const env: Record<string, string> = { ...(process.env as Record<string, string>), OPENFISH_HOME: HOME }
+  if (customHome && !env.OPENFISH_WORKSPACE) env.OPENFISH_WORKSPACE = DEFAULT_WORKSPACE
   const helper = helperPath()
   if (helper) env.OPENFISH_SCREEN_HELPER = helper
   child = utilityProcess.fork(join(OUT, 'server', 'boot.mjs'), [], { serviceName: 'OpenFish 服务' /* i18n-ok: process name the tests look for */, stdio: 'pipe', env })
@@ -210,7 +209,7 @@ function startServer() {
       setTimeout(startServer, 1000)
     } else showError(t('她的服务停下来了，重启了几次都没成功。\n可以退出 OpenFish 再打开试试；如果还不行，日志在：\n{dir}', { dir: join(HOME, 'logs') }))
   })
-  child.postMessage({ t: 'start', home: HOME })
+  child.postMessage({ t: 'start', home: HOME, ...(customHome && !process.env.OPENFISH_WORKSPACE ? { workspace: DEFAULT_WORKSPACE } : {}) })
 }
 
 function onChildMessage(m: any) {
@@ -563,7 +562,7 @@ function fromUs(e: { sender: WebContents; senderFrame?: Electron.WebFrameMain | 
   return !!win && e.sender === win.webContents && isOurPage(e.senderFrame?.url ?? '')
 }
 ipcMain.on('shell:info', (e) => {
-  e.returnValue = { version: app.getVersion() }
+  e.returnValue = { version: app.getVersion(), dataDir: HOME }
 })
 let captionTheme = ''
 ipcMain.on('shell:theme', (e, theme: string, pref: string | null) => {
@@ -596,7 +595,7 @@ ipcMain.handle('shell:privacy', async (e, kind: string) => {
 })
 ipcMain.handle('shell:workspace', async (e) => {
   if (!fromUs(e)) return false
-  const dir = info.workspace || join(homedir(), 'OpenFish-files')
+  const dir = info.workspace || DEFAULT_WORKSPACE
   // (shared setting, same for every pet)
   mkdirSync(dir, { recursive: true })
   return (await shell.openPath(dir)) === ''

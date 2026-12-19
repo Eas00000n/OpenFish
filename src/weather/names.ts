@@ -36,4 +36,12 @@ export const CITY_ALIAS: Record<string, string> = {
   胡志明: 'Ho Chi Minh City', 雅加达: 'Jakarta', 马尼拉: 'Manila', 金边: 'Phnom Penh', 仰光: 'Yangon', 新德里: 'New Delhi', 孟买: 'Mumbai',
   迪拜: 'Dubai', 开罗: 'Cairo', 悉尼: 'Sydney', 墨尔本: 'Melbourne', 布里斯班: 'Brisbane', 珀斯: 'Perth', 奥克兰: 'Auckland', 惠灵顿: 'Wellington',
   乌兰巴托: 'Ulaanbaatar', 圣保罗: 'Sao Paulo', 里约热内卢: 'Rio de Janeiro', 布宜诺斯艾利斯: 'Buenos Aires', 墨西哥城: 'Mexico City',
+  // Japanese city names (kanji / katakana) -> English name the geocoder knows reliably
+  東京: 'Tokyo', 横浜: 'Yokohama', 福岡: 'Fukuoka', 神戸: 'Kobe', 仙台: 'Sendai', 広島: 'Hiroshima', 沖縄: 'Okinawa', 渋谷: 'Shibuya', 新宿: 'Shinjuku', 千葉: 'Chiba', 埼玉: 'Saitama', 静岡: 'Shizuoka', 金沢: 'Kanazawa', 長崎: 'Nagasaki', 熊本: 'Kumamoto', 鹿児島: 'Kagoshima', 新潟: 'Niigata', 岡山: 'Okayama', 奈良: 'Nara', 函館: 'Hakodate',
+  ニューヨーク: 'New York', ロサンゼルス: 'Los Angeles', サンフランシスコ: 'San Francisco', シアトル: 'Seattle', シカゴ: 'Chicago', ボストン: 'Boston', ワシントン: 'Washington',
+  バンクーバー: 'Vancouver', トロント: 'Toronto', モントリオール: 'Montreal',
+  ロンドン: 'London', パリ: 'Paris', ベルリン: 'Berlin', ミュンヘン: 'Munich', フランクフルト: 'Frankfurt', ローマ: 'Rome', ミラノ: 'Milan', マドリード: 'Madrid', バルセロナ: 'Barcelona', アムステルダム: 'Amsterdam', ウィーン: 'Vienna', チューリッヒ: 'Zurich', プラハ: 'Prague',
+  ソウル: 'Seoul', 済州: 'Jeju', シンガポール: 'Singapore', バンコク: 'Bangkok', クアラルンプール: 'Kuala Lumpur', ジャカルタ: 'Jakarta', マニラ: 'Manila', ハノイ: 'Hanoi', ホーチミン: 'Ho Chi Minh City',
+  シドニー: 'Sydney', メルボルン: 'Melbourne', オークランド: 'Auckland', ドバイ: 'Dubai', ハワイ: 'Honolulu', ホノルル: 'Honolulu',
+  北京: 'Beijing', 上海: 'Shanghai', 広州: 'Guangzhou', 深セン: 'Shenzhen', 深圳: 'Shenzhen', 成都: 'Chengdu', 杭州: 'Hangzhou', 重慶: 'Chongqing', 武漢: 'Wuhan', 南京: 'Nanjing', 西安: 'Xian',
 }

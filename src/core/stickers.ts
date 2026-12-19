@@ -5,9 +5,9 @@ import { STICKERS } from '../life/presets/index.ts'
 import { tFor } from '../i18n/index.ts'
 
 const BY_LABEL = new Map<string, string>()
-for (const [id, label] of Object.entries(STICKERS)) for (const l of ['zh-CN', 'zh-TW', 'en'] as Lang[]) if (!BY_LABEL.has(tFor(l, label).toLowerCase())) BY_LABEL.set(tFor(l, label).toLowerCase(), id)
+for (const [id, label] of Object.entries(STICKERS)) for (const l of ['zh-CN', 'zh-TW', 'en', 'ja'] as Lang[]) if (!BY_LABEL.has(tFor(l, label).toLowerCase())) BY_LABEL.set(tFor(l, label).toLowerCase(), id)
 // i18n-ok: the markers pets and the page use, in every language
-const ONLY = /^\s*[\[【]\s*(?:表情包|表情|貼圖|贴图|sticker)\s*[:：]\s*([^\]】]{1,16}?)\s*[\]】]\s*$/i
+const ONLY = /^\s*[\[【]\s*(?:表情包|表情|貼圖|贴图|sticker|スタンプ)\s*[:：]\s*([^\]】]{1,16}?)\s*[\]】]\s*$/i
 
 const idOf = (v: string): string | undefined => (Object.hasOwn(STICKERS, v) ? v : BY_LABEL.get(v.trim().toLowerCase()))
 

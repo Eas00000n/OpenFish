@@ -87,7 +87,7 @@ export function forecastUrl(p: Place): string {
   return `https://api.open-meteo.com/v1/forecast?latitude=${r2(p.lat)}&longitude=${r2(p.lon)}&current=temperature_2m,apparent_temperature,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,weather_code&timezone=auto&forecast_days=2`
 }
 export const wttrUrl = (p: Place) => `https://wttr.in/${r2(p.lat)},${r2(p.lon)}?format=j1`
-export const geoUrl = (q: string, lang: 'zh' | 'en') => `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=${lang}&format=json`
+export const geoUrl = (q: string, lang: 'zh' | 'en' | 'ja') => `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=${lang}&format=json`
 export const IPWHO_URL = 'https://ipwho.is/'
 export const IPAPI_URL = 'http://ip-api.com/json/?lang=zh-CN'
 
@@ -131,6 +131,7 @@ export function parseWttr(body: Buffer, at: number, tz?: string): WeatherNow {
 }
 
 const CJK = /[㐀-鿿]/
+const JP = /[ぁ-んァ-ヶー]/
 export function parseGeo(body: Buffer, lang: Lang): (Place & { id?: number; pop?: number })[] {
   const d = json(body)
   const rows: any[] = Array.isArray(d?.results) ? d.results : []
@@ -290,7 +291,8 @@ export function createWeather(home: string, o: WeatherOpts & { onStop?: () => vo
   }
 
   async function geocode(q: string, lang: Lang) {
-    const r = await get(geoUrl(q, lang === 'en' && !CJK.test(q) ? 'en' : 'zh'), { timeoutMs: TIMEOUT_MS, headers: { accept: 'application/json' } })
+    const geoLang = lang === 'ja' ? 'ja' : lang === 'en' && !CJK.test(q) && !JP.test(q) ? 'en' : 'zh'
+    const r = await get(geoUrl(q, geoLang), { timeoutMs: TIMEOUT_MS, headers: { accept: 'application/json' } })
     if (r.status !== 200) throw new WeatherError('down')
     return parseGeo(r.body, lang)
   }
@@ -298,9 +300,14 @@ export function createWeather(home: string, o: WeatherOpts & { onStop?: () => vo
   async function search(q: string, lang: Lang): Promise<Place[]> {
     const text = String(q ?? '').trim().slice(0, 60)
     if (!text) return []
-    // the geocoder knows names exactly as written, and mostly in simplified Chinese: try the usual spellings
+    // the geocoder knows names exactly as written, and mostly in simplified Chinese / English: try the usual spellings
     const tries = [text]
-    if (CJK.test(text)) {
+    if (lang === 'ja' || JP.test(text)) {
+      const base = text.replace(/[都府県市区]$/, '')
+      if (base && base !== text) tries.push(base)
+      if (CITY_ALIAS[text]) tries.push(CITY_ALIAS[text])
+      if (CITY_ALIAS[base]) tries.push(CITY_ALIAS[base])
+    } else if (CJK.test(text)) {
       const s = simpOf(text)
       const base = s.replace(/市$/, '')
       tries.push(s)
@@ -333,9 +340,9 @@ export function createWeather(home: string, o: WeatherOpts & { onStop?: () => vo
       } catch { /* next one */ }
     }
     if (!p) throw Object.assign(new Error(t('没能定位到你在哪，可以直接搜城市名')), { status: 502 })
-    // the IP services answer in English: a Chinese page gets the city's Chinese name when the geocoder knows it nearby
+    // the IP services answer in English: a non-English page gets the city's localized name when the geocoder knows it nearby
     const lang = getLang()
-    if (lang !== 'en' && !CJK.test(p.name)) {
+    if (lang !== 'en' && !CJK.test(p.name) && !JP.test(p.name)) {
       try {
         const near = (await search(p.name, lang)).find((x) => Math.abs(x.lat - p!.lat) < 0.6 && Math.abs(x.lon - p!.lon) < 0.6)
         if (near) p = { ...p, name: near.name, ...(near.admin ? { admin: near.admin } : {}), ...(near.country ? { country: near.country } : {}), tz: near.tz ?? p.tz }

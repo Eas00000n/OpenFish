@@ -38,6 +38,15 @@ const ASK: Record<Lang, Record<string, string[]>> = {
     'channels.md': ['how do I chat with her on Telegram', 'can I talk to her on WeChat', 'how do I connect QQ'],
     'contact.md': ['how do I contact the author', 'where can I report a bug', 'I want to send feedback'],
   },
+  ja: {
+    'pets.md': ['新しいペットを追加するには', 'グループチャットを作りたい'],
+    'body.md': ['満腹度ってなに', 'ごはんのあげ方', 'プレゼントを渡したい'],
+    'daily.md': ['寝る時間を変えたい', '起床時間の設定'],
+    'weather.md': ['服の変え方', '天気の設定はどこ', 'クローゼット'],
+    'stats.md': ['トークン使用量を見たい', '統計ページはどこ'],
+    'channels.md': ['Telegramとつなぐ方法', 'WeChatでチャットできる', 'QQの接続方法'],
+    'contact.md': ['作者に連絡したい', 'バグ報告はどこ'],
+  },
 }
 
 for (const lang of ['zh-CN', 'zh-TW', 'en'] as const) {

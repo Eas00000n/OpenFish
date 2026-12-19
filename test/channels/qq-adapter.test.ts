@@ -413,3 +413,42 @@ test('the proxy field: API calls and the gateway websocket both go through it', 
     await fake.close()
   }
 })
+
+test('QQ group @-messages: strip mention whitespace, route replies to /v2/groups, skip typing', { timeout: 20_000 }, async () => {
+  const clock = { t: Date.parse('2026-12-18T10:00:00+08:00') }
+  const fake = await startFakeQQ({ now: () => clock.t })
+  const h = harness(fake, clock)
+  try {
+    await h.adapter.start()
+    await until(() => h.last()?.state === 'ok')
+    const gid = 'GRP_OPENID_ABC'
+    const mid = fake.groupSays(gid, 'MEMBER_1', '   <@!6158788878435714165>  晚上吃什么  ', { username: '小红' })
+    await until(() => h.events.length === 1)
+    const ev = h.events[0] as Extract<InboundEvent, { type: 'message' }>
+    assert.deepEqual(ev.chat, { id: 'group:' + gid, type: 'group', title: '一个 QQ 群' })
+    assert.deepEqual(ev.from, { id: 'MEMBER_1', name: '小红' })
+    assert.equal(ev.text, '晚上吃什么')
+
+    // typing is skipped for group chats
+    await h.adapter.sendTyping!('group:' + gid)
+    assert.equal(fake.sent.length, 0, 'no msg_type 6 typing in groups')
+
+    // text & image replies go to /v2/groups/{gid}/messages and /v2/groups/{gid}/files with msg_id
+    await h.adapter.sendText('group:' + gid, '吃火锅吧')
+    await h.adapter.sendImage('group:' + gid, { data: PNG, mime: 'image/png', name: 'hotpot.png' })
+    assert.equal(fake.sent.length, 2)
+    assert.equal(fake.sent[0].path, `/v2/groups/${gid}/messages`)
+    assert.equal(fake.sent[0].body.content, '吃火锅吧')
+    assert.equal(fake.sent[0].body.msg_id, mid)
+    assert.equal(fake.sent[0].body.msg_seq, 1)
+    assert.equal(fake.sent[1].path, `/v2/groups/${gid}/messages`)
+    assert.equal(fake.sent[1].body.msg_type, 7)
+    assert.equal(fake.sent[1].body.msg_id, mid)
+    assert.equal(fake.sent[1].body.msg_seq, 2)
+    assert.equal(fake.uploads.length, 1)
+    assert.equal(fake.uploads[0].openid, 'group:' + gid)
+  } finally {
+    await h.stop()
+    await fake.close()
+  }
+})

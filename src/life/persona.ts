@@ -8,6 +8,7 @@ import { foodChoice } from './presets/foods.ts'
 import type { Lang } from '../types.ts'
 import * as EN from './persona-en.ts'
 import * as TW from './persona-tw.ts'
+import * as JA from './persona-ja.ts'
 
 export interface Sheet {
   seed: number; name: string; species: string; presetKey: string; emoji: string; being: string
@@ -18,7 +19,7 @@ export interface Sheet {
   lang?: Lang // the language she speaks; missing = zh-CN (pets from before round 3). Pool items stay zh-CN keys, translated when rendered
 }
 export const sheetLang = (s: Pick<Sheet, 'lang'>): Lang => s.lang ?? 'zh-CN'
-const other = (s: Pick<Sheet, 'lang'>) => (sheetLang(s) === 'en' ? EN : sheetLang(s) === 'zh-TW' ? TW : null)
+const other = (s: Pick<Sheet, 'lang'>) => (sheetLang(s) === 'en' ? EN : sheetLang(s) === 'zh-TW' ? TW : sheetLang(s) === 'ja' ? JA : null)
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 const short = (s: string, n: number) => s.replace(/\s+/g, ' ').slice(0, n)
@@ -55,7 +56,7 @@ export function buildSheet(answers: Record<string, unknown>, seed: number, lang:
   const quirks = [...sample(r, base.quirks, 1), ...sample(r, QUIRKS, 2)]
   return {
     seed, name, species: speciesText, presetKey: base.key, emoji: base.emoji, being: base.being,
-    userName: short(str(answers.userName), 12) || (relation === 'pet' && lang !== 'en' ? '主人' : ''), relation, traits, knowledge: knowledgeLevel(answers.knowledge),
+    userName: short(str(answers.userName), 12) || (relation === 'pet' ? (lang === 'ja' ? 'ご主人さま' : lang !== 'en' ? '主人' : '') : ''), relation, traits, knowledge: knowledgeLevel(answers.knowledge),
     major: pick(rng(seed ^ 0x3a70), MAJORS), // own stream, so adding it changed no other draw
     food, foods, dislikes, hobbies, sleepType: sleep.value, sleepMin: sleep.sleep, wakeMin: sleep.wake,
     napper: sleep.value === 'sleepy' || traits.lazy >= 70 || r() < 0.25,
@@ -98,8 +99,8 @@ const TRAIT_LINE: Record<string, [string, string]> = {
 }
 
 const KNOWLEDGE_HEAD = '你懂多少'
-const KNOWLEDGE_HEADS = [KNOWLEDGE_HEAD, EN.KNOWLEDGE_HEAD, TW.KNOWLEDGE_HEAD]
-const WORK_HEADS = ['让你干正事的时候', EN.WORK_HEAD, TW.WORK_HEAD]
+const KNOWLEDGE_HEADS = [KNOWLEDGE_HEAD, EN.KNOWLEDGE_HEAD, TW.KNOWLEDGE_HEAD, JA.KNOWLEDGE_HEAD]
+const WORK_HEADS = ['让你干正事的时候', EN.WORK_HEAD, TW.WORK_HEAD, JA.WORK_HEAD]
 const KNOWLEDGE_TEXT: Record<KnowledgeLevel, string[]> = {
   kid: [
     '你的脑子和心思就像个小孩子：懂得特别少，想法简单。说话用短句和简单的词，不用成语、专业词和长句子。',
@@ -291,8 +292,9 @@ const LANG_BLOCK: Record<Lang, string> = {
   'zh-CN': '说话用的语言\n- 你平常用简体中文发消息。对方用什么语言跟你说，你就用什么语言回。',
   'zh-TW': '說話用的語言\n- 你平常用繁體中文、台灣的說法傳訊息。對方用什麼語言跟你說，你就用什麼語言回。',
   en: 'Language\n- You text in casual English. If they write to you in another language, answer in that language.',
+  ja: '話す言語\n- 普段は自然な日本語（カジュアルなタメ口）でメッセージを送る。相手が別の言語で話しかけてきたら、その言語で返す。',
 }
-const LANG_HEADS = ['说话用的语言\n', '說話用的語言\n', 'Language\n']
+const LANG_HEADS = ['说话用的语言\n', '說話用的語言\n', 'Language\n', '話す言語\n']
 export function swapLang(persona: string, lang: Lang): string {
   const parts = persona.split('\n\n').filter(p => !LANG_HEADS.some(h => p.startsWith(h)))
   if (LANG_BLOCK[lang]) parts.push(LANG_BLOCK[lang])

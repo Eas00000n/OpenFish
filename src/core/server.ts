@@ -10,7 +10,7 @@ import type { App, Config, Lang, PetSummary } from '../types.ts'
 import type { CoreHub, CorePets } from './hub.ts'
 import { getLang, resolveLang, setLang } from '../i18n/index.ts'
 import type { CoreAgent } from './agent.ts'
-import type { CoreLlm } from './llm.ts'
+import { resolveTarget, type CoreLlm } from './llm.ts'
 import { isMasked, maskedConfig } from './config.ts'
 import { SERVER_VERSION } from './version.ts'
 import { FileError, MAX_IMAGE_BYTES, readFileRef, saveFile } from './files.ts'
@@ -21,6 +21,7 @@ import { handleLifeApi } from '../life/http.ts'
 import { tokenStats } from '../stats/http.ts'
 import { handleWeatherApi } from '../weather/http.ts'
 import { handleChannelsApi } from '../channels/http.ts'
+import { handleMcpApi } from '../tools/mcp.ts'
 
 const WEB_DIST = resolve(fileURLToPath(new URL('../../web/dist', import.meta.url)))
 const WEB_PUBLIC = resolve(fileURLToPath(new URL('../../web/public', import.meta.url)))
@@ -43,12 +44,56 @@ class HttpError extends Error {
   }
 }
 
+export interface LanCandidate { ip: string; name: string }
+
+const VIRTUAL_IFACE = /^(utun|tun|tap|wg|tailscale|zt|docker|br-|veth|vmnet|vboxnet|lo|awdl|llw|bridge|anpi|gif|stf|clash|mihomo|sing|meta|vEthernet|WSL|Hyper-V|Loopback|Npcap)/i
+const PREFERRED_IFACE = /^(en0|en1|eth\d*|enp\d+|wlp\d+|wlan\d*|wi-?fi|以太网|以太網|ethernet)/i
+
+function isExcludedLanIp(ip: string): boolean {
+  return ip.startsWith('169.254.') || /^198\.1[89]\./.test(ip)
+}
+
+function ipRank(ip: string): number {
+  return ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : 3
+}
+
+function candidateRank(c: LanCandidate): number {
+  const ir = ipRank(c.ip)
+  return (ir < 3 ? 0 : 10) + (PREFERRED_IFACE.test(c.name) ? 0 : 4) + ir
+}
+
+export function lanCandidates(ifaces: ReturnType<typeof networkInterfaces> = networkInterfaces()): LanCandidate[] {
+  const list: LanCandidate[] = []
+  for (const [name, addrs] of Object.entries(ifaces)) {
+    if (VIRTUAL_IFACE.test(name)) continue
+    for (const a of addrs ?? []) {
+      if (a.family === 'IPv4' && !a.internal && !isExcludedLanIp(a.address)) list.push({ ip: a.address, name })
+    }
+  }
+  list.sort((a, b) => candidateRank(a) - candidateRank(b))
+  const seen = new Set<string>()
+  return list.filter((c) => (seen.has(c.ip) ? false : (seen.add(c.ip), true)))
+}
+
 export function lanAddresses(): string[] {
-  const out: string[] = []
-  for (const list of Object.values(networkInterfaces()))
-    for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')) out.push(a.address)
-  const rank = (ip: string) => (ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : 3)
-  return out.sort((a, b) => rank(a) - rank(b))
+  return lanCandidates().map((c) => c.ip)
+}
+
+function isPrivateLanHost(hostname: string): boolean {
+  return hostname.startsWith('192.168.') || hostname.startsWith('10.') || /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)
+}
+
+function isAllowedCorsOrigin(origin: string | undefined, lan: boolean): boolean {
+  if (!origin || !lan) return false
+  try {
+    const u = new URL(origin)
+    if (u.protocol === 'capacitor:' && u.hostname === 'localhost') return true
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false
+    if (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]') return true
+    return isPrivateLanHost(u.hostname)
+  } catch {
+    return false
+  }
 }
 
 const isLoopback = (a?: string) => !!a && (a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1' || a.startsWith('127.'))
@@ -103,9 +148,20 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
   }, 15_000)
   heartbeat.unref()
 
-  function access(req: IncomingMessage) {
+  function extractToken(req: IncomingMessage, url: URL): string {
+    const auth = req.headers.authorization
+    if (typeof auth === 'string' && /^Bearer\s+/i.test(auth)) return auth.slice(auth.indexOf(' ') + 1).trim()
+    if (url.pathname === '/api/events' || url.pathname.startsWith('/files/')) {
+      const qt = url.searchParams.get('token')?.trim()
+      if (qt) return qt
+    }
+    return parseCookies(req.headers.cookie)[COOKIE] ?? ''
+  }
+
+  function access(req: IncomingMessage, url: URL) {
     const host = req.headers.host
     const origin = req.headers.origin
+    const lan = app.config.get().server.lan
     const sameOrigin = !origin || (() => {
       try {
         return new URL(origin).host === host
@@ -113,10 +169,12 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         return false
       }
     })()
+    const corsAllowed = isAllowedCorsOrigin(origin, lan)
+    const originOk = sameOrigin || corsAllowed
     const local = isLoopback(req.socket.remoteAddress) && ['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostName(host)) && sameOrigin
-    const token = parseCookies(req.headers.cookie)[COOKIE]
+    const token = extractToken(req, url)
     let paired = false
-    if (!local && token && sameOrigin) {
+    if (!local && token && originOk) {
       const h = sha(token)
       const r = hub.db.prepare('SELECT token_hash FROM devices WHERE token_hash = ?').get(h)
       if (r) {
@@ -124,8 +182,8 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         hub.db.prepare('UPDATE devices SET last_seen = ? WHERE token_hash = ?').run(Date.now(), h)
       }
     }
-    const lanOff = !local && !app.config.get().server.lan
-    return { local, paired: paired && !lanOff, sameOrigin, lanOff, ok: local || (paired && !lanOff) }
+    const lanOff = !local && !lan
+    return { local, paired: paired && !lanOff, sameOrigin, corsAllowed, originOk, lanOff, ok: local || (paired && !lanOff) }
   }
 
   async function body(req: IncomingMessage, limit: number): Promise<Buffer> {
@@ -154,21 +212,32 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     res.end(JSON.stringify(data))
   }
 
-  function pairInfo() {
-    if (!pairing || pairing.exp < Date.now()) pairing = { pin: String(randomInt(0, 1_000_000)).padStart(6, '0'), exp: Date.now() + PIN_TTL }
-    const ip = lanAddresses()[0]
+  function makeQrSvg(data: string): string {
+    const qr = qrcode(0, 'M')
+    qr.addData(data)
+    qr.make()
+    return qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })
+  }
+
+  function pairInfo(refresh = false) {
+    if (refresh || !pairing || pairing.exp < Date.now()) pairing = { pin: String(randomInt(0, 1_000_000)).padStart(6, '0'), exp: Date.now() + PIN_TTL }
     const lan = app.config.get().server.lan
-    const url = ip && lan ? `http://${ip}:${port}/#pair=${pairing.pin}` : null
-    let svg = ''
-    if (url) {
-      const qr = qrcode(0, 'M')
-      qr.addData(url)
-      qr.make()
-      svg = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })
-    }
+    const urls = lan
+      ? lanCandidates().map(({ ip, name }) => {
+          const url = `http://${ip}:${port}/#pair=${pairing!.pin}`
+          return { ip, name, url, svg: makeQrSvg(url) }
+        })
+      : []
+    const first = urls[0] ?? null
     return {
-      url, pin: pairing.pin, svg, expiresAt: pairing.exp,
-      message: !lan ? t('「局域网访问」关着，先在设置里打开它') : !ip ? t('这台电脑好像没连上局域网') : t('用手机扫码，或者在手机上打开地址后输入配对码'),
+      url: first?.url ?? null,
+      pin: pairing.pin,
+      svg: first?.svg ?? '',
+      urls,
+      port,
+      expiresAt: pairing.exp,
+      note: t('手机打不开时：确认和电脑连同一个 Wi-Fi，检查 Windows 防火墙是否放行，并暂时关闭 Clash / VPN 的 TUN 模式。'),
+      message: !lan ? t('「局域网访问」关着，先在设置里打开它') : !first ? t('这台电脑好像没连上局域网') : t('用手机扫码，或者在手机上打开地址后输入配对码'),
     }
   }
 
@@ -195,30 +264,23 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     }
     res.setHeader('set-cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${3600 * 24 * 365}`)
     app.log('server', `新设备配对成功（${ip}）`)
-    send(res, 200, { ok: true })
+    send(res, 200, { ok: true, token })
   }
 
   /** Settings that act at once here: the LAN switch rebinds the server, the language changes server messages. */
   // whoever changed the settings (this page, her change_setting tool), 「允许手机连接」 re-listens here
+  let inSettingsReq = false
+  let pendingRebind: string | null = null
   const offSettings = onSettingsApplied(async (before, next) => {
-    if (next.server.lan !== before.server.lan && !opts.host) await rebind(next.server.lan ? '::' : '127.0.0.1')
+    if (next.server.lan !== before.server.lan && !opts.host) {
+      const targetHost = next.server.lan ? '::' : '127.0.0.1'
+      if (inSettingsReq) pendingRebind = targetHost
+      else await rebind(targetHost)
+    }
   })
 
-  /** {providerId, baseUrl?, apiKey?} -> where to ask and with which key. A stored key is only used for its own host. */
-  function target(b: any) {
-    const c = app.config.get().provider
-    const providerId = isProviderId(b.providerId) ? b.providerId : c.id
-    const baseUrl = String((typeof b.baseUrl === 'string' && b.baseUrl.trim()) || (providerId === c.id ? c.baseUrl : presetOf(providerId)?.baseUrl) || '').trim()
-    const typed = typeof b.apiKey === 'string' && b.apiKey.trim() && !isMasked(b.apiKey) ? b.apiKey.trim() : ''
-    const apiKey = typed || storedKey(c, providerId, baseUrl)
-    return { providerId, baseUrl, apiKey }
-  }
-  function storedKey(c: Config['provider'], id: string, baseUrl: string) {
-    const slot = keySlot(id, baseUrl)
-    if (c.keys?.[slot]) return c.keys[slot]
-    // a key set only by env var or by an old config: valid for exactly the current provider and URL
-    return id === c.id && baseUrl === c.baseUrl ? c.apiKey : ''
-  }
+  /** {providerId, baseUrl?, apiKey?, headers?, profileId?} -> where to ask and with which key/headers. */
+  const target = (b: any) => resolveTarget(app.config.get().provider, b)
 
   async function avatars(): Promise<{ id: string; url: string; name: string }[]> {
     for (const dir of [WEB_DIST, WEB_PUBLIC]) {
@@ -240,7 +302,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     const pref = hub.config.get().ui.language
     if (pref && pref !== 'system') return pref
     const al = String(req.headers['accept-language'] ?? '').split(',')[0]?.trim() ?? ''
-    return al ? (/^zh[-_](TW|HK|MO|Hant)/i.test(al) ? 'zh-TW' : /^zh/i.test(al) ? 'zh-CN' : 'en') : resolveLang('system')
+    return al ? (/^zh[-_](TW|HK|MO|Hant)/i.test(al) ? 'zh-TW' : /^zh/i.test(al) ? 'zh-CN' : /^ja/i.test(al) ? 'ja' : 'en') : resolveLang('system')
   }
 
   function boot(app: App, a: { local: boolean }, req: IncomingMessage) {
@@ -271,10 +333,14 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     let cur: App | null = null
     const pet = () => (cur ??= hub.pet(q.get('pet')))
     const ag = () => pet().agent as CoreAgent
-    if (path === '/api/pair' && m === 'POST' && !a.lanOff) return tryPair(req, res, (await json(req)).pin)
+    if (path === '/api/ping' && m === 'GET') return send(res, 200, { ok: true, app: 'openfish', version: SERVER_VERSION, lan: app.config.get().server.lan })
+    if (path === '/api/pair' && m === 'POST' && !a.lanOff) {
+      if (!a.originOk) throw new HttpError(403, t('来源不对，拒绝了这个请求'))
+      return tryPair(req, res, (await json(req)).pin)
+    }
     if (a.lanOff) throw new HttpError(403, t('电脑上的 OpenFish 关掉了「允许手机连接」，要在电脑上打开「设置 → 手机配对」重新允许'))
     if (!a.ok) throw new HttpError(401, t('这台设备还没配对。在电脑上打开 OpenFish →「设置」→「手机配对」，扫码或输入配对码'), { needPair: true })
-    if (m !== 'GET' && m !== 'HEAD' && !a.sameOrigin) throw new HttpError(403, t('来源不对，拒绝了这个请求'))
+    if (m !== 'GET' && m !== 'HEAD' && !a.originOk) throw new HttpError(403, t('来源不对，拒绝了这个请求'))
     const seg = path.split('/').filter(Boolean) // ['api', ...]
     const fixed = path === '/api/context/compact' || path === '/api/settings/test-key' || path === '/api/life/today'
     const route = fixed ? `${m} ${path}` : `${m} /${seg.slice(0, 2).join('/')}${seg.length > 2 ? '/:id' : ''}`
@@ -352,6 +418,17 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         skills().setEnabled(id, b.enabled)
         return send(res, 200, skills().list())
       }
+      // ---- MCP servers (src/tools/mcp.ts) ----
+      case 'GET /api/mcp':
+      case 'POST /api/mcp':
+      case 'PUT /api/mcp/:id':
+      case 'PATCH /api/mcp/:id':
+      case 'POST /api/mcp/:id':
+      case 'DELETE /api/mcp/:id': {
+        const out = await handleMcpApi(pet(), { method: m, seg: seg.slice(2).map(decodeURIComponent), body: m === 'GET' || m === 'DELETE' ? {} : await json(req) })
+        if (out === undefined) break
+        return send(res, 200, out)
+      }
       case 'GET /api/boot':
         return send(res, 200, boot(pet(), a, req))
       case 'GET /api/messages': {
@@ -394,11 +471,23 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       case 'PATCH /api/settings': {
         const body = await json(req)
         let r
+        inSettingsReq = true
+        pendingRebind = null
         try {
           r = await updateSettings(pet(), body)
         } catch (e) {
           if (e instanceof SettingsError) throw new HttpError(400, e.message)
           throw e
+        } finally {
+          inSettingsReq = false
+        }
+        const nextHost = pendingRebind
+        pendingRebind = null
+        if (nextHost) {
+          res.setHeader('connection', 'close')
+          res.once('finish', () => {
+            void rebind(nextHost).catch((e) => app.log('server', '切换局域网访问失败', e))
+          })
         }
         return send(res, 200, maskedConfig(r.next))
       }
@@ -476,7 +565,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       case 'GET /api/onboarding': {
         // in the language the page shows now (picked a moment ago on the first screen), not the one the server started in
         const ql = q.get('lang')
-        return send(res, 200, pet().life.questions(ql === 'zh-CN' || ql === 'zh-TW' || ql === 'en' ? ql : langOf(req)))
+        return send(res, 200, pet().life.questions(ql === 'zh-CN' || ql === 'zh-TW' || ql === 'en' || ql === 'ja' ? ql : langOf(req)))
       }
       case 'POST /api/onboarding': {
         const b = await json(req)
@@ -571,7 +660,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       }
       case 'GET /api/pair':
         if (!a.local) throw new HttpError(403, t('配对码只能在电脑本机上看'))
-        return send(res, 200, pairInfo())
+        return send(res, 200, pairInfo(q.get('refresh') === '1' || q.get('refresh') === 'true'))
       case 'GET /api/events': {
         res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' })
         res.write('retry: 3000\n\n')
@@ -627,11 +716,25 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     res.setHeader('x-frame-options', 'DENY')
     const url = new URL(req.url ?? '/', 'http://x')
     const path = url.pathname
+    const origin = req.headers.origin
+    const corsAllowed = isAllowedCorsOrigin(origin, app.config.get().server.lan)
+    if (origin && corsAllowed && (path.startsWith('/api/') || path.startsWith('/files/'))) {
+      res.setHeader('access-control-allow-origin', origin)
+      res.setHeader('access-control-allow-credentials', 'true')
+      res.setHeader('access-control-allow-headers', 'Content-Type, Authorization')
+      res.setHeader('access-control-allow-methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS')
+      res.setHeader('vary', 'Origin')
+    }
+    if (req.method === 'OPTIONS' && (path.startsWith('/api/') || path.startsWith('/files/'))) {
+      res.writeHead(corsAllowed || !origin ? 204 : 403)
+      return res.end()
+    }
     try {
-      if (path.startsWith('/api/')) return await api(req, res, path, url.searchParams, access(req))
+      if (path.startsWith('/api/')) return await api(req, res, path, url.searchParams, access(req, url))
       if (path.startsWith('/files/')) {
-        if (access(req).lanOff) throw new HttpError(403, t('电脑上的 OpenFish 关掉了「允许手机连接」'))
-        if (!access(req).ok) throw new HttpError(401, t('这台设备还没配对'), { needPair: true })
+        const a = access(req, url)
+        if (a.lanOff) throw new HttpError(403, t('电脑上的 OpenFish 关掉了「允许手机连接」'))
+        if (!a.ok) throw new HttpError(401, t('这台设备还没配对'), { needPair: true })
         return await serveFile(res, path.slice(7), url.searchParams.get('pet'))
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, t('不支持'))
@@ -660,32 +763,43 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       }
       server.once('error', onErr)
       server.once('listening', onOk)
-      server.listen(p, h)
+      server.listen(h === '::' ? { port: p, host: '::', ipv6Only: false } : { port: p, host: h })
     })
-  /** '::' falls back to IPv4 where IPv6 is missing. */
+  /** '::' uses explicit dual-stack and falls back to IPv4 where IPv6 is missing. */
   const listenAny = async (p: number, h: string) => {
     try {
       await listen(p, h)
       return h
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code
-      if ((code === 'EAFNOSUPPORT' || code === 'EADDRNOTAVAIL') && h === '::') return listen(p, '0.0.0.0').then(() => '0.0.0.0')
+      if ((code === 'EAFNOSUPPORT' || code === 'EADDRNOTAVAIL' || code === 'EINVAL') && h === '::') return listen(p, '0.0.0.0').then(() => '0.0.0.0')
       throw e
     }
   }
-  /** Same port, other interfaces. Open connections stay; on failure the old address is taken back. */
-  async function rebind(h: string) {
-    if (h === bound || (h === '::' && bound === '0.0.0.0')) return
-    server.close()
-    try {
-      bound = await listenAny(port, h)
-      app.log('server', h === '127.0.0.1' ? '只让这台电脑连' : '允许局域网里的设备连')
-    } catch (e) {
-      app.log('server', '切换局域网访问失败，保持原样', e)
-      bound = await listenAny(port, bound).catch(() => {
-        throw new Error(t('切换「允许手机连接」失败了，重启 OpenFish 试试'))
+  /** Same port, other interfaces. Closes SSE + active connections cleanly before re-listening. */
+  let rebinding: Promise<void> = Promise.resolve()
+  function rebind(h: string): Promise<void> {
+    const run = async () => {
+      if (h === bound || (h === '::' && bound === '0.0.0.0')) return
+      const prev = bound
+      for (const res of sse) res.end()
+      sse.clear()
+      await new Promise<void>((r) => {
+        server.close(() => r())
+        server.closeAllConnections?.()
       })
+      try {
+        bound = await listenAny(port, h)
+        app.log('server', h === '127.0.0.1' ? '只让这台电脑连' : '允许局域网里的设备连')
+      } catch (e) {
+        app.log('server', '切换局域网访问失败，保持原样', e)
+        bound = await listenAny(port, prev).catch(() => {
+          throw new Error(t('切换「允许手机连接」失败了，重启 OpenFish 试试'))
+        })
+      }
     }
+    rebinding = rebinding.then(run, run)
+    return rebinding
   }
 
   const want = opts.port ?? app.config.get().server.port

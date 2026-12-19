@@ -98,9 +98,19 @@ export async function channelHttp(url: string, o: ChannelHttpOpts = {}, proxyFie
       opts = { ...opts, host: proxy.hostname, port: proxy.port || 80, path: u.href, headers: { ...headers, host: u.host, ...auth } }
       target = ''
     }
+  } else if (o.timeoutMs && o.timeoutMs >= 25_000) {
+    // Long-poll calls (e.g. WeChat getupdates): avoid reusing half-closed idle keep-alive sockets.
+    opts.agent = false
   }
   const max = o.maxBytes ?? 20 * 1024 * 1024
   return new Promise((resolve, reject) => {
+    let settled = false
+    const done = (err: Error | null, resp?: ChannelHttpResp) => {
+      if (settled) return
+      settled = true
+      if (err) reject(err)
+      else resolve(resp!)
+    }
     const mod = secure ? https : http
     const onRes = (res: http.IncomingMessage) => {
       const chunks: Buffer[] = []
@@ -109,20 +119,23 @@ export async function channelHttp(url: string, o: ChannelHttpOpts = {}, proxyFie
         size += c.length
         if (size > max) {
           res.destroy()
-          reject(new HttpFailure('too_big', 'response too big'))
+          done(new HttpFailure('too_big', 'response too big'))
         } else chunks.push(c)
       })
-      res.on('error', (e) => reject(new HttpFailure(signal.aborted ? (timeout.aborted ? 'timeout' : 'aborted') : 'network', String((e as NodeJS.ErrnoException).code ?? 'error'))))
+      res.on('aborted', () => done(new HttpFailure(signal.aborted ? (timeout.aborted ? 'timeout' : 'aborted') : 'network', 'aborted')))
+      res.on('error', (e) => done(new HttpFailure(signal.aborted ? (timeout.aborted ? 'timeout' : 'aborted') : 'network', String((e as NodeJS.ErrnoException).code ?? 'error'))))
       res.on('end', () => {
+        if (settled) return
+        if (!res.complete) return done(new HttpFailure(signal.aborted ? (timeout.aborted ? 'timeout' : 'aborted') : 'network', 'aborted'))
         let raw = Buffer.concat(chunks)
         const enc = String(res.headers['content-encoding'] || '').toLowerCase()
         try {
           if (enc === 'gzip' || enc === 'x-gzip') raw = zlib.gunzipSync(raw)
           else if (enc === 'deflate') raw = zlib.inflateSync(raw)
         } catch {
-          return reject(new HttpFailure('network', 'bad encoding'))
+          return done(new HttpFailure('network', 'bad encoding'))
         }
-        resolve({
+        done(null, {
           status: res.statusCode ?? 0,
           headers: res.headers as ChannelHttpResp['headers'],
           body: raw,
@@ -134,7 +147,7 @@ export async function channelHttp(url: string, o: ChannelHttpOpts = {}, proxyFie
     const req = target === '' ? http.request(opts, onRes) : mod.request(target, opts, onRes)
     req.on('error', (e) => {
       const code = signal.aborted ? (timeout.aborted ? 'timeout' : 'aborted') : proxy ? 'proxy' : 'network'
-      reject(new HttpFailure(code, String((e as NodeJS.ErrnoException).code ?? (e as Error).name ?? 'error')))
+      done(new HttpFailure(code, String((e as NodeJS.ErrnoException).code ?? (e as Error).name ?? 'error')))
     })
     if (body) req.write(body)
     req.end()

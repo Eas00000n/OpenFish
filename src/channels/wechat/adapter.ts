@@ -12,7 +12,7 @@ import { ChannelError } from '../types.ts'
 import type { ChannelAdapter, ChannelContext, ChannelQr, InboundEvent, InboundImage, OutImage, SendOpts, Sent } from '../types.ts'
 import {
   API_BASE, CDN_BASE, IlinkError, REFUSED, STALE, answer, call, decrypt, downloadUrl, encrypt, headers, md5, newClientId, newFileKey, newKey,
-  readKey, sniffImage, trustedHost, uploadUrl,
+  newUin, readKey, sniffImage, trustedHost, uinForToken, uploadUrl,
 } from './ilink.ts'
 import type { MessageItem, QrStatus, Session, WeixinMessage } from './ilink.ts'
 
@@ -30,8 +30,8 @@ export interface WechatOpts {
   codeInput?: boolean // the page takes the digits WeChat may show on the phone (ChannelQr.askCode → submitLoginCode); off: such a login ends with a plain sentence
 }
 const DEFAULTS: Required<WechatOpts> = {
-  backoff: [2_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000],
-  pollMs: 35_000, qrPollMs: 35_000, loginMs: 480_000, staleRetryMs: 3600_000, qrRefreshes: 3, codeInput: true,
+  backoff: [1_000, 3_000, 5_000, 10_000, 20_000, 30_000],
+  pollMs: 35_000, qrPollMs: 35_000, loginMs: 480_000, staleRetryMs: 5 * 60_000, qrRefreshes: 3, codeInput: true,
 }
 
 interface Saved { token: string; base: string; botId?: string; owner?: string } // state 'session' (token is masked in logs by the manager: every long state string is)
@@ -52,12 +52,13 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
   let login: AbortController | null = null // the running QR login
   let pin = ''
   let lastStatus = ''
+  const adapterUin = newUin()
   let typing = new Map<string, { ticket: string; at: number }>()
   const seen: string[] = []
 
   const session = (): Session | null => {
     const s = ctx.state.get<Saved>('session')
-    return s?.token ? { base: s.base || apiBase, token: s.token } : null
+    return s?.token ? { base: s.base || apiBase, token: s.token, uin: uinForToken(s.token) } : null
   }
   const peers = (): Record<string, Peer> => ({ ...(ctx.state.get<Record<string, Peer>>('peers') ?? {}) })
   const savePeer = (id: string, p: Peer) => {
@@ -107,7 +108,7 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
   }
   async function fetchQr(signal: AbortSignal): Promise<{ qrcode: string; image: string }> {
     const old = ctx.state.get<Saved>('session')?.token
-    const r = await ctx.http(`${apiBase}/ilink/bot/get_bot_qrcode?bot_type=3`, { method: 'POST', headers: headers(), json: { local_token_list: old ? [old] : [] }, timeoutMs: 15_000, signal })
+    const r = await ctx.http(`${apiBase}/ilink/bot/get_bot_qrcode?bot_type=3`, { method: 'POST', headers: headers(undefined, adapterUin), json: { local_token_list: old ? [old] : [] }, timeoutMs: 15_000, signal })
     const j = answer<{ qrcode?: string; qrcode_img_content?: string }>(r)
     if (!j.qrcode || !j.qrcode_img_content) throw new IlinkError(-998, 'no qrcode')
     return { qrcode: j.qrcode, image: qrImage(j.qrcode_img_content) }
@@ -136,7 +137,7 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
       try {
         carried = !!pin
         const q = `qrcode=${encodeURIComponent(cur.qrcode)}${pin ? `&verify_code=${encodeURIComponent(pin)}` : ''}`
-        const h = headers()
+        const h = headers(undefined, adapterUin)
         const r = await ctx.http(`${pollBase}/ilink/bot/get_qrcode_status?${q}`, {
           headers: { 'iLink-App-Id': h['iLink-App-Id'], 'iLink-App-ClientVersion': h['iLink-App-ClientVersion'] }, timeoutMs: o.qrPollMs + 5_000, signal,
         })
@@ -297,6 +298,8 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
     let fails = 0
     let hold = o.pollMs
     let notified = false
+    let needsRenotify = false
+    let staleConfirmed = false
     status('connecting', tFor(L(), '正在连微信……'))
     while (!signal.aborted) {
       const s = session()
@@ -305,6 +308,7 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
         notified = true
         call(ctx, s, '/ilink/bot/msg/notifystart', {}, 10_000, false).catch(() => {})
       }
+      const t0 = ctx.now()
       try {
         const cursor = ctx.state.get<string>('cursor') ?? ''
         let r: { msgs?: WeixinMessage[]; get_updates_buf?: string; longpolling_timeout_ms?: number }
@@ -314,7 +318,14 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
           if ((e as { code?: unknown }).code !== 'timeout' || signal.aborted) throw e
           r = {} // the server held longer than it said: same as an empty answer
         }
+        if (Math.abs(ctx.now() - t0) > hold + 30_000) needsRenotify = true
         fails = 0
+        staleConfirmed = false
+        if (needsRenotify) {
+          needsRenotify = false
+          notified = true
+          call(ctx, s, '/ilink/bot/msg/notifystart', {}, 10_000, false).catch(() => {})
+        }
         if (r.longpolling_timeout_ms && r.longpolling_timeout_ms > 0) hold = Math.min(Math.max(r.longpolling_timeout_ms, 5_000), 120_000)
         if (r.get_updates_buf) ctx.state.set('cursor', r.get_updates_buf)
         for (const m of r.msgs ?? []) {
@@ -328,19 +339,53 @@ export function createWechat(ctx: ChannelContext, opts: WechatOpts = {}): Wechat
         okStatus()
       } catch (e) {
         if (signal.aborted) return
-        if (e instanceof IlinkError && e.code === STALE) {
-          status('login', tFor(L(), '微信那边的登录过期了，点「扫码登录」重新扫一次。'))
-          await sleep(o.staleRetryMs, signal)
+        if (Math.abs(ctx.now() - t0) > hold + 30_000) {
+          ctx.log('检测到系统休眠或时钟跳变，立即重连微信')
+          fails = 0
+          staleConfirmed = false
+          notified = false
+          needsRenotify = false
+          status('connecting', tFor(L(), '正在连微信……'))
           continue
         }
+        if (e instanceof IlinkError && e.code === STALE) {
+          needsRenotify = true
+          if (!staleConfirmed) {
+            staleConfirmed = true
+            ctx.log('微信返回登录过期（-14），稍后再确认一次')
+            await sleep(Math.min(3_000, o.staleRetryMs), signal)
+            continue
+          }
+          status('login', tFor(L(), '微信那边的登录过期了，点「扫码登录」重新扫一次。'))
+          const st0 = ctx.now()
+          await sleep(o.staleRetryMs, signal)
+          if (!signal.aborted && Math.abs(ctx.now() - st0) > o.staleRetryMs + 30_000) {
+            staleConfirmed = false
+            notified = false
+          }
+          continue
+        }
+        needsRenotify = true
         fails++
         const wait = o.backoff[Math.min(fails - 1, o.backoff.length - 1)]
         const net = !(e instanceof IlinkError)
-        status('error', net
-          ? tFor(L(), '连不上微信的服务器，会自己再试。可能是网断了，或者要用代理（在「高级」里填）。')
-          : tFor(L(), '微信的服务器暂时出错了，会自己再试。'))
-        if (fails === 1) ctx.log('微信收消息失败', net ? (e as { code?: string }).code ?? 'network' : (e as Error).message)
+        if (fails === 1) {
+          ctx.log('微信收消息失败', net ? (e as { code?: string }).code ?? 'network' : (e as Error).message)
+          if (!lastStatus.startsWith('ok|')) status('connecting', tFor(L(), '正在连微信……'))
+        } else if (fails === 2) {
+          status('connecting', tFor(L(), '正在连微信……'))
+        } else {
+          status('error', net
+            ? tFor(L(), '连不上微信的服务器，会自己再试。可能是网断了，或者要用代理（在「高级」里填）。')
+            : tFor(L(), '微信的服务器暂时出错了，会自己再试。'))
+        }
+        const w0 = ctx.now()
         await sleep(wait, signal)
+        if (!signal.aborted && Math.abs(ctx.now() - w0) > wait + 30_000) {
+          ctx.log('检测到系统休眠或时钟跳变，立即重连微信')
+          fails = 0
+          notified = false
+        }
       }
     }
   }

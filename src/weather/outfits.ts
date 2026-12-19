@@ -74,11 +74,11 @@ export function bandText(o: Outfit): string {
 
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s\p{Extended_Pictographic}‍️'"「」“”。.,，!！?？]/gu, '')
 
-/** An outfit by id or by its name in any of the three languages; also a part of a name when only one outfit has it. */
+/** An outfit by id or by its name in any supported language; also a part of a name when only one outfit has it. */
 export function findOutfit(list: Outfit[], query: string): Outfit | undefined {
   const q = norm(String(query ?? ''))
   if (!q) return undefined
-  const names = (o: Outfit) => [o.id, o.name, tFor('zh-TW', o.name), tFor('en', o.name)].map(norm)
+  const names = (o: Outfit) => [o.id, o.name, tFor('zh-TW', o.name), tFor('en', o.name), tFor('ja', o.name)].map(norm)
   const exact = list.find((o) => names(o).includes(q))
   if (exact) return exact
   const part = list.filter((o) => names(o).some((n) => n.includes(q) || (q.length >= 2 && q.includes(n))))

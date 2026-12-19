@@ -7,7 +7,7 @@ import { tFor } from '../../i18n/index.ts'
 
 export const MAX_IMAGE = 10 * 1024 * 1024
 
-/** QQ's own emoji arrive inline as <faceType=1,faceId="13",ext="<base64 json>">; keep their name, e.g. [微笑]. */
+/** QQ's own emoji arrive inline as <faceType=1,faceId="13",ext="<base64 json>">; keep their name, e.g. [微笑]. Also strip raw <@!id> mentions. */
 export function cleanContent(s: string): string {
   return s.replace(/<faceType=[^>]*>/g, (tag) => {
     const ext = /ext="([^"]*)"/.exec(tag)?.[1]
@@ -18,7 +18,7 @@ export function cleanContent(s: string): string {
       } catch {}
     }
     return '[表情]' // i18n-ok: her own reading of a QQ emoji
-  }).trim()
+  }).replace(/<@!?\d+>/g, '').trim()
 }
 
 function fixUrl(u: string): string {
@@ -79,9 +79,10 @@ export async function toMessage(ctx: ChannelContext, t: string, d: any): Promise
     replyTo = { messageId: String(ref ?? el?.msg_idx ?? ''), text: typeof el?.content === 'string' ? cleanContent(el.content) || undefined : undefined }
   }
   const ts = Date.parse(String(d.timestamp ?? ''))
+  const groupTitle = (typeof d.group_name === 'string' && d.group_name.trim()) || tFor(ctx.lang(), '一个 QQ 群')
   return {
     type: 'message',
-    chat: group ? { id: chatId, type: 'group', title: tFor(ctx.lang(), '一个 QQ 群') } : { id: chatId, type: 'direct' }, // QQ events carry no group name
+    chat: group ? { id: 'group:' + chatId, type: 'group', title: groupTitle } : { id: chatId, type: 'direct' }, // QQ events rarely carry a group name
     from: { id: userId, name: typeof author.username === 'string' && author.username ? author.username : typeof d.member_nickname === 'string' && d.member_nickname ? d.member_nickname : undefined },
     messageId: d.id,
     ts: Number.isFinite(ts) ? ts : ctx.now(),

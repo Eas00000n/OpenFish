@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { api, ApiError, apiPet, setApiPet, type PetPatch } from './api.ts'
+import { api, ApiError, apiPet, createMobileEventSource, setApiPet, type PetPatch } from './api.ts'
 import type {
   Activity, AppEvent, Approval, Boot, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, LifeEvent, PetProfile, PetStatus, PetSummary,
   Room, RoomMessage, ToolRun, WireEvent, CareEvent, CareItem, CareRequest, WardrobeState, WeatherInfo,
@@ -586,7 +586,7 @@ let everConnected = false
 
 export function connect() {
   es?.close()
-  es = new EventSource('/api/events', { withCredentials: true })
+  es = createMobileEventSource('/api/events')
   es.onopen = () => {
     const wasDown = state.conn === 'reconnecting'
     retryMs = 1000

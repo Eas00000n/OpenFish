@@ -16,7 +16,7 @@ const MAX_FILES = 60
 const MAX_DESC = 160
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,47}$/u
 const TEXT_EXT = /\.(md|txt|markdown|json|csv|ya?ml)$/i
-const LANG_DIRS = new Set(['en', 'zh-TW', 'zh-CN'])
+const LANG_DIRS = new Set(['en', 'zh-TW', 'zh-CN', 'ja'])
 const KV_OFF = 'skills.disabled'
 
 interface Skill { info: SkillInfo; dir: string; files: string[] }

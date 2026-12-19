@@ -7,3 +7,9 @@ dist/
 
 # 介绍视频（几十 MB，重做：node web/scripts/video.mjs）
 docs/showcase/video/*.mp4
+
+# Android 构建产物（由 mobile/scripts/prepare-android.mjs 与 Gradle 生成）
+mobile/android/
+mobile/dist/
+*.apk
+*.aab

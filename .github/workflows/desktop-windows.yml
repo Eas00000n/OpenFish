@@ -7,6 +7,11 @@
 name: 桌面版 Windows 安装包
 on:
   workflow_dispatch:
+    inputs:
+      fast:
+        description: '跳过冗长 UI 测试，仅做类型检查与 Windows 打包'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -49,6 +54,7 @@ jobs:
         run: npm run dist:win
         working-directory: desktop
       - name: 安装（静默，装到当前用户，不要管理员）
+        if: ${{ inputs.fast != true }}
         run: |
           $exe = Get-ChildItem desktop\release\OpenFish-*-win-x64.exe | Select-Object -First 1
           "安装包：$($exe.Name)，$([math]::Round($exe.Length / 1MB, 1)) MB"
@@ -73,22 +79,23 @@ jobs:
           "OPENFISH_DIR=$dir" >> $env:GITHUB_ENV
           Get-ChildItem $dir | Format-Table Name, Length
       - name: 检查装好的程序（模拟模型）
+        if: ${{ inputs.fast != true }}
         run: node test/smoke-packaged.mjs "$env:OPENFISH_DIR"
         working-directory: desktop
         env:
           E2E_DIR: ${{ runner.temp }}\smoke
       - name: 桌面版检查和截图（开发构建）
-        if: success() || failure()
+        if: ${{ inputs.fast != true && (success() || failure()) }}
         run: node test/e2e.mjs
         working-directory: desktop
         env:
           E2E_DIR: ${{ runner.temp }}\e2e
       - name: 几条鱼和群聊、三种语言（开发构建）
-        if: success() || failure()
+        if: ${{ inputs.fast != true && (success() || failure()) }}
         run: node test/multi-pets.mjs
         working-directory: desktop
       - name: 卸载：程序没了，她的数据还在；再装一次她还在
-        if: success() || failure()
+        if: ${{ inputs.fast != true && (success() || failure()) }}
         run: |
           $dir = $env:OPENFISH_DIR
           $un = Join-Path $dir 'Uninstall OpenFish.exe'
@@ -108,7 +115,7 @@ jobs:
           node test/smoke-packaged.mjs "$dir"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: 单元测试
-        if: success() || failure()
+        if: ${{ inputs.fast != true && (success() || failure()) }}
         run: npm test
 
       - name: 安装包和说明放在一起

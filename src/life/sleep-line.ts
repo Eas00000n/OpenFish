@@ -13,6 +13,11 @@ export function sleepLine(l: Lang, bed: number, wake: number, nap: boolean, exac
       : ' You don\'t stay up late; don\'t claim you were still awake at 2 or 3am unless something actually woke you.'
     return `- Sleep: you ${exact ? '' : 'usually '}go to bed ${exact ? 'at' : 'around'} ${b} and get up ${exact ? 'at' : 'around'} ${w}${nap ? ', and often nap in the afternoon' : ''}.${tail}`
   }
+  if (l === 'ja') {
+    const tail = late ? 'これがあなたの生活リズム。この時間帯は寝ていて、それ以外は起きている（起こされない限り）。'
+      : '夜更かしはしない。本当に起こされたのでない限り、深夜の2時や3時に起きているとは言わない。'
+    return `- 生活リズム：毎日${exact ? '' : 'だいたい'} ${b} に寝て、${w} に起きる${nap ? '。午後によくお昼寝をする' : ''}。${tail}`
+  }
   if (l === 'zh-TW') {
     const tail = late ? '這是你自己的作息，這段時間在睡，別的時候醒著；除非被吵醒。' : '不熬夜，別說自己半夜兩三點還醒著，除非真的被吵醒。'
     return `- 作息：每天${exact ? '' : '大概'} ${b} 睡，${w} 起床${nap ? '，下午常常睡個午覺' : ''}。${tail}`

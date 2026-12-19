@@ -20,6 +20,16 @@ export const PROVIDERS: Record<string, ProviderPreset> = {
     models: [m('deepseek-flash', 1_000_000, true, ['off', 'low', 'high']), m('deepseek-v4-pro', 1_000_000, false, ['off', 'low', 'high'])],
     thinking: ['off', 'low', 'high'], needsKey: true,
   },
+  stepfun: {
+    id: 'stepfun', name: tk('阶跃星辰（按量线路）'), baseUrl: 'https://api.stepfun.com/v1', keyUrl: 'https://platform.stepfun.com/interface-key', keyHint: tk('阶跃星辰开放平台的 API Key'),
+    models: [m('step-5', 256_000, true, ALL), m('step-3', 128_000, true, ALL), m('step-2-16k', 16_000, false, ['off'])],
+    thinking: ALL, needsKey: true,
+  },
+  'stepfun-plan': {
+    id: 'stepfun-plan', name: tk('阶跃星辰（Step Plan 套餐线路）'), baseUrl: 'https://api.stepfun.com/step_plan/v1', keyUrl: 'https://platform.stepfun.com/interface-key', keyHint: tk('阶跃 Step Plan 套餐专用 API Key'),
+    models: [m('step-5', 256_000, true, ALL), m('step-3', 128_000, true, ALL)],
+    thinking: ALL, needsKey: true,
+  },
   openai: {
     id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', keyUrl: 'https://platform.openai.com/api-keys', keyHint: tk('sk- 开头'),
     models: [m('gpt-6.1-terra', 1_050_000, true, ALL), m('gpt-6-luna', 1_050_000, true, ALL), m('gpt-6.2-sol', 1_050_000, true, ON)],
@@ -150,6 +160,8 @@ const deepseekThinking = (l: ThinkingLevel) => (l === 'off' ? { thinking: { type
 
 export const FLAVORS: Record<string, Flavor> = {
   deepseek: openaiLike({ thinking: deepseekThinking }),
+  stepfun: openaiLike({ thinking: (l) => effort(l, { low: 'low', medium: 'medium', high: 'high' }) }),
+  'stepfun-plan': openaiLike({ thinking: (l) => effort(l, { low: 'low', medium: 'medium', high: 'high' }) }),
   // Chat Completions returns no reasoning text; reasoning models want max_completion_tokens.
   openai: openaiLike({ thinking: (l) => effort(l, { off: 'none', low: 'low', medium: 'medium', high: 'high' }), reasoningBack: null, rawReasoning: false, maxTokensField: 'max_completion_tokens' }),
   anthropic: { api: 'anthropic', thinking: () => ({}), reasoningBack: null, rawReasoning: false, maxTokensField: 'max_tokens', json: false },

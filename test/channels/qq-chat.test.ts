@@ -162,9 +162,38 @@ test('QQ: setup, a stranger, pairing, a conversation with pictures both ways, pr
     fake.userSays(ME, '你是谁')
     await waitFor(() => textsTo(fake, ME).length > n, 20_000, 'answer after the user wrote again')
 
-    // put into a group: listed, she stays silent there
+    // put into a group: listed, enabled by default; @-messages from owner or group members reply BACK to the group
     fake.dispatch('GROUP_ADD_ROBOT', { group_openid: 'GROUP_OPENID_1', op_member_openid: ME, timestamp: 1 })
-    await waitFor(async () => (await api('GET', '/api/channels/qq?pet=main')).json.groups.some((g: any) => g.id === 'GROUP_OPENID_1'), 5000, 'group listed')
+    await waitFor(async () => (await api('GET', '/api/channels/qq?pet=main')).json.groups.some((g: any) => g.id === 'group:GROUP_OPENID_1'), 5000, 'group listed')
+    const grpKey = 'group:GROUP_OPENID_1'
+    const meCountBefore = textsTo(fake, ME).length
+    fake.groupSays('GROUP_OPENID_1', 'GROUP_FRIEND_1', ' 你是谁', { username: '小红' })
+    await waitFor(() => textsTo(fake, grpKey).some((t) => /小蓝/.test(t)), 20_000, 'group reply')
+    assert.equal(textsTo(fake, ME).length, meCountBefore, 'group reply stays in group, not sent to private chat')
+    assert.ok(fake.sent.some((x) => x.path === '/v2/groups/GROUP_OPENID_1/messages' && x.ok))
+    const grpMsgs = (await api('GET', '/api/messages?pet=main')).json
+    assert.ok(grpMsgs.some((m: any) => m.role === 'user' && m.text === '[QQ群消息 · 小红] 你是谁' && m.via?.channel === 'qq'))
+
+    // per-group toggle silences that group; allowGroups toggle works too
+    await sleep(1200) // let all bubbles of the previous reply finish
+    assert.equal((await api('PUT', '/api/channels/qq?pet=main', { groupToggle: { id: grpKey, enabled: false } })).status, 200)
+    const grpCountMuted = textsTo(fake, grpKey).length
+    const llmBeforeMuted = mock.requests.length
+    fake.groupSays('GROUP_OPENID_1', 'GROUP_FRIEND_1', ' 静音了还能听到吗', { username: '小红' })
+    await sleep(600)
+    assert.equal(textsTo(fake, grpKey).length, grpCountMuted)
+    assert.equal(mock.requests.length, llmBeforeMuted)
+    // re-enable group, then disable allowGroups globally
+    assert.equal((await api('PUT', '/api/channels/qq?pet=main', { groupToggle: { id: grpKey, enabled: true }, allowGroups: false })).status, 200)
+    fake.groupSays('GROUP_OPENID_1', ME, ' 关掉群聊总开关', { username: '阿明' })
+    await sleep(600)
+    assert.equal(textsTo(fake, grpKey).length, grpCountMuted)
+    assert.equal(mock.requests.length, llmBeforeMuted)
+    // private chat still replies to private chat!
+    assert.equal((await api('PUT', '/api/channels/qq?pet=main', { allowGroups: true })).status, 200)
+    n = textsTo(fake, ME).length
+    fake.userSays(ME, '私聊还在吗', { username: '阿明' })
+    await waitFor(() => textsTo(fake, ME).length > n, 20_000, 'private reply after group')
 
     // one bot per pet: the same AppID on a second pet is refused
     const pet2 = (await api('POST', '/api/pets')).json.id

@@ -38,6 +38,9 @@
 .ch-owner-name { font-weight: 600; }
 .ch-owner small { color: var(--text-2); }
 .ch-note { margin: 8px 0; padding: 8px 12px; border-radius: 10px; background: var(--surface); font-size: .875rem; color: var(--text-2); }
+.ch-groups { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); display: grid; gap: 4px; }
+.ch-groups-title { margin: 0 0 2px; font-size: .82rem; font-weight: 600; color: var(--text-2); }
+.ch-group-row { padding: 4px 0; }
 .ch-actions { margin-top: 8px; }
 .ch-qr { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
 .ch-qr img { border-radius: 10px; background: #fff; padding: 6px; border: 1px solid var(--line); }

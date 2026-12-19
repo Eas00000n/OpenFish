@@ -65,7 +65,7 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
   /** The ok line, with what QQ currently allows for writing first. */
   function okText(): string {
     // the person who wrote last is almost always the owner (strangers get one line and are ignored)
-    const list = Object.values(peers).sort((a, b) => (b.lastUserAt ?? 0) - (a.lastUserAt ?? 0)).slice(0, 1)
+    const list = Object.entries(peers).filter(([k]) => !k.startsWith('group:')).map(([, v]) => v).sort((a, b) => (b.lastUserAt ?? 0) - (a.lastUserAt ?? 0)).slice(0, 1)
     if (list.some((p) => p.userOff)) return tl('已连上 QQ。你在机器人资料卡里关了「主动消息」，她只在你发消息以后回你')
     const now = ctx.now()
     if (list.some((p) => p.blockedUntil && p.blockedUntil > now && p.blockedWhy !== 'rate'))
@@ -205,6 +205,12 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
           const was = peer(openid)
           setPeer(openid, W.noteInbound(was, id, ctx.now()))
         }
+      } else if (t === 'GROUP_AT_MESSAGE_CREATE' || t === 'GROUP_MESSAGE_CREATE') {
+        const gid = String(d.group_openid ?? d.group_id ?? '')
+        if (gid) {
+          const gk = 'group:' + gid
+          setPeer(gk, W.noteInbound(peer(gk), id, ctx.now()))
+        }
       }
       queue = queue.then(async () => {
         const ev = await toMessage(ctx, t, d)
@@ -214,7 +220,7 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
     }
     if (t === 'GROUP_ADD_ROBOT') {
       const gid = String(d.group_openid ?? '')
-      if (gid) ctx.emit({ type: 'group_added', chat: { id: gid, type: 'group', title: tl('一个 QQ 群') }, ...(d.op_member_openid ? { by: { id: String(d.op_member_openid) } } : {}) } as InboundEvent)
+      if (gid) ctx.emit({ type: 'group_added', chat: { id: 'group:' + gid, type: 'group', title: tl('一个 QQ 群') }, ...(d.op_member_openid ? { by: { id: String(d.op_member_openid) } } : {}) } as InboundEvent)
       return
     }
     if (t === 'C2C_MSG_REJECT' || t === 'C2C_MSG_RECEIVE') {
@@ -227,7 +233,11 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
   }
 
   // ---------- outgoing ----------
-  const path = (chatId: string, what: 'messages' | 'files') => `/v2/users/${encodeURIComponent(chatId)}/${what}`
+  const isGroup = (chatId: string) => chatId.startsWith('group:')
+  const path = (chatId: string, what: 'messages' | 'files') =>
+    isGroup(chatId)
+      ? `/v2/groups/${encodeURIComponent(chatId.slice(6))}/${what}`
+      : `/v2/users/${encodeURIComponent(chatId)}/${what}`
 
   function plain(e: unknown): ChannelError {
     if (e instanceof ChannelError) return e
@@ -250,7 +260,7 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
       const now = ctx.now()
       const p = peer(chatId)
       const r = W.route(p, now)
-      if (r.kind === 'none') throw notNow(r.why)
+      if (r.kind === 'none' || (isGroup(chatId) && r.kind === 'wakeup')) throw notNow(r.kind === 'none' ? r.why : 'blocked')
       const b: Record<string, unknown> = { ...body }
       if (r.kind === 'reply') {
         b.msg_id = r.msgId
@@ -332,6 +342,8 @@ export function createQQAdapter(ctx: ChannelContext): ChannelAdapter {
     },
 
     async sendTyping(chatId: string) {
+      // QQ group API does not support msg_type: 6 input_notify
+      if (isGroup(chatId)) return
       // "typing…" (msg_type 6) only exists as a reply; it takes one of the four replies, so only once per message of the user
       const p = peer(chatId)
       if (!W.replyOpen(p, ctx.now()) || (p.used ?? 0) > 0) return

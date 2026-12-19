@@ -3,7 +3,15 @@ import type {
   OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ModelInfo, Activity, ThinkingLevel, Lang, PetProvider, PetSummary, Room, RoomMessage,
 } from '../../src/types.ts'
 import { t, uiLang } from './i18n.ts'
+import {
+  apiBase, createMobileEventSource, getLanConfig, getMobileMode, isMobileApp, mobileFetch,
+  resolveAssetUrl, setLanConfig, setMobileMode, type LanConfig, type MobileMode,
+} from './mobile/bridge.ts'
 
+export {
+  apiBase, createMobileEventSource, getLanConfig, getMobileMode, isMobileApp, mobileFetch,
+  resolveAssetUrl, setLanConfig, setMobileMode, type LanConfig, type MobileMode,
+}
 export type * from '../../src/types.ts'
 
 export interface Boot {
@@ -28,7 +36,7 @@ async function req<T>(method: string, url: string, body?: unknown, headers?: Rec
   let res: Response
   try {
     const raw = body instanceof Blob
-    res = await fetch(url, {
+    res = await mobileFetch(url, {
       method, credentials: 'same-origin',
       headers: body === undefined ? headers : raw ? headers : { 'content-type': 'application/json', ...headers },
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),

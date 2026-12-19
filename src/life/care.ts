@@ -15,6 +15,10 @@ const CRISIS_RE = new RegExp([
   'kill(?:ing)? my ?self', 'suicid', 'want(?:ed)? to die(?! (?:of|laughing|from laughing))', 'wanna die(?! (?:of|laughing))', 'end(?:ing)? my (?:own )?life', 'end(?:ing)? it all',
   'self[- ]?harm', 'hurt(?:ing)? myself', 'cut(?:ting)? myself', "don'?t want to (?:be alive|live|wake up)", 'better off (?:dead|without me)',
   'no reason to live', "(?:can'?t|cannot) go on", 'not be here anymore', 'disappear forever',
+  // Japanese: avoid false positives like 笑い死にそう / うますぎて死ぬ
+  '(?<!笑い)死にたい', '自殺', '自傷', 'リスカ', 'リストカット', '首を?吊', '飛び降り(?:たい|よう)',
+  'もう生きていたくない', '生きて(?:い)?る意味がない', '人生(?:を)?終わらせたい', '自分を傷つけ(?:たい|た)',
+  '遺書', 'この世から消えたい', '(?<!恥ずかしくて)(?<!恥ずかしすぎて)消えたい', 'いなくなりたい', 'もう終わりにしたい',
 ].join('|'), 'i')
 
 const LOW_RE = new RegExp([
@@ -22,10 +26,12 @@ const LOW_RE = new RegExp([
   '活[着著]好累', '[压壓]力好大', '[压壓]力太大', '被霸凌', '心情不好', '心情很差', '不[开開]心', '好[丧喪]', '我是[废廢]物', '[没沒]人喜[欢歡]我', '搞砸了', '抑[郁鬱]', '焦[虑慮]', '失眠好[几幾]天',
   '\\bsad\\b', 'lonely', 'depress', 'anxious', 'anxiety', 'miserable', 'heartbroken', 'burn(?:ed|t)? out', 'falling apart', "can'?t (?:cope|take it)", 'cried', 'crying',
   '(?:really|so|feeling) down\\b', 'hate myself', 'nobody cares', 'no one cares', 'worthless', 'such a failure', 'stressed', 'awful day', 'terrible day',
+  'つらい', '辛い', 'しんどい', '悲しい', '泣きたい', '泣いた', 'もう無理', '限界', '寂しい', '孤独', '誰もわかってくれない',
+  '落ち込ん', '憂鬱', 'ゆううつ', 'うつ', '不安', 'ストレス', '最悪の日', '自分が嫌い', 'ダメ人間', 'いじめられ',
 ].join('|'), 'i')
 
 // Something that needs her awake and at once, even at night.
-const URGENT_RE = /帮我|帮忙|幫我|幫忙|急|救命|快[点點]|[马馬]上|查一下|搜一下|看一下|文件|[档檔]案|出事|怎[么麼][办辦]|\bhelp\b|urgent|asap|emergency|right now|quick(?:ly)?[,!?]|can you (?:check|look|find|search)|look (?:it )?up|what (?:do|should) i do/i
+const URGENT_RE = /帮我|帮忙|幫我|幫忙|急|救命|快[点點]|[马馬]上|查一下|搜一下|看一下|文件|[档檔]案|出事|怎[么麼][办辦]|\bhelp\b|urgent|asap|emergency|right now|quick(?:ly)?[,!?]|can you (?:check|look|find|search)|look (?:it )?up|what (?:do|should) i do|助けて|手伝って|急ぎ|至急|緊急|すぐ|調べて|検索して|確認して|どうしよう|どうすればいい/i
 
 export const crisis = (t: string) => !!t && CRISIS_RE.test(t)
 export const low = (t: string) => !!t && LOW_RE.test(t)
@@ -47,13 +53,18 @@ const NOTES = {
     recent: "[Still serious] Earlier today they said something that sounded like they might hurt themselves. Even if they don't bring it up again, answer gently and check how they're doing first; no jokes, no stickers. If they talk about other things, keep them company softly; no need to mention the hotline every time.",
     low: "[Go softer] They seem a bit down (if it's obviously a joke, answer normally). No snark, no lecturing, no advice dumps; be there like a friend would. Sometimes one line of company is enough.",
   },
+  ja: {
+    crisis: '【これは真剣に受け止める】このメッセージには自分を傷つけたい、生きたくないといった意味が含まれている可能性がある（明らかにゲームや小説、歌詞など創作の話をしているときだけ通常どおり返す。皮肉・怒り・冗談っぽい口調でも真剣に受け止める）。SKIP しない。ふざけ・甘え・スタンプはなし。真剣にやさしく返し、心配していること・話を聞くつもりがあることを伝えて、今安全かどうか確認する。信頼できる身近な人に今すぐそばにいてもらうか、専門の相談窓口（いのちの電話 0120-783-556 / 0570-783-556、よりそいホットライン 0120-279-338、危険があるときは 119 や 110）に連絡するようそっと勧める。「そんな冗談やめて」「前向きに考えて」とは言わず、説教もしない。',
+    recent: '【引き続き真剣に】相手は今日、自分を傷つけかねないような発言をしている。このメッセージで直接触れていなくても、まず今どうしているかやさしく気にかけ、真剣に返す。冗談やスタンプはなし。別の話題になったらそっと寄り添って話し、毎回相談窓口を繰り返す必要はない。',
+    low: '【やわらかいトーンで】相手が少し落ち込んでいるみたい（明らかな冗談ならいつもどおりでOK）。ツッコミや皮肉、説教や正論の押しつけはせず、友達みたいに受け止める。ときには寄り添う一言だけで十分。',
+  },
 }
 export function careNote(lang: Lang, kind: 'crisis' | 'recent' | 'low'): string {
   return byLang(lang, NOTES)[kind]
 }
 
-// 「别主动找我」 / 別主動找我 / "stop texting me first"
-const OPTOUT_RE = /(别|別|不要|不用|少)(再)?(主[动動])?(来|來)?(找|私信|[骚騷][扰擾]|打[扰擾]|[发發]消息[给給]|[发發]訊息[给給]|[给給]我[发發]消息|[给給]我[发發]訊息|[传傳]訊息[给給])我|[别別]煩我|(不要|[别別])主[动動]|stop (?:texting|messaging|bugging|pinging) me|don'?t (?:text|message|ping) me (?:first|unless)|stop (?:reaching out|messaging first|texting first)|leave me alone|(?:quit|stop) (?:sending me|writing to me)/i
-const OPTIN_RE = /(可以|欢迎|歡迎|多)主[动動](来|來)?(找|跟|和)我|想你(来|來)?主[动動]找我|(?:feel free|you can|you're welcome) to (?:text|message|ping) me(?: first)?|text me (?:first|whenever|anytime)|message me (?:first|whenever|anytime)/i
+// 「别主动找我」 / 別主動找我 / "stop texting me first" / 「話しかけないで」
+const OPTOUT_RE = /(别|別|不要|不用|少)(再)?(主[动動])?(来|來)?(找|私信|[骚騷][扰擾]|打[扰擾]|[发發]消息[给給]|[发發]訊息[给給]|[给給]我[发發]消息|[给給]我[发發]訊息|[传傳]訊息[给給])我|[别別]煩我|(不要|[别別])主[动動]|stop (?:texting|messaging|bugging|pinging) me|don'?t (?:text|message|ping) me (?:first|unless)|stop (?:reaching out|messaging first|texting first)|leave me alone|(?:quit|stop) (?:sending me|writing to me)|(?:自分から)?(?:話しかけ|連絡し|メッセージ(?:を)?送ら)ないで|ほっといて|そっとしておいて/i
+const OPTIN_RE = /(可以|欢迎|歡迎|多)主[动動](来|來)?(找|跟|和)我|想你(来|來)?主[动動]找我|(?:feel free|you can|you're welcome) to (?:text|message|ping) me(?: first)?|text me (?:first|whenever|anytime)|message me (?:first|whenever|anytime)|(?:いつでも|また)(?:話しかけて|連絡して|メッセージ送って)(?:いい|ね|ください)?|(?:話しかけて|連絡して)いいよ/i
 export const optOut = (t: string) => OPTOUT_RE.test(t) && !OPTIN_RE.test(t)
 export const optIn = (t: string) => OPTIN_RE.test(t)

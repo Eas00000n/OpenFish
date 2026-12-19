@@ -1,4 +1,4 @@
-<p align="center"><a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <b>English</b></p>
+<p align="center"><a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <b>English</b> · <a href="README.ja.md">日本語</a></p>
 
 <p align="center">
   <img src="docs/logo.png" width="112" alt="OpenFish icon: a chubby white whale on a light blue background">
@@ -20,7 +20,7 @@
   <img src="docs/showcase/overview-1.png" width="820" alt="Hatch your own fish and chat with her">
 </p>
 
-<p align="center"><sub>The screenshots show the Simplified Chinese interface. The app itself is also available in English.</sub></p>
+<p align="center"><sub>The screenshots show the Simplified Chinese interface. The app itself fully supports English on macOS, Windows, and Android.</sub></p>
 
 ---
 
@@ -107,11 +107,13 @@ This is only in the desktop app (the web version doesn't have her own browser wi
 - **See what she thought before replying.** Above each reply there's "What she was thinking". It's folded by default; open it to see her little thoughts. If you don't want to see it, turn it off in Settings.
 - **She remembers you.** Birthdays, things you like and promises you made become long-term memories. You can pin them, edit them or ask her to forget them. "Search chats" finds every line you've ever said to each other. However long you chat, old messages get tidied up, and important things don't get lost.
 - **Several fish, and group chats.** You can raise several at once, each with her own persona, memories and sleep schedule. Put them in a group and they'll answer each other and tease each other, without all jumping in on every message. What you whisper to one of them in a private chat stays out of the group.
-- **Three languages, three color themes.** The interface comes in 简体中文, 繁體中文 and English, with Light, Dark and Deep sea blue themes. You can also choose which language each fish speaks.
-- **Find her on your phone.** Put your phone and computer on the same Wi-Fi, scan the QR code in Settings, enter the pairing code, and you can chat on your phone, with all your fish and groups there.
-- **Find her in Telegram, QQ and WeChat.** You can chat with her in those apps without opening OpenFish. She's still the same her and remembers the same things, and when she misses you she texts you there first. Only the account you paired can talk to her. WeChat is experimental: it uses WeChat's official interface for AI assistants (WeChat ClawBot), which not every account has, and it may stop working later.
+- **Four languages, three color themes.** The interface comes in 简体中文, 繁體中文, English, and 日本語, with Light, Dark, and Deep sea blue themes. You can also choose which language each fish speaks.
+- **Interactive onboarding tutorial.** First-time setup comes with a detailed, skippable interactive walkthrough covering the room, chat, memories, and common settings. You can reopen it anytime from Settings or Help.
+- **Find her on your phone (Android app & web pairing).** Alongside scanning the QR code in your phone's browser on the same Wi-Fi, OpenFish now offers an **Android app** (`OpenFish-0.4.0-android.apk`): it supports both **standalone on-phone mode** (no PC required) and **LAN PC sync mode** (connect to your computer to sync all your fish, group chats, and memories), with all 4 languages and the built-in interactive tutorial.
+- **Find her in Telegram, QQ and WeChat.** You can chat with her in those apps without opening OpenFish. She's still the same her and remembers the same things, and when she misses you she texts you there first. Only the account you paired can talk to her. **The official QQ bot now supports `@bot` mentions in QQ group chats.** WeChat is experimental: it uses WeChat's official interface for AI assistants (WeChat ClawBot), which not every account has, and it may stop working later.
 - **See how many tokens you've used.** The "Stats" page lists usage by day and by fish, and how much hit the cache.
-- **Lots of models to choose from.** DeepSeek is the default. You can also use OpenAI, Claude, Gemini, Kimi, Qwen, Zhipu, Doubao, SiliconFlow, OpenRouter and more, or Ollama and LM Studio running on your own computer. Any OpenAI-compatible API works. Each fish can use her own model, too.
+- **Multiple providers, StepFun, and custom HTTP headers.** DeepSeek is the default. You can also use OpenAI, Claude, Gemini, Kimi, Qwen, Zhipu, Doubao, **StepFun** (built-in pay-as-you-go and Step Plan routes), SiliconFlow, OpenRouter and more, or Ollama and LM Studio running on your own computer. Any OpenAI-compatible API works. You can **save multiple provider profiles** (picking separate ones for your main model, background model, and each fish) and configure **custom HTTP headers**.
+- **MCP tool servers.** Connect stdio or HTTP MCP servers to give her extra external tools and capabilities.
 - **She knows this app.** Ask her "how do I change brain size?" or "how do I connect my phone?" and she looks it up in her own manual and tells you, in her own words, where to tap. She can even change some simple settings for you (text size, color, brain size, typing speed and so on). She shows you a card first and only changes it after you allow it.
 - **Your data stays on your computer.** Chats, memories, settings and keys are all stored on your own machine. OpenFish doesn't collect any data and sends nothing to the author.
 
@@ -125,13 +127,14 @@ This is only in the desktop app (the web version doesn't have her own browser wi
 
 You don't need to know how to code. Just follow the steps below.
 
-### Step 1: Find out what kind of computer you have
+### Step 1: Find out what kind of device you have
 
-| Your computer | Download this file |
+| Your device | Download this file |
 | --- | --- |
 | Mac with Apple silicon, like M1 / M2 / M3 / M4 | `OpenFish-<version>-mac-arm64.dmg` |
 | Mac with an Intel chip | Not supported yet, sorry |
 | Windows 10 or Windows 11 (64-bit) | `OpenFish-<version>-win-x64.exe` |
+| Android phone / tablet | `OpenFish-0.4.0-android.apk` |
 
 **How to check your Mac's chip:** click the Apple menu in the top-left corner of the screen → "About This Mac". If the "Chip" line says Apple M1, M2 or similar, you have Apple silicon. If it says "Processor … Intel", you have an Intel Mac. You also need macOS 12 or later.
 
@@ -167,6 +170,17 @@ Why it gets blocked: OpenFish hasn't paid for an Apple developer certificate, so
 4. The installer asks you a few things, one page at a time. One page asks which folder to install to. The default is fine. To install somewhere else (like drive D), click "Browse…" and pick a folder. On the other pages just click "Next", and at the end click "Install".
 5. When it's done, OpenFish opens by itself, and it's also on your desktop and in the Start menu.
 
+### Step 3 (Android): Install
+
+1. Open the download page in your phone's browser and download `OpenFish-0.4.0-android.apk`.
+2. Tap the downloaded APK to install it. If Android says installs from unknown sources aren't allowed, follow the prompt to enable installation for your browser or file manager.
+3. After opening it, pick either mode:
+   - **Standalone mode (on-phone)**: no PC required. Enter your model API key right on your phone to hatch an egg, chat, and interact with her.
+   - **LAN sync mode (connect to your PC)**: put your phone and PC on the same Wi-Fi, scan the QR code or enter the pairing code, and sync all your fish, group chats, and memories.
+4. The Android app also supports 简体中文, 繁體中文, English, and 日本語, and includes the skippable interactive tutorial.
+
+The desktop-only browser window ("Send her to…" Douyin, Bilibili, etc.) is currently available only on macOS and Windows.
+
 ### Step 4: First launch, give her a brain
 
 OpenFish itself is free, but she needs an AI model to think and talk, and the model charges by usage. The easiest choice is DeepSeek (it's the default):
@@ -178,6 +192,7 @@ OpenFish itself is free, but she needs an AI model to think and talk, and the mo
    - Under "API keys", click "Create new API key", give it any name, and **copy the text starting with `sk-` right away**. Once you close that window, you can't see the full key again.
 3. **Paste the key into OpenFish.** Paste it into "Paste the key here". The defaults for the model and "Thinking before replying" are fine. Click "Test it", and if it says it works, carry on. The key is stored only on your own computer and is only sent to DeepSeek. Never post your key in a chat or online.
 4. **Answer those few small questions**, pick an avatar and click "Hatch her". The egg wobbles and cracks, out she comes, and you click "Say hi to her".
+5. **Follow the interactive tutorial.** On first use, a detailed, skippable tutorial walks you through the features step by step. You can reopen it anytime from Settings or Help.
 
 To see how much you've spent: "Stats" on the left shows how many tokens you used each day. For the actual cost, check your bill on the DeepSeek website.
 
@@ -185,8 +200,8 @@ To see how much you've spent: "Stats" on the left shows how many tokens you used
 
 - **She's still there when you close the window.** She stays awake in the background and comes to find you when it's time. To open her again, click the little whale in the menu bar at the top right of the screen on a Mac, or the little whale in the system tray at the bottom right on Windows (it may be hidden under the `^`). The little whale's menu (on Windows, right-click it) also has "Pause her messages to you", "Open at Login" and "Quit OpenFish".
 - **Scroll Douyin, browse Bilibili**: tap "Send her to…" next to the message box.
-- **Chat on your phone**: Settings → Pair a phone.
-- **Chat in Telegram / QQ / WeChat**: Settings → Chat apps. Each card explains how to connect. In mainland China, Telegram usually needs a proxy.
+- **Chat on your phone**: install the Android app (standalone or LAN sync mode), or open "Settings → Pair a phone" on your computer and scan the QR code in your phone's browser.
+- **Chat in Telegram / QQ / WeChat**: Settings → Chat apps. Each card explains how to connect. The official QQ bot supports both direct messages and `@bot` mentions in QQ group chats. In mainland China, Telegram usually needs a proxy.
 
 ### Updating to a new version
 
@@ -199,12 +214,14 @@ Her chats, memories and settings aren't stored inside the app, so updating doesn
 
 ### Where her things are stored
 
-Everything is in a folder called `.openfish` on your computer:
+By default, everything is in a folder called `.openfish` on your computer:
 
 - Mac: `.openfish` in your home folder (it's a hidden folder; press Command + Shift + . (period) in Finder to see it)
 - Windows: `C:\Users\<your user name>\.openfish`
 
-The easiest way to find it: "Help" → "Open Data Folder" in the menu bar (on a Mac the menu bar is at the top of the screen; on Windows, press Alt in the window to make it appear). When you move to a new computer, copy this whole folder to the same place on the new one.
+If you set the `OPENFISH_HOME` environment variable, both her data and the desktop shell data move there (you can also set `OPENFISH_USER_DATA` separately to move only the desktop shell's data directory).
+
+The easiest way to find the actual folder in use: "Help" → "Open Data Folder" in the menu bar (on a Mac the menu bar is at the top of the screen; on Windows, press Alt in the window to make it appear). When you move to a new computer, copy this whole folder to the same place on the new one.
 
 ### Uninstall
 
@@ -259,7 +276,10 @@ npm test           # all tests
 npm run typecheck
 ```
 
-- Data lives in `~/.openfish` by default. Use the environment variable `OPENFISH_HOME` to pick another folder. When developing, use your own folder rather than sharing data with the desktop app you're using: only one OpenFish can open the same data at a time.
+- Data lives in `~/.openfish` by default. Setting `OPENFISH_HOME` moves both the data directory and the desktop shell data directory; set `OPENFISH_USER_DATA` separately if you only want to override the desktop shell (Electron `userData`) directory. When developing, use your own folder rather than sharing data with the desktop app you're using: only one OpenFish can open the same data at a time.
+- Use `OPENFISH_WORKSPACE` to pick the file workspace directory. When `OPENFISH_HOME` is customized, the workspace defaults beside it instead of writing into your home directory.
+- Desktop CLI flags: `--hidden` starts hidden in the menu bar / system tray (used for launch at login); `--quit` politely asks a running instance to quit normally (useful in Windows scripts and tests instead of SIGTERM).
+- Settings API: `PATCH /api/settings` updates configuration (including multiple provider profiles, custom HTTP headers, StepFun, MCP servers, etc.), and `POST /api/settings/test-key` tests an API key and provider connection.
 - Testing without spending money: `npm run mock` starts a mock model (`MOCK_PORT` changes the port), then in another terminal run
   `OPENFISH_BASE_URL=http://127.0.0.1:5299 OPENFISH_API_KEY=mock OPENFISH_HOME=/tmp/openfish-mock npm start`.
 - Only working on the web page: `npm run dev -w web` uses the fake data in `web/mock/` by default; `OPENFISH_API=http://localhost:5210 npm run dev -w web` connects to the real server.

@@ -3,25 +3,26 @@
 import type { Lang } from '../types.ts'
 import en from './en.ts'
 import zhTW from './zh-TW.ts'
+import ja from './ja.ts'
 import { areas } from './areas/index.ts'
 
 export type { Lang }
 /** An English entry may be split by number: picked with vars.n (or vars.count). */
 export type Entry = string | { one: string; other: string }
 export type Dict = Record<string, Entry>
-export interface AreaDict { en: Dict; 'zh-TW': Record<string, string> }
+export interface AreaDict { en: Dict; 'zh-TW': Record<string, string>; ja?: Dict }
 export type Vars = Record<string, string | number>
 
-export const LANGS: Lang[] = ['zh-CN', 'zh-TW', 'en']
+export const LANGS: Lang[] = ['zh-CN', 'zh-TW', 'en', 'ja']
 /** Names in their own language, for language pickers. */
-export const LANG_NAMES: Record<Lang, string> = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English' }
+export const LANG_NAMES: Record<Lang, string> = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English', ja: '日本語' }
 
-function merge(base: Dict, lang: 'en' | 'zh-TW'): Dict {
+function merge(base: Dict, lang: 'en' | 'zh-TW' | 'ja'): Dict {
   const out: Dict = { ...base }
-  for (const a of areas) Object.assign(out, a[lang])
+  for (const a of areas) if (a[lang]) Object.assign(out, a[lang])
   return out
 }
-const dicts: Record<'en' | 'zh-TW', Dict> = { en: merge(en, 'en'), 'zh-TW': merge(zhTW, 'zh-TW') }
+const dicts: Record<'en' | 'zh-TW' | 'ja', Dict> = { en: merge(en, 'en'), 'zh-TW': merge(zhTW, 'zh-TW'), ja: merge(ja, 'ja') }
 /** Dictionaries only the server needs (her own texts), added when their module loads, so the web bundle stays small. */
 export const serverAreas: [string, AreaDict][] = []
 export function addArea(name: string, a: AreaDict): void {
@@ -29,13 +30,15 @@ export function addArea(name: string, a: AreaDict): void {
   serverAreas.push([name, a])
   Object.assign(dicts.en, a.en)
   Object.assign(dicts['zh-TW'], a['zh-TW'])
+  if (a.ja) Object.assign(dicts.ja, a.ja)
 }
 
-/** 'zh-HK', 'zh-Hant-TW' -> zh-TW; other zh -> zh-CN; everything else -> en. */
+/** 'zh-HK', 'zh-Hant-TW' -> zh-TW; other zh -> zh-CN; 'ja'/'ja-JP' -> ja; everything else -> en. */
 export function resolveLang(pref?: string | null): Lang {
   if (!pref || pref === 'system') pref = systemLocale()
   const p = pref.toLowerCase().replace('_', '-')
-  if (p === 'zh-tw' || p === 'en' || p === 'zh-cn') return (p === 'en' ? 'en' : p === 'zh-tw' ? 'zh-TW' : 'zh-CN')
+  if (p === 'zh-tw' || p === 'en' || p === 'zh-cn' || p === 'ja') return (p === 'en' ? 'en' : p === 'zh-tw' ? 'zh-TW' : p === 'ja' ? 'ja' : 'zh-CN')
+  if (p.startsWith('ja')) return 'ja'
   if (p.startsWith('zh')) return /hant|-tw|-hk|-mo/.test(p) ? 'zh-TW' : 'zh-CN'
   return 'en'
 }
@@ -88,7 +91,7 @@ export function relang(text: string, lang: Lang): string {
   if (!back || backAreas !== serverAreas.length) {
     back = new Map()
     backAreas = serverAreas.length
-    for (const l of ['en', 'zh-TW'] as const) for (const [zh, e] of Object.entries(dicts[l])) if (typeof e === 'string' && !zh.includes('{')) back.set(e, zh)
+    for (const l of ['en', 'zh-TW', 'ja'] as const) for (const [zh, e] of Object.entries(dicts[l])) if (typeof e === 'string' && !zh.includes('{')) back.set(e, zh)
   }
   const zh = back.get(text) ?? text
   return zh.includes('{') ? text : tFor(lang, zh)
@@ -99,13 +102,13 @@ export function t(zh: string, vars?: Vars): string { return tFor(current, zh, va
 export function tk(zh: string): string { return zh }
 /** Is there a translation for this key? (tests, fallbacks) */
 export function has(lang: Lang, zh: string): boolean { return lang === 'zh-CN' || dicts[lang][zh] !== undefined }
-export function dict(lang: 'en' | 'zh-TW'): Dict { return dicts[lang] }
+export function dict(lang: 'en' | 'zh-TW' | 'ja'): Dict { return dicts[lang] }
 
-/** Pick one of three ready-made texts (long prompts, lists) by language. */
-export function byLang<T>(lang: Lang, v: { 'zh-CN': T; 'zh-TW': T; en: T }): T { return v[lang] }
+/** Pick one of ready-made texts (long prompts, lists) by language. Falls back to en if ja is omitted. */
+export function byLang<T>(lang: Lang, v: { 'zh-CN': T; 'zh-TW': T; en: T; ja?: T }): T { return (lang === 'ja' ? (v.ja ?? v.en) : v[lang]) }
 
 // ---------- dates and numbers ----------
-export function locale(lang: Lang = current): string { return lang === 'en' ? 'en-US' : lang }
+export function locale(lang: Lang = current): string { return lang === 'en' ? 'en-US' : lang === 'ja' ? 'ja-JP' : lang }
 
 export function fmtNumber(n: number, lang: Lang = current, o?: Intl.NumberFormatOptions): string {
   return new Intl.NumberFormat(locale(lang), o).format(n)
@@ -141,6 +144,7 @@ export function fmtAgo(ts: number, now = Date.now(), lang: Lang = current): stri
 export function fmtDuration(ms: number, lang: Lang = current): string {
   const m = Math.max(0, Math.round(ms / 60000)), h = Math.floor(m / 60), r = m % 60
   if (lang === 'en') return h ? (r ? `${h} hr ${r} min` : `${h} hr`) : `${m} min`
+  if (lang === 'ja') return h ? (r ? `${h} 時間 ${r} 分` : `${h} 時間`) : `${m} 分`
   const [H, M] = lang === 'zh-TW' ? ['小時', '分鐘'] : ['小时', '分钟']
   return h ? (r ? `${h} ${H} ${r} ${M}` : `${h} ${H}`) : `${m} ${M}`
 }

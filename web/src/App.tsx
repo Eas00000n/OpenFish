@@ -18,6 +18,9 @@ import { PetStrip, Sheets } from './ui/Manage.tsx'
 import { Hatch } from './ui/Hatch.tsx'
 import { Stats } from './ui/Stats.tsx'
 import { Contact, ContactEntry } from './ui/Contact.tsx'
+import { Tutorial, TutorialTrigger } from './ui/Tutorial.tsx'
+import { ConnectScreen, MobileConnectGate } from './mobile/ConnectScreen.tsx'
+import { isMobileApp, useMobileMode } from './mobile/bridge.ts'
 
 function useMedia(q: string) {
   const [m, setM] = useState(() => matchMedia(q).matches)
@@ -187,6 +190,9 @@ function Shell() {
           </button>
         )}
         {desktop && (
+          <TutorialTrigger variant="nav" />
+        )}
+        {desktop && (
           <button type="button" className={'nav-btn nav-contact' + (shown === 'contact' ? ' on' : '')} aria-current={shown === 'contact' ? 'page' : undefined}
             onClick={() => set({ tab: 'contact' })} title={t('问题反馈、作者的 X 和 GitHub')}>
             <span className="nav-ic"><Icon name="mail" size={22} /></span><span>{t('联系作者')}</span>
@@ -210,6 +216,8 @@ function Shell() {
       <RoomSheet />
       <Sheets />
       <AvatarDialog />
+      <Tutorial />
+      <MobileConnectGate onConnected={() => void boot()} />
       <Toasts />
     </div>
   )
@@ -217,12 +225,15 @@ function Shell() {
 
 export function App() {
   const phase = useStore(s => s.phase)
-  useEffect(() => { void boot() }, [])
+  const mobileMode = useMobileMode()
+  const needConnect = isMobileApp() && mobileMode === 'unset'
+  useEffect(() => { if (!needConnect) void boot() }, [needConnect])
+  if (needConnect) return <><ConnectScreen onConnected={() => void boot()} /><Toasts /></>
   if (phase === 'loading') return <div className="splash" role="status"><img src="/art/avatar.webp" alt="" width={96} height={96} /><span>{t('正在叫醒她…')}</span></div>
-  if (phase === 'offline') return <Offline />
-  if (phase === 'pair') return <Pair />
-  if (phase === 'key') return <><KeyStep /><Toasts /></>
-  if (phase === 'onboard') return <><Setup /><Toasts /></>
+  if (phase === 'offline') return <><Offline /><MobileConnectGate onConnected={() => void boot()} /><Toasts /></>
+  if (phase === 'pair') return <><Pair /><MobileConnectGate onConnected={() => void boot()} /><Toasts /></>
+  if (phase === 'key') return <><KeyStep /><Tutorial autoShow={false} /><MobileConnectGate onConnected={() => void boot()} /><Toasts /></>
+  if (phase === 'onboard') return <><Setup /><Tutorial autoShow={false} /><MobileConnectGate onConnected={() => void boot()} /><Toasts /></>
   return <Shell />
 }
 

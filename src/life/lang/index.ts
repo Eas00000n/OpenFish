@@ -5,14 +5,16 @@ import type { Lang } from '../../types.ts'
 import { addArea, has, tFor } from '../../i18n/index.ts'
 import en from './en.ts'
 import zhTW from './zh-TW.ts'
+import ja from './ja.ts'
 import activityEn from './activity-en.ts'
 import activityTW from './activity-zh-TW.ts'
+import activityJa from './activity-ja.ts'
 
-addArea('pet', { en, 'zh-TW': zhTW })
-addArea('pet-activity', { en: activityEn, 'zh-TW': activityTW })
+addArea('pet', { en, 'zh-TW': zhTW, ja })
+addArea('pet-activity', { en: activityEn, 'zh-TW': activityTW, ja: activityJa })
 
 /** "you" inside her own sentences (the UI's 你 is a capitalized label in English). */
-export const youWord = (lang: Lang) => (lang === 'en' ? 'you' : '你')
+export const youWord = (lang: Lang) => (lang === 'en' ? 'you' : lang === 'ja' ? 'あなた' : '你')
 
 /** A pool item or a default name in her language; something the user typed stays as it is. */
 export function localName(lang: Lang, zh: string): string {
@@ -61,6 +63,14 @@ export const NOTE: Record<Lang, Note> = {
     lately: (into, ev) => `Lately you've been ${into.join(' and ')}.${ev ? ` Earlier today: ${ev}.` : ''}`,
     drowsy: "You're still half asleep: keep it short, a bit grumpy is fine; but if they have something urgent, want you to do something, or are upset, wake up properly and answer well.",
   },
+  ja: {
+    now: (date, time, gap, doing, mood, extras) => `【現在】${date} ${time}${gap}。${doing}、気分：${mood}${extras.length ? '、' + extras.join('、') : ''}。`,
+    doing: text => `いましていること：${text}`,
+    acting: (text, U) => `いましていること：${text.replaceAll('{U}', U)}`,
+    watching: x => `『${x}』を観てる`, playing: x => `『${x}』をプレイしてる`, listening: x => `${x}をよく聴いてる`,
+    lately: (into, ev) => `最近は${into.join('、')}。${ev ? `今日のさっき：${ev}。` : ''}`,
+    drowsy: 'まだ寝ぼけていてぼんやりしている：返事は短めで、ちょっと寝起きが悪くてもいい。でも相手が本当に急いでいたり、お願いごとや落ち込んでいるときは、すぐ目を覚ましてちゃんと答える。',
+  },
 }
 
 const POLISH_ZH = `你在帮人整理一个聊天角色的设定。下面是这个角色「关于你自己」那一段，是用模板拼出来的，读起来有点生硬，个别地方可能互相矛盾（比如最后「还特别交代了」那条和前面冲突）。
@@ -88,5 +98,12 @@ Rewrite it so it describes one real, living person:
 - Keep the format: the first line is "About you (only when someone asks or it comes up; no need to bring it up yourself)", every item after it starts with "- ". Keep limits such as "now and then" or "only when asked".
 - Describe her only: no lines she would say, no example sentences, no new rules, nothing in quotes, about the same length as before. Natural English.
 Output only the rewritten section.`,
+  ja: `チャットキャラクターの設定文を自然に整えるお手伝いをしてください。下にあるのはこの子の「あなた自身について」の項目です。テンプレートで組み合わせたため少しぎこちなく、部分的に矛盾していることがあります（たとえば最後の「特別な希望」が前の項目とぶつかるなど）。
+ひとりの生き生きとした女の子を表す自然な文章に書き直してください：
+- 事実を1つも落とさない：好きな食べ物・苦手な食べ物、趣味、就寝・起床の具体的な時間、クセ、好き嫌い、こだわり、昔話、見た目、家族構成をすべて残し、名前や具体的な言葉・時刻の数字はそのまま保つ。
+- 「特別な希望」が最優先：前の項目と矛盾する場合はそちらを優先し、当てはまる項目へ自然に溶け込ませる。
+- 元の形式を保つ：1行目は「あなた自身について（聞かれたり話題になったときだけ話す。自分から毎回持ち出さない）」、その後の各項目は「- 」で始める。「たまにだけ」「聞かれたときだけ」といった制約も残す。
+- 彼女の説明だけを書く：セリフや例文、新しいルール、カギ括弧のセリフは追加しない。長さは元と同じくらいで、自然な日本語にする。
+書き直したそのセクションだけを出力してください。`,
 }
-export const polishHead = (lang: Lang) => (lang === 'en' ? 'About you' : lang === 'zh-TW' ? '關於你自己' : '关于你自己')
+export const polishHead = (lang: Lang) => (lang === 'en' ? 'About you' : lang === 'zh-TW' ? '關於你自己' : lang === 'ja' ? 'あなた自身について' : '关于你自己')

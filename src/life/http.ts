@@ -6,7 +6,7 @@ export interface LifeApiRequest { method: string; id: string; query: URLSearchPa
 
 const bad = (msg: string, status = 400) => Object.assign(new Error(msg), { status })
 const KINDS: CareKind[] = ['food', 'drink', 'gift']
-const LANGS: Lang[] = ['zh-CN', 'zh-TW', 'en']
+const LANGS: Lang[] = ['zh-CN', 'zh-TW', 'en', 'ja']
 const PARTS = ['head', 'body', 'feet', 'tail', 'off', 'any']
 
 /** undefined = no such route (404). Errors carry .status. */
