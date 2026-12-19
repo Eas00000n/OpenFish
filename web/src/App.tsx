@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { boot, closeView, dismissToast, get, listMatters, onIncoming, openPet, openRoom, profileOf, set, setListOpen, setLiveOpen, toast, useStore, type Tab } from './store.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { avatarUrl, petName } from './util.ts'
+import { avatarUrl, isWhale, petName } from './util.ts'
 import { t, tk } from './i18n.ts'
 import { onBack } from './back.ts'
 import { Avatar } from './ui/Avatar.tsx'
@@ -20,7 +20,7 @@ import { Stats } from './ui/Stats.tsx'
 import { Contact, ContactEntry } from './ui/Contact.tsx'
 import { Tutorial, TutorialTrigger } from './ui/Tutorial.tsx'
 import { ConnectScreen, MobileConnectGate } from './mobile/ConnectScreen.tsx'
-import { isMobileApp, useMobileMode } from './mobile/bridge.ts'
+import { initMobileNotifications, isMobileApp, isMobileNotifySupported, sendMobileNotification, useMobileMode } from './mobile/bridge.ts'
 
 function useMedia(q: string) {
   const [m, setM] = useState(() => matchMedia(q).matches)
@@ -99,15 +99,24 @@ function useAlerts() {
       const open = () => { x.view.kind === 'pet' ? openPet(x.view.id) : openRoom(x.view.id) }
       if (x.muted) return
       if (s.config?.ui.sound && !x.visible) bloop()
-      if (document.hidden) {
+      const hidden = document.hidden || document.visibilityState !== 'visible'
+      const unfocused = hidden || !document.hasFocus()
+      if (hidden) {
         set(st => ({ unread: st.unread + 1 })); title()
-        if (s.config?.ui.notifications && 'Notification' in window && Notification.permission === 'granted') {
+      }
+      if (s.config?.ui.notifications) {
+        if (isMobileNotifySupported()) {
+          if (unfocused || !x.visible) {
+            void sendMobileNotification(head, preview, { tag: 'openfish-' + x.view.id })
+          }
+        } else if (hidden && 'Notification' in window && Notification.permission === 'granted') {
           try {
             const n = new Notification(head, { body: preview, icon: avatarUrl(profileOf(x.from)) || '/art/icons/icon-192.png', tag: 'openfish-' + x.view.id })
             n.onclick = () => { window.focus(); open(); n.close() }
           } catch { /* some browsers only allow notifications from a service worker */ }
         }
-      } else if (!x.visible) toast(t('{who}：{text}', { who: head, text: preview }), 'pet', open)
+      }
+      if (!hidden && !x.visible) toast(t('{who}：{text}', { who: head, text: preview }), 'pet', open)
     })
     const vis = () => { if (!document.hidden) { set({ unread: 0 }); title() } }
     document.addEventListener('visibilitychange', vis)
@@ -116,7 +125,7 @@ function useAlerts() {
   }, [])
 }
 
-const TABS: [Tab, string, IconName][] = [['chat', tk('聊天'), 'chat'], ['live', tk('直播'), 'whale'], ['memory', tk('记忆'), 'shell'], ['stats', tk('统计'), 'chart'], ['settings', tk('设置'), 'gear']]
+const TABS: [Tab, string, IconName][] = [['chat', tk('聊天'), 'chat'], ['live', tk('房间'), 'whale'], ['memory', tk('记忆'), 'shell'], ['stats', tk('统计'), 'chart'], ['settings', tk('设置'), 'gear']]
 
 function Toasts() {
   const toasts = useStore(s => s.toasts)
@@ -164,6 +173,7 @@ function Shell() {
 
   const shown: Tab = desktop && tab === 'live' ? 'chat' : tab
   const tabs = desktop ? TABS.filter(x => x[0] !== 'live') : TABS
+  const whale = isWhale(profile)
   const phoneList = !desktop && many && shown === 'chat' && !view
   const inChat = !desktop && many && shown === 'chat' && !!view
   const room = view?.kind === 'room' ? view.id : ''
@@ -179,9 +189,9 @@ function Shell() {
         )}
         {tabs.map(([id, label, icon]) => (
           <button key={id} type="button" className={'nav-btn' + (shown === id || (!desktop && id === 'settings' && shown === 'contact') ? ' on' : '')} aria-current={shown === id ? 'page' : undefined}
-            onClick={() => set({ tab: id })}>
+            onClick={() => { if (id === 'chat' && shown === 'chat' && !desktop && many && view) closeView(); else set({ tab: id }) }}>
             <span className="nav-ic"><Icon name={icon} size={22} />{id === 'chat' && shown !== 'chat' && (unread > 0 || asking) && <i className="badge" aria-label={t('有新消息')} />}</span>
-            <span>{t(label)}</span>
+            <span>{id === 'live' && !whale ? t('状态') : t(label)}</span>
           </button>
         ))}
         {desktop && !many && (
@@ -227,6 +237,7 @@ export function App() {
   const phase = useStore(s => s.phase)
   const mobileMode = useMobileMode()
   const needConnect = isMobileApp() && mobileMode === 'unset'
+  useEffect(() => { void initMobileNotifications() }, [])
   useEffect(() => { if (!needConnect) void boot() }, [needConnect])
   if (needConnect) return <><ConnectScreen onConnected={() => void boot()} /><Toasts /></>
   if (phase === 'loading') return <div className="splash" role="status"><img src="/art/avatar.webp" alt="" width={96} height={96} /><span>{t('正在叫醒她…')}</span></div>

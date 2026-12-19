@@ -126,6 +126,10 @@ export default {
   '一受惊耳朵就竖得笔直': 'ears that shoot straight up when startled', '嘴巴停不下来，总在嚼点什么': 'always chewing on something',
   '小蛋': 'Eggy',
   '头发颜色跟自己的毛色一样': 'hair the same color as the fur', '有一个只有自己才知道的小标记': 'a tiny mark nobody else knows about', '眼睛亮亮的': 'bright eyes',
+  '小雪': 'Yuki', '小夏': 'Summer', '柚子': 'Yuzu',
+  '一头柔顺的长发': 'long smooth hair', '齐肩短发，发尾微微翘起': 'shoulder-length hair that flips slightly at the ends',
+  '笑起来眼角弯弯的': 'eyes that curve gently when smiling', '耳边别着一个小发卡': 'a little hair clip tucked by one ear',
+  '眼睛亮亮的，看着很有神': 'bright, lively eyes',
 
   // ---------- pools ----------
   // quirks

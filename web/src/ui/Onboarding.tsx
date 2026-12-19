@@ -8,6 +8,7 @@ import { SwimFish } from './Live.tsx'
 import { ModelSetup } from './ModelSetup.tsx'
 import { LangHeading, LangPicker, SizePicker, ThemePicker } from './Look.tsx'
 import { applyAvatar, AvatarChooser, type AvatarChoice } from './AvatarPicker.tsx'
+import { ImportFlow, type ImportStage } from './ImportFlow.tsx'
 import { t, useLang } from '../i18n.ts'
 import './onboarding.css'
 import './r4.css'
@@ -37,6 +38,9 @@ const stepName = (s: Step) => ({ look: t('外观'), model: t('模型'), ask: t('
 /** First run: look, model, the questions, her avatar, then she hatches. */
 export function Setup() {
   const config = useStore(s => s.config)
+  const [mode, setMode] = useState<'create' | 'import'>('create')
+  const [hasKey, setHasKey] = useState(false)
+  const [importStage, setImportStage] = useState<ImportStage>('persona')
   const [step, setStep] = useState<Step>('look')
   const [answers, setAnswers] = useState<Answers>({})
   const [qs, setQs] = useState<OnboardingQuestion[] | null>(null)
@@ -46,6 +50,12 @@ export function Setup() {
   const [hatching, setHatching] = useState(false)
   const [err, setErr] = useState('')
   const at = STEPS.indexOf(step)
+
+  useEffect(() => {
+    let stale = false
+    api.boot().then(b => { if (!stale) setHasKey(b.hasKey) }).catch(() => {})
+    return () => { stale = true }
+  }, [])
 
   const lang = useLang()
   const loadQs = () => {
@@ -77,6 +87,32 @@ export function Setup() {
 
   if (hatching) return <Hatching born={born} />
 
+  if (mode === 'import') {
+    const busyOrDone = importStage === 'importing' || importStage === 'done'
+    return (
+      <main className="onb">
+        <SwimFish />
+        <div className="setup">
+          <header className="setup-top setup-top-split">
+            <img src="/art/avatar.webp" alt="" />
+            <div className="grow">
+              <h1>{t('从其他软件把她接过来')}</h1>
+              <p>{t('只需 2 题带入原来的人设和记忆，模型会自动帮你整理。')}</p>
+            </div>
+            {!busyOrDone && <button type="button" className="btn ghost" onClick={() => setMode('create')}>{t('改用全新创建')}</button>}
+          </header>
+          <ImportFlow
+            needsKey={!hasKey}
+            onKeySaved={() => { setHasKey(true); void refresh() }}
+            onBack={() => setMode('create')}
+            onDone={() => void boot()}
+            onStageChange={setImportStage}
+          />
+        </div>
+      </main>
+    )
+  }
+
   const whale = !answers.species || answers.species === 'dafeifish'
   return (
     <main className="onb">
@@ -87,6 +123,24 @@ export function Setup() {
           {step !== 'look' && <img src="/art/avatar.webp" alt="" />}
           <div><h1>{step === 'ask' ? t('她还在蛋里') : t('先把她的小窝准备好')}</h1><p>{step === 'look' ? t('她马上就要从蛋里出来了。四步就好，之后都能在设置里改。') : t('四步就好，之后都能在设置里改。')}</p></div>
         </header>
+        {step === 'look' && (
+          <div className="mode-switch" role="group" aria-label={t('选择开始方式')}>
+            <button type="button" className="mode-card on" aria-pressed={true} onClick={() => setMode('create')}>
+              <span className="mode-emoji" aria-hidden="true">✨</span>
+              <span className="mode-body">
+                <span className="mode-title">{t('全新认识一个她')}</span>
+                <span className="mode-desc">{t('挑好外观和模型，回答几个小问题，从蛋里孵出一个全新的她')}</span>
+              </span>
+            </button>
+            <button type="button" className="mode-card" aria-pressed={false} onClick={() => setMode('import')}>
+              <span className="mode-emoji" aria-hidden="true">📦</span>
+              <span className="mode-body">
+                <span className="mode-title">{t('从其他软件迁移（如 DeepSeek Harness）')}<span className="mode-pill">{t('仅需 2 题')}</span></span>
+                <span className="mode-desc">{t('直接粘贴旧人设和记忆，填入 API Key 即可把她原样接过来')}</span>
+              </span>
+            </button>
+          </div>
+        )}
         <ol className="steps-bar" aria-label={t('第 {n} 步，一共 {total} 步', { n: at + 1, total: STEPS.length })}>
           {STEPS.map((id, k) => <li key={id} className={k < at ? 'done' : k === at ? 'cur' : ''} aria-current={k === at ? 'step' : undefined}><span>{stepName(id)}</span></li>)}
         </ol>
@@ -104,13 +158,21 @@ export function Setup() {
           <section className="setup-card" aria-labelledby="st-model">
             <h2 id="st-model">{t('给她接上脑子')}</h2>
             <p className="set-desc">{t('她要用一个 AI 模型来思考和说话。选一家服务商，填上 key 就行；不知道选哪个，就用 DeepSeek。')}</p>
-            {config ? <ModelSetup setup onBack={() => setStep('look')} onDone={() => { void refresh(); setStep('ask') }} /> : <div className="state"><span className="spinner" /></div>}
+            {config ? <ModelSetup setup onBack={() => setStep('look')} onDone={() => { setHasKey(true); void refresh(); setStep('ask') }} /> : <div className="state"><span className="spinner" /></div>}
           </section>
         )}
-        {step === 'ask' && (qs ? (
-          <Questions qs={qs} i={qi} setI={setQi} answers={answers} setAnswers={setAnswers} onBack={() => setStep('model')} onDone={() => setStep('avatar')} />
-        ) : err ? <div className="state error" role="alert"><p>{err}</p><button className="btn" type="button" onClick={loadQs}>{t('再试一次')}</button></div>
-          : <div className="state" role="status"><span className="spinner" />{t('准备中…')}</div>)}
+        {step === 'ask' && (
+          <>
+            <div className="import-banner">
+              <span>{t('已经有旧软件（如 DeepSeek Harness）里的人设和记忆？')}</span>
+              <button type="button" className="btn small" onClick={() => setMode('import')}>{t('改用 2 题快速导入')}</button>
+            </div>
+            {qs ? (
+              <Questions qs={qs} i={qi} setI={setQi} answers={answers} setAnswers={setAnswers} onBack={() => setStep('model')} onDone={() => setStep('avatar')} />
+            ) : err ? <div className="state error" role="alert"><p>{err}</p><button className="btn" type="button" onClick={loadQs}>{t('再试一次')}</button></div>
+              : <div className="state" role="status"><span className="spinner" />{t('准备中…')}</div>}
+          </>
+        )}
         {step === 'avatar' && (
           <section className="setup-card" aria-labelledby="st-av">
             <h2 id="st-av">{t('她长什么样')}</h2>
@@ -231,9 +293,9 @@ export function Questions({ qs, i, setI, answers, setAnswers, onBack, onDone }: 
         <QuestionInput q={q} value={val} onChange={setVal} answers={answers} qs={qs} />
         {hasCustom(q) && val === 'custom' && (
           <label className="field custom-species">
-            <span className="field-label">{q.id === 'species' ? t('她是什么生物？') : q.id === 'food' ? t('她最喜欢吃的是') : t('写上你想的')}</span>
+            <span className="field-label">{q.id === 'species' ? t('她是什么角色？') : q.id === 'food' ? t('她最喜欢吃的是') : t('写上你想的')}</span>
             <input className="q-text" value={(answers[customKey] as string) ?? ''} autoFocus maxLength={q.id === 'species' ? 40 : 20}
-              placeholder={q.id === 'species' ? t('比如：企鹅、小恐龙、蘑菇精') : q.id === 'food' ? t('比如：螺蛳粉、烤冷面') : ''}
+              placeholder={q.placeholder || (q.id === 'species' ? t('比如：傲娇猫娘、温柔学姐、毒舌女仆、二次元同桌') : q.id === 'food' ? t('比如：螺蛳粉、烤冷面') : '')}
               onChange={e => setAnswers(a => ({ ...a, [customKey]: e.target.value }))} />
           </label>
         )}

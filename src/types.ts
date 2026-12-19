@@ -223,6 +223,18 @@ export interface OnboardingQuestion {
   min?: number; max?: number; labels?: string[]; placeholder?: string; optional?: boolean; default?: unknown
 }
 export interface PetProfile { name: string; species: string; avatar: string; tagline: string; userName: string; bornAt: number }
+export interface ImportOnboardingRequest {
+  persona: string
+  rawMemory?: string
+  name?: string
+  userName?: string
+  lang?: Lang
+}
+export interface ImportOnboardingResult {
+  profile: PetProfile
+  intro: string
+  importedMemories: number
+}
 export interface PetStatus {
   activity: string // machine id of the scene: 'sleep' | 'eat' | 'knit' | 'read' | 'game' | 'daydream' | 'chat' | 'work' | 'browse' | 'walk' ...
   text: string // what she is doing right now, in Chinese, e.g. 「抱着海苔发呆」
@@ -237,6 +249,8 @@ export interface LifeApi {
   questions(lang?: Lang): OnboardingQuestion[]
   /** Turns the answers into a pet; a hidden random seed makes every pet different. */
   hatch(answers: Record<string, unknown>): Promise<{ profile: PetProfile; intro: string }>
+  /** Migrates an existing companion (persona + raw memory dump from another app like DeepSeek Harness) into OpenFish. */
+  importOnboarding?(input: ImportOnboardingRequest): Promise<ImportOnboardingResult>
   profile(): PetProfile | null
   /** Persona text. Frozen: byte-identical until the pet is edited or a new segment starts. */
   persona(): string

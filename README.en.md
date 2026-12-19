@@ -24,6 +24,15 @@
 
 ---
 
+## What's new in v0.5.0
+
+- **One-click Persona & Memory Migration:** Bring your existing companion over from other AI apps (such as DeepSeek Harness) right during onboarding — answer just 2 quick questions and let the AI organize your imported memories.
+- **Android multi-pet, proactive notifications & theme fix:** The Android app now supports creating and raising multiple companions, delivers native Android proactive message notifications, and fixes the mobile theme preview cards.
+- **Refreshed human / anime companion options:** Onboarding now offers customizable human and anime companion options (such as catgirl / senpai), with a clean companion panel instead of placeholder emoji rooms.
+- **Decluttered 5-tab Settings:** Settings on both desktop and mobile have been streamlined into 5 clean tabs for easier navigation.
+
+---
+
 ## How is this different from raising her in DeepSeek Harness?
 
 If you have raised Big Fat Fish in DeepSeek Harness, you probably know how it goes: you write her persona yourself, then you chat with her. She lives in a chat box. You say something, she says something back.
@@ -110,7 +119,7 @@ This is only in the desktop app (the web version doesn't have her own browser wi
 - **Several fish, group chats, and cross-pet banter.** You can raise several at once, each with her own persona, memories and sleep schedule. Put them in a group and they'll answer each other and tease each other (what you whisper in a private chat stays out of the group), or use **cross-pet messaging** and **spectator banter mode (`围观互聊`)** to watch them chat with each other on their own.
 - **Four languages, three color themes.** The interface comes in 简体中文, 繁體中文, English, and 日本語, with Light, Dark, and Deep sea blue themes. You can also choose which language each fish speaks.
 - **Interactive onboarding tutorial.** First-time setup comes with a detailed, skippable interactive walkthrough covering the room, chat, memories, and common settings. You can reopen it anytime from Settings or Help.
-- **Find her on your phone (Android app & web pairing).** Alongside scanning the QR code in your phone's browser on the same Wi-Fi, OpenFish now offers an **Android app** (`OpenFish-0.4.1-android.apk`): it supports both **standalone on-phone mode** (no PC required) and **LAN PC sync mode** (connect to your computer to sync all your fish, group chats, and memories), with all 4 languages and the built-in interactive tutorial.
+- **Find her on your phone (Android app & web pairing).** Alongside scanning the QR code in your phone's browser on the same Wi-Fi, OpenFish now offers an **Android app** (`OpenFish-0.5.0-android.apk`): it supports both **standalone on-phone mode** (no PC required) and **LAN PC sync mode** (connect to your computer to sync all your fish, group chats, and memories), with all 4 languages and the built-in interactive tutorial.
 - **Find her in Telegram, QQ and WeChat.** You can chat with her in those apps without opening OpenFish. She's still the same her and remembers the same things, and when she misses you she texts you there first. Only the account you paired can talk to her. **The official QQ bot now supports `@bot` mentions in QQ group chats.** WeChat is experimental: it uses WeChat's official interface for AI assistants (WeChat ClawBot), which not every account has, and it may stop working later.
 - **See how many tokens you've used.** The "Stats" page lists usage by day and by fish, and how much hit the cache.
 - **Multiple providers, StepFun, OpenCode Go, and custom HTTP headers.** DeepSeek is the default. You can also use OpenAI, Claude, Gemini, Kimi, Qwen, Zhipu, Doubao, **StepFun** (built-in pay-as-you-go and Step Plan routes), **OpenCode Go** preset, SiliconFlow, OpenRouter and more, or Ollama and LM Studio running on your own computer. Any OpenAI-compatible API works. You can **save multiple provider profiles** (picking separate ones for your main model, background model, and each fish) and configure **custom HTTP headers**.
@@ -136,7 +145,7 @@ You don't need to know how to code. Just follow the steps below.
 | Mac with an Intel chip | Not supported yet, sorry |
 | Windows 10 or Windows 11 (64-bit) | `OpenFish-<version>-win-x64.exe` |
 | Linux desktop (64-bit) | `OpenFish-<version>-linux-x64.AppImage` (or build from source / VPS deploy) |
-| Android phone / tablet | `OpenFish-0.4.1-android.apk` |
+| Android phone / tablet | `OpenFish-0.5.0-android.apk` |
 
 **How to check your Mac's chip:** click the Apple menu in the top-left corner of the screen → "About This Mac". If the "Chip" line says Apple M1, M2 or similar, you have Apple silicon. If it says "Processor … Intel", you have an Intel Mac. You also need macOS 12 or later.
 
@@ -174,7 +183,7 @@ Why it gets blocked: OpenFish hasn't paid for an Apple developer certificate, so
 
 ### Step 3 (Android): Install
 
-1. Open the download page in your phone's browser and download `OpenFish-0.4.1-android.apk`.
+1. Open the download page in your phone's browser and download `OpenFish-0.5.0-android.apk`.
 2. Tap the downloaded APK to install it. If Android says installs from unknown sources aren't allowed, follow the prompt to enable installation for your browser or file manager.
 3. After opening it, pick either mode:
    - **Standalone mode (on-phone)**: no PC required. Enter your model API key right on your phone to hatch an egg, chat, and interact with her.

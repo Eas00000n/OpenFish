@@ -196,10 +196,11 @@ const wide = () => matchMedia('(min-width: 900px)').matches
 /** Desktop with the side column closed: the way back to it, inside the header (so it never covers anything). */
 export function ReopenLive({ room }: { room?: boolean }) {
   const liveOpen = useStore(s => s.liveOpen)
+  const whale = useStore(s => isWhale(s.profile))
   if (!wide() || liveOpen) return null
   return (
     <button type="button" className="btn small live-reopen" onClick={() => setLiveOpen(true)}>
-      <Icon name="panel" size={16} /><span>{room ? t('大家的房间') : t('她的房间')}</span>
+      <Icon name="panel" size={16} /><span>{room ? t('大家的房间') : whale ? t('她的房间') : t('状态')}</span>
     </button>
   )
 }
@@ -213,9 +214,10 @@ export function ChatHeader() {
   const muted = useStore(s => s.pets.find(p => p.id === s.petId)?.muted)
   const unreadElsewhere = useStore(s => s.pets.reduce((n, p) => n + (p.id === s.petId || p.muted ? 0 : p.unread), 0) + s.rooms.reduce((n, r) => n + (r.muted ? 0 : r.unread), 0))
   const name = petName(profile)
+  const isWide = wide()
   return (
     <header className="chat-head">
-      {many && !wide() && (
+      {many && !isWide && (
         <button type="button" className="icon-btn back-btn" onClick={closeView} aria-label={unreadElsewhere ? t('回到聊天列表，别处有 {n} 条没看', { n: unreadElsewhere }) : t('回到聊天列表')}>
           <Icon name="back" size={22} />{unreadElsewhere > 0 && <span className="back-count num">{unreadElsewhere > 99 ? '99+' : unreadElsewhere}</span>}
         </button>
@@ -223,13 +225,18 @@ export function ChatHeader() {
       <button type="button" className="avatar-btn" onClick={() => set({ avatarPicker: true })} aria-label={t('给{name}换头像', { name })} title={t('换头像')}>
         <Avatar profile={profile} size={36} />
       </button>
-      <button type="button" className="chat-head-btn" onClick={() => wide() ? setLiveOpen(true) : set({ tab: 'live' })} aria-label={t('看看{name}在干嘛', { name })}>
+      <button type="button" className="chat-head-btn" onClick={() => isWide ? setLiveOpen(true) : set({ tab: 'live' })} aria-label={t('看看{name}在干嘛', { name })}>
         <span className="chat-head-text">
           <span className="chat-head-name">{name}{muted && <Icon name="muted" size={14} label={t('免打扰')} />}</span>
           <span className="chat-head-status">{status?.asleep ? t('睡着了') : status?.text || t('在线')}</span>
         </span>
         <Icon name="chevron" size={18} />
       </button>
+      {!isWide && (
+        <button type="button" className="icon-btn" data-act="new" onClick={() => set({ sheet: { kind: 'new' } })} aria-label={t('再养一条，或者建个群')} title={t('再养一条，或者建个群')}>
+          <Icon name="plus" size={20} />
+        </button>
+      )}
       <button type="button" className="icon-btn" data-act="manage" onClick={() => set({ sheet: { kind: 'pet', id: petId } })} aria-label={t('管理{name}', { name })} title={t('管理{name}', { name })}>
         <Icon name="more" size={22} />
       </button>

@@ -1,23 +1,53 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { api, type ComputerStatus, type Knowledge } from '../api.ts'
-import type { Config, ContextStats, Lang, ModelInfo, OnboardingQuestion, PetProvider, ProviderPreset, SkillInfo, ThinkingLevel } from '../api.ts'
-import { errText, focusPet, patchPet, saveSettings as save, set, setPet, toast, useStore } from '../store.ts'
-import { Icon } from '../icons.tsx'
+import type { Config, ContextStats, Lang, OnboardingQuestion, SkillInfo } from '../api.ts'
+import { errText, focusPet, patchPet, profileOf, removePet, saveSettings as save, set, setPet, toast, useStore } from '../store.ts'
+import { Icon, type IconName } from '../icons.tsx'
 import { petName } from '../util.ts'
 import { shell } from '../shell.ts'
 import { t, num, fmtCompact, useLang, LANGS, LANG_NAMES } from '../i18n.ts'
 import { Dialog } from './Viewer.tsx'
 import { Avatar } from './Avatar.tsx'
 import { LangHeading, LangPicker, SizePicker, ThemePicker } from './Look.tsx'
-import { fmtCtx, LEVELS, ModelSetup, PetModelPicker, useProviders } from './ModelSetup.tsx'
+import { fmtCtx, ModelSetup, PetModelPicker } from './ModelSetup.tsx'
 import { McpSection } from './McpSettings.tsx'
 import { LanPairSection } from './LanPairSection.tsx'
 import { TutorialTrigger } from './Tutorial.tsx'
 import { MobileConnectionSection } from '../mobile/ConnectScreen.tsx'
-import { isMobileApp } from '../mobile/bridge.ts'
+import { isMobileApp, isMobileNotifySupported, requestMobileNotifyPermission, useMobileMode } from '../mobile/bridge.ts'
 import { SleepSection, WeatherSection } from './SettingsR4.tsx'
 import { ChannelsSection } from './Channels.tsx'
 import './settings.css'
+
+export type SettingsCat = 'general' | 'pet' | 'ai' | 'computer' | 'connect'
+
+export const SECTION_TO_CAT: Record<string, SettingsCat> = {
+  's-look': 'general',
+  's-weather': 'general',
+  's-app': 'general',
+  's-pet': 'pet',
+  's-persona': 'pet',
+  's-human': 'pet',
+  's-sleep': 'pet',
+  's-model': 'ai',
+  's-ctx': 'ai',
+  's-tools': 'ai',
+  's-skills': 'ai',
+  's-mcp': 'ai',
+  's-computer': 'computer',
+  's-phone': 'connect',
+  's-chatapps': 'connect',
+}
+
+let pendingSection: string | null = null
+
+/** Switch Settings to the category owning `sectionId` and scroll smoothly to it (for Tutorial / quick-jump callers). */
+export function jumpToSettingsSection(sectionId: string): void {
+  pendingSection = sectionId
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('openfish:settings-jump', { detail: sectionId }))
+  }
+}
 
 function Section({ id, title, desc, children }: { id: string; title: string; desc?: string; children: ReactNode }) {
   return (
@@ -39,11 +69,16 @@ function Toggle({ label, desc, checked, onChange, disabled }: { label: string; d
   )
 }
 
+function findScrollPane(from: HTMLElement | null): HTMLElement | null {
+  let pane = from?.parentElement ?? null
+  while (pane && !/(auto|scroll)/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement
+  return pane
+}
+
 // Scroll only the settings pane. scrollIntoView() would also scroll every ancestor it can, the app shell included.
 function goTo(id: string) {
   const el = document.getElementById(id)
-  let pane = el?.parentElement ?? null
-  while (pane && !/(auto|scroll)/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement
+  const pane = findScrollPane(el)
   if (!el || !pane) return
   const margin = parseFloat(getComputedStyle(el).scrollMarginTop) || 0
   const top = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - margin
@@ -51,106 +86,250 @@ function goTo(id: string) {
   el.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
 }
 
-// Two groups: what belongs to this one pet, and what all of them share. Her help text names these menus, keep the words.
-const PET_TOC = (): [string, string][] => [['s-pet', t('她')], ['s-human', t('像个真人')], ['s-sleep', t('作息')], ['s-chatapps', t('聊天软件')], ['s-persona', t('人设')], ['s-ctx', t('脑容量')]]
-const APP_TOC = (desktopApp: boolean): [string, string][] => [
-  ['s-look', t('外观')], ['s-weather', t('天气')], ['s-model', t('模型')], ['s-tools', t('让她干活')], ['s-mcp', 'MCP'], ['s-skills', t('技能')], ['s-computer', t('电脑操作')], ['s-phone', t('手机配对')],
-  ...(desktopApp ? [['s-app', t('桌面应用')] as [string, string]] : []),
-]
+interface CatItem {
+  id: SettingsCat
+  label: string
+  icon: IconName
+}
+
+function buildCategories(hideComputer: boolean): CatItem[] {
+  const items: CatItem[] = [
+    { id: 'general', label: t('外观与通用'), icon: 'sun' },
+    { id: 'pet', label: t('角色与人设'), icon: 'smile' },
+    { id: 'ai', label: t('模型与能力'), icon: 'spark' },
+  ]
+  if (!hideComputer) {
+    items.push({ id: 'computer', label: t('电脑与浏览器'), icon: 'monitor' })
+  }
+  items.push({ id: 'connect', label: t('多端与接入'), icon: 'link' })
+  return items
+}
 
 export function Settings() {
   const config = useStore(s => s.config)
   const profile = useStore(s => s.profile)
   const petId = useStore(s => s.petId)
   const desktopApp = !!shell()?.setOpenAtLogin
+  const mobileApp = isMobileApp()
+  const mobileMode = useMobileMode()
+  const hideComputer = mobileApp && mobileMode === 'standalone'
+
+  const [cat, setCat] = useState<SettingsCat>(() => {
+    if (pendingSection && SECTION_TO_CAT[pendingSection]) {
+      const target = SECTION_TO_CAT[pendingSection]
+      return hideComputer && target === 'computer' ? 'general' : target
+    }
+    return 'general'
+  })
+  const shellRef = useRef<HTMLDivElement>(null)
+  const navRef = useRef<HTMLDivElement>(null)
+
+  const cats = buildCategories(hideComputer)
+  const activeCat: SettingsCat = cats.some(c => c.id === cat) ? cat : 'general'
+
+  const scrollTop = () => {
+    const pane = findScrollPane(shellRef.current)
+    if (!pane || pane.scrollTop <= 0) return
+    pane.scrollTo({
+      top: 0,
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    })
+  }
+
+  const revealTabPill = (id: SettingsCat) => {
+    const nav = navRef.current
+    if (!nav || nav.scrollWidth <= nav.clientWidth) return
+    const btn = nav.querySelector<HTMLElement>(`#set-tab-${id}`)
+    if (!btn) return
+    const targetLeft = btn.offsetLeft - (nav.clientWidth - btn.offsetWidth) / 2
+    nav.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    })
+  }
+
+  const selectCat = (next: SettingsCat) => {
+    if (next === activeCat) {
+      scrollTop()
+      return
+    }
+    setCat(next)
+    requestAnimationFrame(() => {
+      scrollTop()
+      revealTabPill(next)
+    })
+  }
+
+  useEffect(() => {
+    const applyJump = (sectionId: string | null) => {
+      if (!sectionId) return
+      const target = SECTION_TO_CAT[sectionId]
+      if (!target || (hideComputer && target === 'computer')) return
+      pendingSection = null
+      setCat(target)
+      requestAnimationFrame(() => {
+        revealTabPill(target)
+        setTimeout(() => goTo(sectionId), 40)
+      })
+    }
+    if (pendingSection) applyJump(pendingSection)
+    const onJump = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail
+      if (typeof id === 'string') applyJump(id)
+    }
+    window.addEventListener('openfish:settings-jump', onJump)
+    return () => window.removeEventListener('openfish:settings-jump', onJump)
+  }, [hideComputer])
+
+  const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx = -1
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextIdx = (idx + 1) % cats.length
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') nextIdx = (idx - 1 + cats.length) % cats.length
+    else if (e.key === 'Home') nextIdx = 0
+    else if (e.key === 'End') nextIdx = cats.length - 1
+    if (nextIdx < 0) return
+    e.preventDefault()
+    const next = cats[nextIdx]
+    selectCat(next.id)
+    navRef.current?.querySelector<HTMLButtonElement>(`#set-tab-${next.id}`)?.focus()
+  }
+
   if (!config) return <section className="page"><div className="state" role="status"><span className="spinner" />{t('正在读设置…')}</div></section>
   const name = petName(profile)
-  const link = ([id, label]: [string, string]) => <a key={id} href={'#' + id} onClick={e => { e.preventDefault(); goTo(id) }}>{label}</a>
+
   return (
-    <div className="page settings-layout">
-      <nav className="set-toc" aria-label={t('设置目录')}>
-        <span className="set-toc-group">{name}</span>
-        {PET_TOC().map(link)}
-        <span className="set-toc-group">{t('所有鱼共用')}</span>
-        {APP_TOC(desktopApp).map(link)}
-      </nav>
-      <section className="settings" aria-labelledby="set-title">
-        <header className="page-head"><h1 id="set-title">{t('设置')}</h1></header>
-        <div className="set-group" key={petId} role="group" aria-labelledby="set-pet-h">
-          <PetHead name={name} />
-          <PetSection name={name} config={config} />
-          <HumanSection config={config} name={name} />
-          <SleepSection config={config} name={name} />
-          <ChannelsSection name={name} />
-          <PersonaSection name={name} />
-          <ContextSection config={config} />
+    <div className="page set-shell" ref={shellRef}>
+      <header className="page-head set-head">
+        <h1 id="set-title">{t('设置')}</h1>
+      </header>
+
+      <aside className="set-sidebar" aria-label={t('设置分类')}>
+        <div className="set-nav" ref={navRef} role="tablist" aria-label={t('设置分类')}>
+          {cats.map((item, idx) => {
+            const on = item.id === activeCat
+            return (
+              <button
+                key={item.id}
+                id={`set-tab-${item.id}`}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                aria-controls={`set-panel-${item.id}`}
+                tabIndex={on ? 0 : -1}
+                className={'set-nav-btn' + (on ? ' on' : '')}
+                onClick={() => selectCat(item.id)}
+                onKeyDown={e => onTabKeyDown(e, idx)}
+              >
+                <span className="set-nav-ic" aria-hidden="true"><Icon name={item.icon} size={18} /></span>
+                <span className="set-nav-label">{item.label}</span>
+                {item.id === 'pet' && on && <span className="set-nav-badge" title={name}>{name}</span>}
+              </button>
+            )
+          })}
         </div>
-        <div className="set-group" role="group" aria-labelledby="set-app-h">
-          <header className="set-group-head">
-            <span className="set-group-icon" aria-hidden="true"><img src="/art/icons/icon-192.png" alt="" width={44} height={44} /></span>
-            <div>
-              <h2 id="set-app-h" className="set-group-title">{t('OpenFish · 所有鱼共用')}</h2>
-              <p className="set-desc">{t('下面这些对每一条鱼都一样，改一次全都跟着变。')}</p>
-            </div>
-          </header>
-          <Section id="s-look" title={t('外观')} desc={t('颜色和字的大小只记在这台设备上，手机和电脑可以不一样。')}>
-            <div className="field" role="group" aria-labelledby="set-lang-h"><LangHeading id="set-lang" as="span" /><LangPicker id="set-lang" />
-              <small className="hint">{t('按钮、菜单和提示用的语言。每条鱼自己说什么话，在她的设置里选。')}</small></div>
-            <ThemePicker />
-            <div className="field" style={{ marginTop: 18 }}><span className="field-label">{t('字的大小')}</span><SizePicker /></div>
-            <Toggle label={t('显示「她在想什么」')} desc={t('她回话前的思考过程，默认折叠着，点开才看得到')} checked={config.ui.showThinking !== false}
-              onChange={v => void save({ ui: { showThinking: v } }, true)} />
-            <Notify config={config} />
-          </Section>
-          <WeatherSection name={name} />
-          <Section id="s-model" title={t('模型')} desc={t('鱼们用哪家的 AI 模型思考。换服务商的时候，别家的 key 会留着，换回去不用重填。')}>
-            <SharedModel config={config} name={name} />
-            {config.provider.apiKey && !config.petProvider && (
-              <DeleteKey label={t('现在这家服务商存着的 key：{key}', { key: config.provider.apiKey })} what={t('这个 API key')}
-                note={t('删掉以后{name}就没法回你了，要重新填一个 key 才行。', { name })} onDelete={() => save({ provider: { apiKey: null } } as unknown as Parameters<typeof save>[0])} />
-            )}
-          </Section>
-          <ToolsSection config={config} />
-          <McpSection />
-          <SkillsSection />
+      </aside>
+
+      <section
+        className="settings set-panel"
+        id={`set-panel-${activeCat}`}
+        role="tabpanel"
+        aria-labelledby={`set-tab-${activeCat}`}
+        key={activeCat}
+      >
+        {activeCat === 'general' && (
+          <>
+            <Section id="s-look" title={t('外观')} desc={t('颜色和字的大小只记在这台设备上，手机和电脑可以不一样。')}>
+              <div className="field" role="group" aria-labelledby="set-lang-h"><LangHeading id="set-lang" as="span" /><LangPicker id="set-lang" />
+                <small className="hint">{t('按钮、菜单和提示用的语言。每条鱼自己说什么话，在她的设置里选。')}</small></div>
+              <ThemePicker />
+              <div className="field" style={{ marginTop: 18 }}><span className="field-label">{t('字的大小')}</span><SizePicker /></div>
+              <Toggle label={t('显示「她在想什么」')} desc={t('她回话前的思考过程，默认折叠着，点开才看得到')} checked={config.ui.showThinking !== false}
+                onChange={v => void save({ ui: { showThinking: v } }, true)} />
+              <Notify config={config} />
+            </Section>
+            <WeatherSection name={name} />
+            {mobileApp && <MobileConnectionSection />}
+            <TutorialTrigger variant="card" />
+            {desktopApp && <AppSection />}
+          </>
+        )}
+
+        {activeCat === 'pet' && (
+          <div className="set-group" key={petId} role="group" aria-labelledby="set-pet-h">
+            <PetHead name={name} />
+            <PetSection name={name} config={config} />
+            <PersonaSection name={name} />
+            <HumanSection config={config} name={name} />
+            <SleepSection config={config} name={name} />
+          </div>
+        )}
+
+        {activeCat === 'ai' && (
+          <>
+            <Section id="s-model" title={t('模型')} desc={t('鱼们用哪家的 AI 模型思考。换服务商的时候，别家的 key 会留着，换回去不用重填。')}>
+              <SharedModel config={config} name={name} />
+              {config.provider.apiKey && !config.petProvider && (
+                <DeleteKey label={t('现在这家服务商存着的 key：{key}', { key: config.provider.apiKey })} what={t('这个 API key')}
+                  note={t('删掉以后{name}就没法回你了，要重新填一个 key 才行。', { name })} onDelete={() => save({ provider: { apiKey: null } } as unknown as Parameters<typeof save>[0])} />
+              )}
+            </Section>
+            <ContextSection key={petId} config={config} />
+            <ToolsSection config={config} />
+            <SkillsSection />
+            <McpSection />
+          </>
+        )}
+
+        {activeCat === 'computer' && (
           <ComputerSection config={config} name={name} />
-          {isMobileApp() && <MobileConnectionSection />}
-          <LanPairSection />
-          {desktopApp && <AppSection />}
-          <TutorialTrigger variant="card" />
-        </div>
+        )}
+
+        {activeCat === 'connect' && (
+          <>
+            <LanPairSection />
+            <ChannelsSection key={petId} name={name} />
+          </>
+        )}
       </section>
     </div>
   )
 }
 
-/** Which pet the first group is about, and 「换一条鱼」 when there are several (her help text names it). */
+/** Which pet the character tab is editing, with pet switcher and prominent "+ 新建角色 / 建群" action. */
 function PetHead({ name }: { name: string }) {
   const profile = useStore(s => s.profile)
   const petId = useStore(s => s.petId)
   const all = useStore(s => s.pets)
   const pets = all.filter(p => p.onboarded)
   return (
-    <header className="set-group-head">
-      <Avatar profile={profile} size={44} />
+    <header className="set-group-head set-pet-head">
+      <Avatar profile={profile} size={46} />
       <div className="grow">
         <h2 id="set-pet-h" className="set-group-title">{t('她：{name}', { name })}</h2>
         <p className="set-desc">{pets.length > 1 ? t('下面这些只改{name}，别的鱼不受影响。', { name }) : t('下面这些是她自己的。以后养了别的鱼，每条都有自己的一份。')}</p>
       </div>
-      {pets.length > 1 && (
-        <label className="set-pet-switch">
-          <span>{t('换一条鱼')}</span>
-          <select value={petId} onChange={e => focusPet(e.target.value)}>
-            {pets.map(p => <option key={p.id} value={p.id}>{petName(p.profile)}</option>)}
-          </select>
-        </label>
-      )}
+      <div className="set-pet-actions">
+        {pets.length > 1 && (
+          <label className="set-pet-switch">
+            <span>{t('换一条鱼')}</span>
+            <select value={petId} onChange={e => focusPet(e.target.value)}>
+              {pets.map(p => <option key={p.id} value={p.id}>{petName(p.profile)}</option>)}
+            </select>
+          </label>
+        )}
+        <button type="button" className="btn primary small set-new-btn" onClick={() => set({ sheet: { kind: 'new' } })}>
+          <Icon name="plus" size={16} />
+          <span>{t('新建角色 / 建群')}</span>
+        </button>
+      </div>
     </header>
   )
 }
 
 function Notify({ config }: { config: Config }) {
-  const canNotify = 'Notification' in window && window.isSecureContext
+  const mobileNotify = isMobileNotifySupported()
+  const webNotify = typeof window !== 'undefined' && 'Notification' in window && window.isSecureContext
+  const canNotify = mobileNotify || webNotify
   return (
     <>
       <Toggle label={t('新消息提示音')} checked={config.ui.sound} onChange={v => void save({ ui: { sound: v } }, true)} />
@@ -158,6 +337,17 @@ function Notify({ config }: { config: Config }) {
         desc={canNotify ? t('页面没在前面的时候，她找你会弹系统通知') : t('手机上通过局域网打开时浏览器不允许系统通知，新消息会在页面顶上提醒你')}
         onChange={async v => {
           if (!canNotify) { toast(t('这个浏览器在这里不能弹系统通知'), 'error'); return }
+          if (mobileNotify) {
+            if (v) {
+              const granted = await requestMobileNotifyPermission()
+              if (!granted) {
+                toast(t('系统没给通知权限，请在手机系统设置里为 OpenFish 打开通知'), 'error')
+                return
+              }
+            }
+            void save({ ui: { notifications: v } }, true)
+            return
+          }
           if (v && Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') {
             toast(t('浏览器没给通知权限，可以在地址栏左边的设置里打开'), 'error'); return
           }
@@ -174,15 +364,25 @@ const KNOW_FALLBACK = () => [
 ]
 
 function PetSection({ name, config }: { name: string; config: Config }) {
+  const petId = useStore(s => s.petId)
   const profile = useStore(s => s.profile)
+  const count = useStore(s => s.pets.length)
   const lang = useLang()
   const [loaded, setOpts] = useState<NonNullable<OnboardingQuestion['options']> | null>(null)
   const opts = loaded ?? KNOW_FALLBACK()
   const level = useStore(s => s.knowledge)
   const [note, setNote] = useState('')
+  const [petNameInput, setPetNameInput] = useState(profile?.name ?? '')
+  const [renaming, setRenaming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [typed, setTyped] = useState('')
+  const [removing, setRemoving] = useState(false)
+
+  useEffect(() => { setPetNameInput(profile?.name ?? '') }, [profile?.name, petId])
   useEffect(() => { // the server words them in the page language
     api.questions().then(qs => { const k = qs.find(q => q.id === 'knowledge'); if (k?.options?.length) setOpts(k.options) }).catch(() => {})
   }, [lang])
+
   const pick = async (v: string) => {
     const old = level
     set({ knowledge: v }); setNote('')
@@ -192,12 +392,33 @@ function PetSection({ name, config }: { name: string; config: Config }) {
       if (r?.note) setNote(r.note); else toast(t('改好了，下一句话开始生效'))
     } catch (e) { set({ knowledge: old }); toast(errText(e), 'error') }
   }
+
+  const rename = async () => {
+    const n = petNameInput.trim()
+    if (!n || n === profile?.name) return
+    setRenaming(true)
+    if (await patchPet(petId, { name: n })) {
+      if (profileOf(petId)?.name !== n) toast(t('这个版本的服务还不能改名，更新 OpenFish 以后再试'), 'error')
+      else toast(t('改好了'))
+    }
+    setRenaming(false)
+  }
+
+  const deleteOk = typed.trim() === name
+
   return (
     <Section id="s-pet" title={t('她')} desc={t('{name}的头像、懂多少东西、说哪种话，还有她用的模型。', { name })}>
       <div className="avatar-row field">
         <Avatar profile={profile} size={64} />
         <button type="button" className="btn" onClick={() => set({ avatarPicker: true })}>{t('换头像')}</button>
       </div>
+      <form className="field" onSubmit={e => { e.preventDefault(); void rename() }}>
+        <label className="field-label" htmlFor="set-pet-name">{t('名字')}</label>
+        <div className="inline-input">
+          <input id="set-pet-name" value={petNameInput} maxLength={24} onChange={e => setPetNameInput(e.target.value)} />
+          <button type="submit" className="btn" disabled={renaming || !petNameInput.trim() || petNameInput.trim() === profile?.name}>{t('改名')}</button>
+        </div>
+      </form>
       <fieldset className="field">
         <legend className="field-label">{t('她懂多少东西')}<small>{t('认知档位')}</small></legend>
         <div className="choice-grid three">
@@ -213,6 +434,30 @@ function PetSection({ name, config }: { name: string; config: Config }) {
       </fieldset>
       <PetLang config={config} name={name} />
       <PetModelPicker config={config} name={name} />
+      <div className="set-danger-zone">
+        <button type="button" className="btn danger small" disabled={count < 2} onClick={() => { setTyped(''); setDeleting(true) }}>
+          <Icon name="trash" size={16} />{t('送走她')}
+        </button>
+        {count < 2 && <span className="hint">{t('这是唯一的一条，至少要留一条。')}</span>}
+      </div>
+      {deleting && (
+        <Dialog title={t('送走{name}？', { name })} onClose={() => setDeleting(false)} actions={<>
+          <button type="button" className="btn danger" disabled={!deleteOk || removing} onClick={async () => {
+            setRemoving(true)
+            if (await removePet(petId)) setDeleting(false)
+            setRemoving(false)
+          }}>{t('送走她')}</button>
+          <button type="button" className="btn" onClick={() => setDeleting(false)}>{t('算了')}</button>
+        </>}>
+          <p>{t('她会从列表和所有群里消失，不再说话，也不会再花钱调用模型。')}</p>
+          <p>{t('她的一切（聊天、记忆、日记）会整个移到 OpenFish 数据文件夹里的 trash 文件夹，不会自动删掉，一直留着，想找回她可以从那里拿。真想彻底删掉，就自己去 trash 里删。')}</p>
+          <label className="field">
+            <span className="field-label">{t('输入她的名字「{name}」确认', { name })}</span>
+            <input value={typed} onChange={e => setTyped(e.target.value)} autoFocus autoComplete="off" spellCheck={false} aria-describedby="set-del-hint" />
+          </label>
+          {!deleteOk && typed && <p id="set-del-hint" className="hint">{t('名字还对不上')}</p>}
+        </Dialog>
+      )}
     </Section>
   )
 }
@@ -241,81 +486,6 @@ function PetLang({ config, name }: { config: Config; name: string }) {
         ))}
       </div>
       <small className="hint">{t('她平时用这种语言聊天、写日记、自言自语。你用别的语言跟她说话，她会跟着你换。')}</small>
-    </fieldset>
-  )
-}
-
-/** Her own model instead of the shared one; the key is the shared key of that provider. */
-function PetModel({ config, name }: { config: Config; name: string }) {
-  const petId = useStore(s => s.petId)
-  const own = config.petProvider ?? null
-  const { list } = useProviders()
-  const [on, setOn] = useState(!!own)
-  const [pid, setPid] = useState(own?.id ?? config.provider.id)
-  const [model, setModel] = useState(own?.model ?? config.provider.model)
-  const [thinking, setThinking] = useState<ThinkingLevel | ''>(own?.thinking ?? '')
-  const [models, setModels] = useState<ModelInfo[]>([])
-  const [busy, setBusy] = useState(false)
-  const preset: ProviderPreset | undefined = list?.find(p => p.id === pid)
-  const keyed = (p: ProviderPreset) => !p.needsKey || !!config.provider.keys?.[p.id] || p.id === config.provider.id
-  useEffect(() => {
-    if (!on) return
-    let gone = false
-    api.models({ providerId: pid }).then(r => { if (!gone) setModels(r.models) }).catch(() => { if (!gone) setModels(preset?.models ?? []) })
-    return () => { gone = true }
-  }, [pid, on, !!list])
-  const apply = async (next: PetProvider | null) => {
-    setBusy(true)
-    if (await patchPet(petId, { provider: next })) {
-      try { const c = await api.settings(petId); setPet(petId, { config: c }) } catch { /* the next boot brings it */ }
-      toast(next ? t('好了，{name}以后用 {model}', { name, model: next.model }) : t('好了，{name}跟大家用一样的模型', { name }))
-    }
-    setBusy(false)
-  }
-  const levels = (models.find(m => m.id === model)?.thinking ?? preset?.thinking ?? []) as ThinkingLevel[]
-  const changed = !own || own.id !== pid || own.model !== model.trim() || (own.thinking ?? '') !== thinking
-  return (
-    <fieldset className="field">
-      <legend className="field-label">{t('她用的模型')}</legend>
-      <div className="choice-grid two">
-        <label className={'choice' + (!on ? ' on' : '')}>
-          <input type="radio" name="pet-model" checked={!on} disabled={busy} onChange={() => { setOn(false); if (own) void apply(null) }} />
-          <span className="choice-title">{t('跟大家一样')}</span><span className="choice-desc">{t('用下面「模型」里选的那个')}</span>
-        </label>
-        <label className={'choice' + (on ? ' on' : '')}>
-          <input type="radio" name="pet-model" checked={on} disabled={busy} onChange={() => setOn(true)} />
-          <span className="choice-title">{t('她自己用别的')}</span><span className="choice-desc">{own ? `${own.model}` : t('比如让她用更聪明、或者更便宜的模型')}</span>
-        </label>
-      </div>
-      {on && list && (
-        <div className="pet-model">
-          <label className="field">
-            <span className="field-label">{t('服务商')}</span>
-            <select value={pid} onChange={e => { const p = list.find(x => x.id === e.target.value); setPid(e.target.value); setModel(p?.models[0]?.id ?? ''); setThinking('') }}>
-              {list.filter(p => p.id !== 'custom' && (keyed(p) || p.id === pid)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </label>
-          <label className="field">
-            <span className="field-label">{t('模型')}</span>
-            <input list="pet-models" value={model} onChange={e => setModel(e.target.value)} spellCheck={false} placeholder={t('搜一下，或者直接填模型名')} />
-            <datalist id="pet-models">{models.map(m => <option key={m.id} value={m.id}>{m.name ?? ''}</option>)}</datalist>
-          </label>
-          {levels.length > 1 && (
-            <label className="field">
-              <span className="field-label">{t('回复前想多久')}</span>
-              <select value={thinking} onChange={e => setThinking(e.target.value as ThinkingLevel | '')}>
-                <option value="">{t('跟大家一样')}</option>
-                {levels.map(l => <option key={l} value={l}>{LEVELS()[l][0]}</option>)}
-              </select>
-            </label>
-          )}
-          <small className="hint">{t('用的是这家服务商在「模型」里存着的 key。没填过 key 的服务商不在这里。')}</small>
-          <div className="row-actions">
-            <button type="button" className="btn primary" disabled={busy || !model.trim() || !changed}
-              onClick={() => void apply({ id: pid, model: model.trim(), ...(thinking ? { thinking } : {}) })}>{busy ? t('保存中…') : t('保存')}</button>
-          </div>
-        </div>
-      )}
     </fieldset>
   )
 }
@@ -675,50 +845,6 @@ function ContextSection({ config }: { config: Config }) {
             </button>
           </div>
         </>
-      )}
-    </Section>
-  )
-}
-
-function PhoneSection() {
-  const [info, setInfo] = useState<{ url: string; pin: string; svg: string } | null>(null)
-  const [err, setErr] = useState('')
-  const [lanAsk, setLanAsk] = useState(false)
-  const config = useStore(s => s.config)
-  const local = useStore(s => s.local)
-  useEffect(() => { if (local) api.pairInfo().then(setInfo).catch(e => setErr(errText(e))) }, [config?.server.lan, local])
-  if (!local) return (
-    <Section id="s-phone" title={t('手机配对')} desc={t('这台设备已经配好对了。要再连一部手机，请在电脑上打开这一页，那里会显示二维码和配对码。')}>
-      <></>
-    </Section>
-  )
-  return (
-    <Section id="s-phone" title={t('手机配对')} desc={t('手机和这台电脑连同一个 Wi-Fi，用手机相机扫下面的码，再输入配对码。')}>
-      {config && !config.server.lan && (
-        <div className="state">
-          <p>{t('现在只有这台电脑能打开。要在手机上用，得先允许同一个 Wi-Fi 里的设备连进来。')}</p>
-          <button type="button" className="btn primary" onClick={() => setLanAsk(true)}>{t('允许手机连接')}</button>
-        </div>
-      )}
-      {err && <p className="state" role="status">{err}</p>}
-      {info && config?.server.lan !== false && (
-        <div className="pair-box">
-          <img className="qr" src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(info.svg)} alt={t('扫码打开 {url}', { url: info.url })} width={190} height={190} />
-          <div>
-            <p className="field-label">{t('或者在手机浏览器里输入')}</p>
-            <p className="pair-url">{info.url}</p>
-            <p className="field-label">{t('配对码')}</p>
-            <p className="pin" aria-label={t('配对码 {pin}', { pin: info.pin.split('').join(' ') })}>{info.pin}</p>
-          </div>
-        </div>
-      )}
-      {lanAsk && (
-        <Dialog title={t('允许手机连接？')} onClose={() => setLanAsk(false)} actions={<>
-          <button type="button" className="btn primary" onClick={() => { setLanAsk(false); void save({ server: { lan: true } }) }}>{t('允许')}</button>
-          <button type="button" className="btn" data-autofocus onClick={() => setLanAsk(false)}>{t('先不了')}</button>
-        </>}>
-          <p>{t('同一个 Wi-Fi 里的设备都能看到这个页面，但没有配对码进不来。')}</p>
-        </Dialog>
       )}
     </Section>
   )

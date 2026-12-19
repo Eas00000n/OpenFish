@@ -71,8 +71,13 @@ export const PRESETS: Preset[] = [
 ]
 
 export const CUSTOM: Omit<Preset, 'key' | 'label' | 'being'> = {
-  emoji: '🥚', names: ['小蛋'], food: '大白饭', foods: ['溏心蛋', '烤红薯', '草莓牛奶', '饭团'],
-  looks: [['头发颜色跟自己的毛色一样'], ['有一个只有自己才知道的小标记'], ['眼睛亮亮的']], quirks: [],
+  emoji: '✨', names: ['小雪', '小夏', '柚子'], food: '大白饭', foods: ['溏心蛋', '烤红薯', '草莓牛奶', '饭团'],
+  looks: [
+    ['一头柔顺的长发', '齐肩短发，发尾微微翘起'],
+    ['笑起来眼角弯弯的', '耳边别着一个小发卡'],
+    ['眼睛亮亮的，看着很有神'],
+  ],
+  quirks: [],
 }
 
 const PRESET_ALIAS: Record<string, string> = {

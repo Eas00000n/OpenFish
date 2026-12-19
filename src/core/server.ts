@@ -342,7 +342,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     if (!a.ok) throw new HttpError(401, t('这台设备还没配对。在电脑上打开 OpenFish →「设置」→「手机配对」，扫码或输入配对码'), { needPair: true })
     if (m !== 'GET' && m !== 'HEAD' && !a.originOk) throw new HttpError(403, t('来源不对，拒绝了这个请求'))
     const seg = path.split('/').filter(Boolean) // ['api', ...]
-    const fixed = path === '/api/context/compact' || path === '/api/settings/test-key' || path === '/api/life/today'
+    const fixed = path === '/api/context/compact' || path === '/api/settings/test-key' || path === '/api/life/today' || path === '/api/onboarding/import'
     const route = fixed ? `${m} ${path}` : `${m} /${seg.slice(0, 2).join('/')}${seg.length > 2 ? '/:id' : ''}`
     const id = seg[2] ? decodeURIComponent(seg[2]) : ''
     const needActivity = () => {
@@ -580,6 +580,24 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       case 'POST /api/onboarding': {
         const b = await json(req)
         const r = await pet().life.hatch(b.answers && typeof b.answers === 'object' ? b.answers : {})
+        pet().config.patch({ onboarded: true })
+        ag().personaChanged()
+        send(res, 200, r)
+        if (r.intro) ag().greet(r.intro).catch((e) => pet().log('server', '打招呼失败', e))
+        return
+      }
+      case 'POST /api/onboarding/import': {
+        const b = await json(req)
+        if (typeof b.persona !== 'string' || !b.persona.trim()) throw new HttpError(400, t('请先填写之前的人设内容'))
+        const reqLang = b.lang === 'zh-CN' || b.lang === 'zh-TW' || b.lang === 'en' || b.lang === 'ja' ? b.lang : langOf(req)
+        if (!pet().life.importOnboarding) throw new HttpError(503, t('没有这个接口'))
+        const r = await pet().life.importOnboarding!({
+          persona: b.persona,
+          rawMemory: typeof b.rawMemory === 'string' ? b.rawMemory : '',
+          name: typeof b.name === 'string' ? b.name.trim() : '',
+          userName: typeof b.userName === 'string' ? b.userName.trim() : '',
+          lang: reqLang,
+        })
         pet().config.patch({ onboarded: true })
         ag().personaChanged()
         send(res, 200, r)

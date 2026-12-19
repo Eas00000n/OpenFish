@@ -599,7 +599,18 @@ html[data-shell="mobile"] body {
     grid-template-columns: minmax(0, 1fr);
   }
   .themes {
+    width: 100%;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .theme-card,
+  .theme-prev,
+  .split {
+    width: 100%;
+    min-width: 0;
+  }
+  .theme-card {
+    align-items: stretch;
   }
   .choice-grid.three {
     grid-template-columns: minmax(0, 1fr);

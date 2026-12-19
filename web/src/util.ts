@@ -20,8 +20,14 @@ export function avatarUrl(p: PetProfile | null): string {
   if (!a) return '/art/avatar.webp'
   return isUrl(a) ? a : ''
 }
-/** The room art shows the whale girl; other creatures live in the empty room. */
-export const isWhale = (p: PetProfile | null) => !!avatarUrl(p)
+const WHALE_SPECIES = /^(dafeifish|大肥鱼|大肥魚|big fat fish|whale|whale girl|鲸鱼女孩|ビッグファットフィッシュ|おデブ魚)$/i
+/** The room art shows the illustrated whale girl; custom characters do not use her room art. */
+export const isWhale = (p: PetProfile | null) => {
+  if (!p) return true
+  const sp = (p.species ?? '').trim()
+  if (sp && !WHALE_SPECIES.test(sp)) return false
+  return !!avatarUrl(p)
+}
 export const petName = (p: PetProfile | null) => p?.name || t('大肥鱼')
 
 // ---------- time (in the page language) ----------

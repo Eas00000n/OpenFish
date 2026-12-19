@@ -11,12 +11,13 @@ import type {
 import type { AvatarOption, Boot, ComputerStatus } from '../api.ts'
 import { resolveLang } from '../../../src/i18n/index.ts'
 import { t, tk, uiLang } from '../i18n.ts'
-import { externalFetch } from './bridge.ts'
+import { externalFetch, getMobileMode, isMobileApp, sendMobileNotification } from './bridge.ts'
 
 const STATE_KEY = 'openfish:sa:state:v1'
 const FILES_KEY = 'openfish:sa:files:v1'
 const MAX_STORED_FILES = 24
-const SERVER_VERSION = '0.4.0-mobile'
+const MAX_PETS = 12
+const SERVER_VERSION = '0.5.0-mobile'
 
 // ---------- IDs, dates & small pure helpers ----------
 const uid = (prefix = '') =>
@@ -134,6 +135,7 @@ export function createStandaloneEventSource(): EventSource {
     for (const fn of openListeners) { try { fn(ev) } catch { /* ignore */ } }
   })
 
+  ensureStandaloneProactiveTimer()
   return target as EventSource
 }
 
@@ -407,11 +409,12 @@ export function getQuestions(lang: Lang): OnboardingQuestion[] {
     },
     {
       id: 'species',
-      title: L('你想养什么？', '你想養什麼？', 'Who would you like to raise?', 'どんな子を育てたい？')[lang],
+      title: L('她是什么样的伙伴？', '她是什麼樣的夥伴？', 'Who would you like to meet?', 'どんなパートナーがいい？')[lang],
       type: 'single',
       optional: true,
       default: 'dafeifish',
-      hint: L('选「自己写」的话，把你想养的生物写进去就行', '選「自己寫」的話，把你想養的生物寫進去就行', 'Pick "Write your own" to hatch any creature you like', '「自分で書く」を選ぶと好きな生き物にできます')[lang],
+      hint: L('选「自己写」的话，写你想要的角色或伙伴类型就行', '選「自己寫」的話，寫你想要的角色或夥伴類型就行', 'Pick "Write your own" to describe any character or companion archetype you like', '「自分で書く」を選ぶと好きなキャラ設定やタイプを自由に書けます')[lang],
+      placeholder: L('比如：猫娘、傲娇青梅竹马、温柔学姐、毒舌女仆', '例如：貓娘、傲嬌青梅竹馬、溫柔學姊、毒舌女僕', 'e.g. catgirl, tsundere childhood friend, gentle senpai, sharp-tongued maid', '例：猫耳メイド、ツンデレ幼なじみ、優しい先輩、毒舌メイド')[lang],
       options: [
         {
           value: 'dafeifish',
@@ -423,7 +426,7 @@ export function getQuestions(lang: Lang): OnboardingQuestion[] {
           value: 'custom',
           emoji: '✏️',
           label: L('自己写', '自己寫', 'Write your own', '自分で書く')[lang],
-          desc: L('比如：企鹅、小恐龙、蘑菇精', '例如：企鵝、小恐龍、蘑菇精', 'e.g. penguin, baby dino, mushroom sprite', '例：ペンギン、ちび恐竜、きのこ妖精')[lang],
+          desc: L('比如：猫娘、傲娇青梅竹马、温柔学姐、毒舌女仆', '例如：貓娘、傲嬌青梅竹馬、溫柔學姊、毒舌女僕', 'e.g. catgirl, tsundere childhood friend, gentle senpai, sharp-tongued maid', '例：猫耳メイド、ツンデレ幼なじみ、優しい先輩、毒舌メイド')[lang],
         },
       ],
     },
@@ -655,6 +658,7 @@ interface StoredPet {
   compactions: number
   cacheHitsRecent: { prompt: number; hit: number }[]
   tokensTotal: number
+  proactiveHistory?: { ts: number; status: 'sent' | 'skip' | 'fail'; reason: string }[]
 }
 
 interface StoredRoom {
@@ -750,6 +754,7 @@ function createEmptyPet(id: string, order: number, lang: Lang): StoredPet {
     compactions: 0,
     cacheHitsRecent: [],
     tokensTotal: 0,
+    proactiveHistory: [],
   }
 }
 
@@ -821,6 +826,10 @@ function getState(): StoredState {
   loaded.skills ??= { 'openfish-help': true, 'daily-companion': true, 'memory-keeper': true }
   loaded.tokenStats ??= { countedFrom: today, first: '', byPetDay: {}, byPetKind: {}, deletedPets: {} }
   loaded.weather ??= { place: null, now: null }
+  Object.values(loaded.pets).forEach((p, idx) => {
+    if (!Number.isFinite(p.order)) p.order = idx
+    p.proactiveHistory ??= []
+  })
   memState = loaded
   return memState
 }
@@ -832,9 +841,19 @@ function saveState(): void {
   } catch { /* quota full: keep in memory */ }
 }
 
+function defaultPetId(): string {
+  const s = getState()
+  if (s.pets.main) return 'main'
+  const first = Object.values(s.pets).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt - b.createdAt)[0]
+  if (first) return first.id
+  const created = createEmptyPet('main', 0, resolveLang(uiLang()))
+  s.pets.main = created
+  return 'main'
+}
+
 function getPet(petId?: string | null): StoredPet {
   const s = getState()
-  const id = petId || 'main'
+  const id = petId || defaultPetId()
   const p = s.pets[id]
   if (!p) throw httpErr(404, t('没有这条鱼，可能已经送走了'))
   return p
@@ -1175,7 +1194,7 @@ function buildPersona(pet: StoredPet, answers: Record<string, unknown>): { profi
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 
   const rawSpecies = str(answers.species) || 'dafeifish'
-  const customSpecies = rawSpecies === 'custom' ? str(answers.speciesCustom).slice(0, 16) : ''
+  const customSpecies = rawSpecies === 'custom' ? str(answers.speciesCustom).slice(0, 24) : ''
   const isWhale = rawSpecies === 'dafeifish' || (rawSpecies === 'custom' && !customSpecies)
   pet.isWhale = isWhale
 
@@ -1183,7 +1202,7 @@ function buildPersona(pet: StoredPet, answers: Record<string, unknown>): { profi
   const species = isWhale ? defaultSpeciesName : customSpecies || rawSpecies
   const defaultPetName = isWhale
     ? L('大肥鱼', '大肥魚', 'Feiyu', 'ふぇいゆー')[lang]
-    : (lang === 'en' ? `Little ${species}` : lang === 'ja' ? `ちび${species}` : `小${species}`)
+    : (lang === 'en' || lang === 'ja' ? species : (species.length <= 2 ? `小${species}` : species))
   const name = str(answers.name).slice(0, 16) || defaultPetName
   const userName = str(answers.userName).slice(0, 16)
 
@@ -1236,7 +1255,7 @@ function buildPersona(pet: StoredPet, answers: Record<string, unknown>): { profi
   const profile: PetProfile = {
     name,
     species,
-    avatar: isWhale ? '/art/avatar.webp' : '🐣',
+    avatar: isWhale ? '/art/avatar.webp' : '✨',
     tagline,
     userName,
     bornAt: Date.now(),
@@ -1292,7 +1311,7 @@ function renderLocalizedPersona(p: {
     }
     const being = p.isWhale
       ? 'a petite whale girl with small whale-fin ears and a little tail fin, living a cozy everyday life'
-      : `a ${p.species} girl keeping some cute ${p.species} traits while living an everyday human-like life`
+      : `a ${p.species} with a vivid personality, living an everyday life as a real companion`
     return [
       `You are "${p.name}", ${being}. ${relMap[p.relation] ?? relMap.friend}`,
       `You two chat on OpenFish on a phone. You have your own daily life — eating, sleeping, daydreaming, enjoying hobbies — chatting is part of your day, not your entire existence.`,
@@ -1331,7 +1350,7 @@ function renderLocalizedPersona(p: {
     }
     const being = p.isWhale
       ? '小さなクジラヒレの耳と尻尾があるクジラの女の子。普段はふつうの女の子みたいに部屋で暮らしている'
-      : `${p.species}の特徴や習性を少し残した女の子。普段はふつうの女の子みたいに暮らしている`
+      : `${p.species}として自分らしい毎日を過ごしているパートナー`
     return [
       `あなたは「${p.name}」、${being}。${relMap[p.relation] ?? relMap.friend}`,
       'OpenFish というアプリでチャットしています。ごはんを食べたり寝たり遊んだり、自分なりの毎日を過ごしています。',
@@ -1381,8 +1400,8 @@ function renderLocalizedPersona(p: {
       ? '一隻鯨魚女孩，個子小小的，頭兩側有一對鯨鰭形狀的耳朵，身後有一條小小的鯨魚尾鰭，平時像普通女孩子一樣過日子'
       : '一只鲸鱼女孩，个子小小的，头两侧有一对鲸鳍形状的耳朵，身后有一条小小的鲸鱼尾鳍，平时像普通女孩子一样过日子')
     : (tw
-      ? `一隻${p.species}女孩，保留著一點${p.species}的可愛習性，平時像普通女孩子一樣過日子`
-      : `一只${p.species}女孩，保留着一点${p.species}的可爱习性，平时像普通女孩子一样过日子`)
+      ? `一位${p.species}，有著鮮明的個人特點，平時像真實的陪伴夥伴一樣過日子`
+      : `一位${p.species}，有着鲜明的个人特点，平时像真实的陪伴伙伴一样过日子`)
 
   return [
     `你是「${p.name}」，${being}。${relMap[p.relation] ?? relMap.friend}`,
@@ -1870,6 +1889,7 @@ async function runPetTurn(pet: StoredPet): Promise<void> {
         turnId,
       }
       pet.messages.push(msg)
+      pet.unread = (pet.unread || 0) + 1
       saveState()
       emitStandaloneEvent({ type: 'message', petId: pet.id, message: msg })
     }
@@ -1923,6 +1943,461 @@ function maybeExtractQuickMemory(pet: StoredPet): void {
       break
     }
   }
+}
+
+// ---------- Standalone Proactive Message Timer + Android Native Notification ----------
+const MIN_MS = 60_000
+const HOUR_MS = 60 * MIN_MS
+const DAY_MS = 24 * HOUR_MS
+const PROACTIVE_LEVELS: Record<'low' | 'normal' | 'high', { cap: number; quiet: number; gap: number }> = {
+  low: { cap: 1, quiet: 10 * HOUR_MS, gap: 20 * HOUR_MS },
+  normal: { cap: 2, quiet: 5 * HOUR_MS, gap: 6 * HOUR_MS },
+  high: { cap: 4, quiet: 150 * MIN_MS, gap: 3 * HOUR_MS },
+}
+
+let proactiveTimerStarted = false
+let proactiveInFlight = false
+let lastGlobalProactiveAt = 0
+
+function startOfTodayMs(nowMs = Date.now()): number {
+  const d = new Date(nowMs)
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
+}
+
+function unansweredProactiveCount(history: { ts: number; status: string }[], lastUserTs: number): number {
+  let n = 0
+  for (const h of [...history].sort((a, b) => b.ts - a.ts)) {
+    if (h.status !== 'sent') continue
+    if (h.ts <= lastUserTs) break
+    n++
+  }
+  return n
+}
+
+function mayRunProactive(pet: StoredPet, nowMs: number): boolean {
+  if (!pet.onboarded || !pet.profile) return false
+  const level = pet.human.proactive
+  if (level === 'off' || !(level in PROACTIVE_LEVELS)) return false
+  if (activeTurns.has(pet.id)) return false
+  if (!hasApiKey(effectiveConfigForPet(pet))) return false
+  const nowDate = new Date(nowMs)
+  if (isAsleepNow(pet, nowDate)) return false
+  if (pet.human.respectSleep) {
+    const h = nowDate.getHours()
+    if (h < 8 || h >= 23) return false
+  }
+  const cfg = PROACTIVE_LEVELS[level]
+  const hist = pet.proactiveHistory ?? []
+  const sent = hist.filter(h => h.status === 'sent')
+  const dayStart = startOfTodayMs(nowMs)
+  if (sent.filter(h => h.ts >= dayStart).length >= cfg.cap) return false
+  const lastTry = Math.max(0, ...hist.map(h => h.ts))
+  if (nowMs - lastTry < 90 * MIN_MS) return false
+
+  let lastUserTs = 0
+  let lastPetTs = 0
+  for (let i = pet.messages.length - 1; i >= 0; i--) {
+    const m = pet.messages[i]
+    if (!lastUserTs && m.role === 'user') lastUserTs = m.ts
+    if (!lastPetTs && m.role === 'pet') lastPetTs = m.ts
+    if (lastUserTs && lastPetTs) break
+  }
+  const lastTalk = Math.max(lastUserTs, lastPetTs, pet.createdAt)
+  if (nowMs - lastTalk < cfg.quiet) return false
+
+  const streak = unansweredProactiveCount(hist, lastUserTs)
+  if (streak >= 4) return false
+  const lastSent = Math.max(0, ...sent.map(h => h.ts))
+  if (lastSent && nowMs - lastSent < cfg.gap * (2 ** streak)) return false
+  if (streak >= 2 && lastSent && nowMs - lastSent < 3 * DAY_MS) return false
+  return true
+}
+
+function buildProactiveInstruction(pet: StoredPet, nowMs: number): { reason: string; instruction: string } {
+  const lang = pet.lang
+  const U = pet.profile?.userName || L('对方', '對方', 'them', '相手')[lang]
+  const st = statusOfPet(pet)
+  const tail = L(
+    `这是你自己主动发的消息，不是在回复谁。一两条短消息就够了，用你平时的口气；不要解释为什么来找${U}，不提提醒、记忆、系统这些词；${U}之前没回你也别提。要是现在没什么自然想说的，就只回 SKIP。`,
+    `這是你自己主動發的訊息，不是在回覆誰。一兩則短訊息就夠了，用你平時的口氣；不要解釋為什麼來找${U}，不提提醒、記憶、系統這些詞；${U}之前沒回你也別提。要是現在沒什麼自然想說的，就只回 SKIP。`,
+    `This is a spontaneous message you are sending first (not replying). Send 1–2 short casual bubbles in your own voice; never mention reminders, memory, or systems, and never complain about silence. If nothing feels natural right now, reply ONLY: SKIP`,
+    `これはあなたから自分発で送るメッセージです。普段の口調で1〜2通の短いメッセージにしてください。リマインダーや記憶・システムという言葉は出さず、返信がなかったことにも触れないでください。今自然に話すことがなければ SKIP とだけ返してください。`,
+  )[lang]
+
+  if (pet.fullness <= 25) {
+    const body = L(
+      `你有点饿了（饱食度约 ${Math.round(pet.fullness)}），随口跟${U}撒个娇或者聊起想吃的东西。`,
+      `你有點餓了（飽食度約 ${Math.round(pet.fullness)}），隨口跟${U}撒個嬌或者聊起想吃的東西。`,
+      `You're getting hungry (fullness ~${Math.round(pet.fullness)}). Casually mention it or ask what they're eating.`,
+      `ちょっとお腹がすいてきた（満腹度 ${Math.round(pet.fullness)} くらい）。さりげなく食べたいものの話を振ってみて。`,
+    )[lang]
+    return { reason: 'hungry', instruction: `${body}${tail}` }
+  }
+
+  const recentMem = pet.memories.find(m => nowMs - m.createdAt < 7 * DAY_MS && m.importance >= 6)
+  if (recentMem && Math.random() < 0.45) {
+    const body = L(
+      `最近聊天里${U}说过：${recentMem.text}。可以顺口聊聊你的想法或关心一句。`,
+      `最近聊天裡${U}說過：${recentMem.text}。可以順口聊聊你的想法或關心一句。`,
+      `${U} recently mentioned: "${recentMem.text}". Casually follow up or share a quick thought about it.`,
+      `最近の会話で${U}が「${recentMem.text}」と言っていた。自然にちょっとした感想や近況を聞いてみて。`,
+    )[lang]
+    return { reason: 'topic', instruction: `${body}${tail}` }
+  }
+
+  const body = L(
+    `你正在「${st.text}」，突然想到${U}了，随手发一句你在干嘛或者问问${U}在忙什么。`,
+    `你正在「${st.text}」，突然想到${U}了，隨手發一句你在做什麼或者問問${U}在忙什麼。`,
+    `You're currently ${st.text} and thought of ${U}. Drop a casual note about what you're up to or check in.`,
+    `今「${st.text}」をしていて、ふと${U}を思い出した。今の様子を一言シェアするか、何してるか軽く聞いてみて。`,
+  )[lang]
+  return { reason: 'random', instruction: `${body}${tail}` }
+}
+
+async function runProactiveForPet(pet: StoredPet): Promise<boolean> {
+  const s = getState()
+  const nowMs = Date.now()
+  pet.proactiveHistory ??= []
+  const { reason, instruction } = buildProactiveInstruction(pet, nowMs)
+  const tg = resolveTargetForPet(pet)
+  const recent = pet.messages.slice(-14)
+  const history: { role: 'user' | 'assistant'; text: string }[] = recent.map(m => ({
+    role: m.role === 'user' ? 'user' : 'assistant',
+    text: m.text || (m.sticker ? `[${m.sticker}]` : '…'),
+  }))
+  history.push({ role: 'user', text: `${instruction}${buildNowNote(pet)}` })
+
+  try {
+    const res = await callLlm(tg, buildSystemForPet(pet), history, undefined, 400)
+    recordTokens(pet, 'chat', res.usage)
+    const shaped = shapeReply(res.text, pet.human.typingSpeed, false)
+    if (!shaped.bubbles.length) {
+      pet.proactiveHistory.push({ ts: Date.now(), status: 'skip', reason })
+      if (pet.proactiveHistory.length > 30) pet.proactiveHistory = pet.proactiveHistory.slice(-30)
+      saveState()
+      return false
+    }
+
+    const turnId = uid('pro-')
+    const bubbles = shaped.bubbles.slice(0, 2)
+    for (const b of bubbles) {
+      const msg: ChatMessage = {
+        id: uid('m-'),
+        role: 'pet',
+        text: b.text,
+        images: [],
+        ...(b.sticker ? { sticker: b.sticker } : {}),
+        ts: Date.now(),
+        turnId,
+      }
+      pet.messages.push(msg)
+      pet.unread = (pet.unread || 0) + 1
+      emitStandaloneEvent({ type: 'message', petId: pet.id, message: msg })
+    }
+    pet.proactiveHistory.push({ ts: Date.now(), status: 'sent', reason })
+    if (pet.proactiveHistory.length > 30) pet.proactiveHistory = pet.proactiveHistory.slice(-30)
+    saveState()
+
+    emitStandaloneEvent({ type: 'status', petId: pet.id, status: statusOfPet(pet) })
+    emitStandaloneEvent({ type: 'context', petId: pet.id, context: contextOfPet(pet) })
+    emitStandaloneEvent({ type: 'pets', pets: listPetSummaries() })
+
+    if (s.config.ui.notifications && !pet.muted) {
+      const petName = pet.profile?.name || t('大肥鱼')
+      const notifyBody = bubbles.map(b => b.text).filter(Boolean).join(' ') || t('[表情]')
+      void sendMobileNotification(petName, notifyBody, { tag: `openfish-proactive-${pet.id}` })
+    }
+    return true
+  } catch {
+    pet.proactiveHistory.push({ ts: Date.now(), status: 'fail', reason })
+    if (pet.proactiveHistory.length > 30) pet.proactiveHistory = pet.proactiveHistory.slice(-30)
+    saveState()
+    return false
+  }
+}
+
+async function tickStandaloneProactive(): Promise<void> {
+  if (typeof window === 'undefined' || !isMobileApp() || getMobileMode() !== 'standalone') return
+  if (proactiveInFlight) return
+  const nowMs = Date.now()
+  if (lastGlobalProactiveAt && nowMs - lastGlobalProactiveAt < 30 * MIN_MS) return
+
+  const s = getState()
+  const candidates = Object.values(s.pets).filter(p => mayRunProactive(p, nowMs))
+  if (!candidates.length) return
+
+  const chosen = candidates[Math.floor(Math.random() * candidates.length)]
+  proactiveInFlight = true
+  try {
+    const sent = await runProactiveForPet(chosen)
+    if (sent) lastGlobalProactiveAt = Date.now()
+  } finally {
+    proactiveInFlight = false
+  }
+}
+
+function ensureStandaloneProactiveTimer(): void {
+  if (proactiveTimerStarted || typeof window === 'undefined') return
+  proactiveTimerStarted = true
+  setInterval(() => {
+    void tickStandaloneProactive()
+  }, 2 * MIN_MS)
+  let hiddenSince = 0
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      hiddenSince = Date.now()
+    } else if (hiddenSince && Date.now() - hiddenSince > 60_000) {
+      hiddenSince = 0
+      setTimeout(() => { void tickStandaloneProactive() }, 3_000)
+    }
+  })
+}
+
+// ---------- Standalone Onboarding Import (Migrate Companion + Memories) ----------
+const VALID_MEMORY_KINDS = new Set<MemoryKind>(['profile', 'preference', 'event', 'relationship', 'promise', 'self', 'skill'])
+
+function guessMemoryKind(text: string): MemoryKind {
+  if (/(?:约定|答应|以后一起|别忘了|记住|promise|plan to|約束)/i.test(text)) return 'promise'
+  if (/(?:喜欢|最爱|讨厌|不吃|过敏|偏好|love|hate|prefer|favorite|好き|苦手)/i.test(text)) return 'preference'
+  if (/(?:关系|恋人|朋友|青梅|室友|主人|partner|friend|relationship|恋人|関係)/i.test(text)) return 'relationship'
+  if (/(?:名叫|我叫|生日|职业|住在|年龄|birthday|lives in|job|名前|誕生日)/i.test(text)) return 'profile'
+  if (/(?:擅长|会写|技能|skill|good at|得意)/i.test(text)) return 'skill'
+  return 'event'
+}
+
+function parseFallbackMemories(rawMemory: string): { kind: MemoryKind; text: string; importance: number }[] {
+  const cleaned = rawMemory.replace(/\r\n/g, '\n').trim()
+  if (!cleaned) return []
+  const chunks: string[] = []
+  for (const para of cleaned.split(/\n{2,}/)) {
+    const lines = para.split('\n').map(l => l.trim()).filter(Boolean)
+    const looksBulleted = lines.length > 1 && lines.some(l => /^(?:[-*•·▪▸]|\d+[.)、）])\s*/.test(l))
+    if (looksBulleted) {
+      for (const l of lines) {
+        const item = l.replace(/^(?:[-*•·▪▸]|\d+[.)、）])\s*/, '').trim()
+        if (item.length >= 2) chunks.push(item)
+      }
+    } else {
+      const joined = lines.join(' ').trim()
+      if (joined.length > 260) {
+        const sentences = joined.match(/[^。！？!?\n]+[。！？!?…]*/g)?.map(x => x.trim()).filter(Boolean) ?? [joined]
+        let buf = ''
+        for (const sent of sentences) {
+          if (buf && buf.length + sent.length > 220) {
+            chunks.push(buf.trim())
+            buf = sent
+          } else {
+            buf = buf ? `${buf} ${sent}` : sent
+          }
+        }
+        if (buf.trim()) chunks.push(buf.trim())
+      } else if (joined.length >= 2) {
+        chunks.push(joined)
+      }
+    }
+  }
+  const seen = new Set<string>()
+  const out: { kind: MemoryKind; text: string; importance: number }[] = []
+  for (const c of chunks) {
+    const text = c.slice(0, 260).trim()
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    out.push({ kind: guessMemoryKind(text), text, importance: 7 })
+    if (out.length >= 60) break
+  }
+  return out
+}
+
+function extractFallbackName(persona: string, lang: Lang, mentionsWhale: boolean): string {
+  const patterns = [
+    /(?:你是|你叫|名字[是叫：:]\s*|角色名[：:]\s*)[「"“『]?([^\n「」"“”『』，。,、\s]{1,16})[」"”』]?/,
+    /(?:you are|your name is|character name\s*[:=])\s*["']?([A-Za-z][A-Za-z0-9 _-]{0,18})["']?/i,
+    /(?:あなたは|名前は)[「『]?([^\n「」『」、。\s]{1,16})[」』]?/,
+  ]
+  for (const re of patterns) {
+    const m = persona.match(re)
+    if (m?.[1]?.trim()) return m[1].trim().slice(0, 16)
+  }
+  return mentionsWhale
+    ? L('大肥鱼', '大肥魚', 'Feiyu', 'ふぇいゆー')[lang]
+    : L('小伴', '小伴', 'Companion', 'パートナー')[lang]
+}
+
+function extractJsonObject(raw: string): Record<string, unknown> | null {
+  let cleaned = (raw ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  if (fenced?.[1]) cleaned = fenced[1].trim()
+  const start = cleaned.indexOf('{')
+  const end = cleaned.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  try {
+    const parsed = JSON.parse(cleaned.slice(start, end + 1))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+async function handleStandaloneOnboardingImport(p: StoredPet, b: any): Promise<{ profile: PetProfile; intro: string; importedMemories: number }> {
+  const s = getState()
+  const persona = typeof b?.persona === 'string' ? b.persona.trim() : ''
+  if (!persona) throw httpErr(400, t('人设内容不能是空的'))
+  const rawMemory = typeof b?.rawMemory === 'string' ? b.rawMemory.trim() : ''
+  const givenName = typeof b?.name === 'string' ? b.name.trim().slice(0, 24) : ''
+  const givenUserName = typeof b?.userName === 'string' ? b.userName.trim().slice(0, 24) : ''
+  if (typeof b?.lang === 'string' && b.lang) {
+    p.lang = resolveLang(b.lang)
+    p.langChosen = true
+  } else if (!p.langChosen) {
+    p.lang = uiLang()
+  }
+  const lang = p.lang
+  const mentionsWhale = /大肥鱼|大肥魚|鲸鱼女孩|鯨魚女孩|dafeifish|whale\s*girl/i.test(persona)
+
+  const fallbackName = givenName || extractFallbackName(persona, lang, mentionsWhale)
+  const fallbackUserName = givenUserName
+  const fallbackSpecies = mentionsWhale
+    ? 'dafeifish'
+    : L('伙伴', '夥伴', 'companion', 'パートナー')[lang]
+  const fallbackTagline = L(
+    '带着过往记忆重逢的伙伴',
+    '帶著過往記憶重逢的夥伴',
+    'Reunited with all our memories',
+    'これまでの記憶を抱えて再会したパートナー',
+  )[lang]
+
+  let extracted: Record<string, unknown> | null = null
+  const effCfg = effectiveConfigForPet(p)
+  if (hasApiKey(effCfg)) {
+    try {
+      const tg = resolveTargetForPet(p)
+      const preset = presetOf(tg.providerId)
+      const extractTarget: LlmTarget = {
+        ...tg,
+        thinking: preset?.thinking?.includes('off') ? 'off' : tg.thinking,
+      }
+      const sys = [
+        'You help migrate an existing AI companion persona and her memories into OpenFish.',
+        'Read the user-supplied persona and raw memory notes, then return STRICT JSON ONLY (no extra text) with this exact shape:',
+        '{',
+        '  "name": "character name (<=16 chars)",',
+        '  "userName": "how she addresses the user (<=16 chars, empty string if unknown)",',
+        '  "tagline": "short warm one-line bio (<=32 chars)",',
+        '  "species": "character archetype/species (<=16 chars)",',
+        '  "memories": [ { "kind": "profile|preference|event|relationship|promise|self|skill", "text": "concise factual memory", "importance": 1-10 } ],',
+        '  "intro": "a warm, natural reunion greeting (1-2 casual sentences) spoken in-character"',
+        '}',
+        `Rules: keep the language consistent with ${lang}. Preserve EVERY distinct fact, preference, event, or promise from rawMemory in memories (do not drop memories).`,
+      ].join('\n')
+      const userText = [
+        `[Persona]\n${persona.slice(0, 12_000)}`,
+        givenName ? `[Preferred Name] ${givenName}` : '',
+        givenUserName ? `[User Name] ${givenUserName}` : '',
+        rawMemory ? `[Raw Memories]\n${rawMemory.slice(0, 20_000)}` : '',
+      ].filter(Boolean).join('\n\n')
+      const res = await callLlm(extractTarget, sys, [{ role: 'user', text: userText }], undefined, 1600)
+      recordTokens(p, 'memory', res.usage)
+      extracted = extractJsonObject(res.text)
+    } catch {
+      extracted = null
+    }
+  }
+
+  const pickStr = (v: unknown, maxLen: number) => (typeof v === 'string' ? v.trim().slice(0, maxLen) : '')
+  const name = givenName || pickStr(extracted?.name, 24) || fallbackName
+  const userName = givenUserName || pickStr(extracted?.userName, 24) || fallbackUserName
+  const species = mentionsWhale ? 'dafeifish' : (pickStr(extracted?.species, 24) || fallbackSpecies)
+  const tagline = pickStr(extracted?.tagline, 60) || fallbackTagline
+  const fallbackIntro = L(
+    `${userName ? `${userName}，` : ''}好久不见……我带着以前的记忆回来啦。我是${name}，以后继续在一起吧`,
+    `${userName ? `${userName}，` : ''}好久不見……我帶著以前的記憶回來啦。我是${name}，以後繼續在一起吧`,
+    `${userName ? `${userName}, ` : ''}I'm back—with all our memories intact. It's me, ${name}. Let's pick up right where we left off.`,
+    `${userName ? `${userName}、` : ''}ただいま……前の記憶もちゃんと持ってきたよ。${name}だよ、これからもよろしくね`,
+  )[lang]
+  const intro = pickStr(extracted?.intro, 400) || fallbackIntro
+
+  const parsedMems: { kind: MemoryKind; text: string; importance: number }[] = []
+  if (Array.isArray(extracted?.memories)) {
+    for (const rawItem of extracted.memories) {
+      if (!rawItem || typeof rawItem !== 'object') continue
+      const item = rawItem as Record<string, unknown>
+      const text = typeof item.text === 'string' ? item.text.trim().slice(0, 280) : ''
+      if (!text) continue
+      const kind: MemoryKind = typeof item.kind === 'string' && VALID_MEMORY_KINDS.has(item.kind as MemoryKind)
+        ? (item.kind as MemoryKind)
+        : guessMemoryKind(text)
+      const impRaw = Number(item.importance)
+      const importance = Number.isFinite(impRaw) ? Math.max(1, Math.min(10, Math.round(impRaw))) : 7
+      parsedMems.push({ kind, text, importance })
+    }
+  }
+  const finalMems = parsedMems.length > 0 ? parsedMems : (rawMemory ? parseFallbackMemories(rawMemory) : [])
+
+  p.isWhale = mentionsWhale
+  p.persona = persona
+  p.profile = {
+    name,
+    species,
+    avatar: mentionsWhale ? '/art/avatar.webp' : '✨',
+    tagline,
+    userName,
+    bornAt: Date.now(),
+  }
+  p.onboarded = true
+  p.energy = 84
+  p.fullness = 78
+  p.closeness = 68
+  p.lastBodyTick = Date.now()
+  p.todayEvents = []
+  ensureTodayTimeline(p)
+  if (p.id === 'main') s.config.onboarded = true
+
+  let importedMemories = 0
+  const addedItems: MemoryItem[] = []
+  for (const m of finalMems) {
+    if (p.memories.some(existing => existing.text === m.text)) continue
+    const memItem: MemoryItem = {
+      id: uid('mem-'),
+      kind: m.kind,
+      text: m.text,
+      importance: m.importance,
+      confidence: 0.95,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      pinned: false,
+      source: [],
+    }
+    p.memories.push(memItem)
+    addedItems.push(memItem)
+    importedMemories++
+  }
+
+  const greetMsg: ChatMessage = {
+    id: uid('m-'),
+    role: 'pet',
+    text: intro,
+    images: [],
+    ts: Date.now(),
+    turnId: uid('turn-'),
+  }
+  p.messages.push(greetMsg)
+  saveState()
+
+  const st = statusOfPet(p)
+  const ctx = contextOfPet(p)
+  const petsList = listPetSummaries()
+  queueMicrotask(() => {
+    for (const memItem of addedItems) {
+      emitStandaloneEvent({ type: 'memory', petId: p.id, op: 'add', memory: memItem })
+    }
+    emitStandaloneEvent({ type: 'message', petId: p.id, message: greetMsg })
+    emitStandaloneEvent({ type: 'status', petId: p.id, status: st })
+    emitStandaloneEvent({ type: 'context', petId: p.id, context: ctx })
+    emitStandaloneEvent({ type: 'pets', pets: petsList })
+  })
+
+  return { profile: p.profile, intro, importedMemories }
 }
 
 // ---------- Group Room Turn Runner ----------
@@ -2050,7 +2525,7 @@ async function refreshStandaloneWeather(force = false): Promise<WeatherInfo> {
   }
   saveState()
   const info = getWeatherInfo()
-  emitStandaloneEvent({ type: 'weather', petId: 'main', weather: info })
+  emitStandaloneEvent({ type: 'weather', petId: defaultPetId(), weather: info })
   for (const pet of Object.values(s.pets)) {
     if (pet.onboarded) {
       emitStandaloneEvent({ type: 'wardrobe', petId: pet.id, wardrobe: wardrobeStateForPet(pet, uiLang()) })
@@ -2475,6 +2950,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
 
     // ---- Boot ----
     if (path === '/api/boot' && method === 'GET') {
+      ensureStandaloneProactiveTimer()
       const p = pet()
       const eff = effectiveConfigForPet(p)
       const langPref = s.config.ui.language
@@ -2501,11 +2977,17 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       return jsonResponse(listPetSummaries())
     }
     if (path === '/api/pets' && method === 'POST') {
+      if (Object.keys(s.pets).length >= MAX_PETS) {
+        throw httpErr(400, t('最多同时养 {n} 条，先送走一条再来吧', { n: MAX_PETS }))
+      }
       const b = await parseJsonBody(init)
       const lang: Lang = b.lang ? resolveLang(b.lang) : uiLang()
       const id = uid('pet-')
-      const maxOrder = Math.max(0, ...Object.values(s.pets).map(x => x.order))
+      const maxOrder = Math.max(-1, ...Object.values(s.pets).map(x => Number.isFinite(x.order) ? x.order : 0))
       const created = createEmptyPet(id, maxOrder + 1, lang)
+      if (b.lang) created.langChosen = true
+      created.human = { ...s.config.human }
+      created.contextCfg = { ...s.config.context }
       s.pets[id] = created
       saveState()
       const list = listPetSummaries()
@@ -2518,12 +3000,20 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       if (seg[3] === 'read' && method === 'POST') {
         target.unread = 0
         saveState()
+        emitStandaloneEvent({ type: 'pets', pets: listPetSummaries() })
         return jsonResponse(summaryOfPet(target))
       }
       if (!seg[3] && method === 'PATCH') {
         const b = await parseJsonBody(init)
         if (typeof b.muted === 'boolean') target.muted = b.muted
-        if (typeof b.order === 'number') target.order = b.order
+        if (typeof b.order === 'number' && Number.isFinite(b.order)) {
+          const orderedIds = Object.values(s.pets)
+            .sort((a, b2) => (a.order ?? 0) - (b2.order ?? 0) || a.createdAt - b2.createdAt)
+            .map(x => x.id)
+            .filter(x => x !== pid)
+          orderedIds.splice(Math.max(0, Math.min(orderedIds.length, Math.round(b.order))), 0, pid)
+          orderedIds.forEach((id2, i) => { s.pets[id2].order = i })
+        }
         if (typeof b.lang === 'string') { target.lang = resolveLang(b.lang); target.langChosen = true }
         if ('provider' in b) target.petProvider = b.provider ?? null
         if (typeof b.name === 'string' && b.name.trim() && target.profile) {
@@ -2551,12 +3041,17 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
           }
         }
         delete s.pets[pid]
+        let roomsTouched = false
         for (const rm of Object.values(s.rooms)) {
-          rm.room.members = rm.room.members.filter(m => m !== pid)
+          if (rm.room.members.includes(pid)) {
+            rm.room.members = rm.room.members.filter(m => m !== pid)
+            roomsTouched = true
+          }
         }
         saveState()
         const pets = listPetSummaries()
         emitStandaloneEvent({ type: 'pets', pets })
+        if (roomsTouched) emitStandaloneEvent({ type: 'rooms', rooms: Object.values(s.rooms).map(r => r.room) })
         return jsonResponse({ ok: true, pets })
       }
     }
@@ -2687,6 +3182,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
         turnId: uid('turn-'),
       }
       p.messages.push(msg)
+      p.unread = 0
       saveState()
       emitStandaloneEvent({ type: 'message', petId: p.id, message: msg })
       void runPetTurn(p)
@@ -2732,8 +3228,9 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       ensureTodayTimeline(p)
       if (p.id === 'main') s.config.onboarded = true
 
+      let greetMsg: ChatMessage | null = null
       if (intro) {
-        const greetMsg: ChatMessage = {
+        greetMsg = {
           id: uid('m-'),
           role: 'pet',
           text: intro,
@@ -2743,13 +3240,21 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
           turnId: uid('turn-'),
         }
         p.messages.push(greetMsg)
-        queueMicrotask(() => {
-          emitStandaloneEvent({ type: 'message', petId: p.id, message: greetMsg })
-          emitStandaloneEvent({ type: 'pets', pets: listPetSummaries() })
-        })
       }
       saveState()
+      const st = statusOfPet(p)
+      const petsList = listPetSummaries()
+      queueMicrotask(() => {
+        if (greetMsg) emitStandaloneEvent({ type: 'message', petId: p.id, message: greetMsg })
+        emitStandaloneEvent({ type: 'status', petId: p.id, status: st })
+        emitStandaloneEvent({ type: 'pets', pets: petsList })
+      })
       return jsonResponse({ profile, intro })
+    }
+    if (path === '/api/onboarding/import' && method === 'POST') {
+      const p = pet()
+      const b = await parseJsonBody(init)
+      return jsonResponse(await handleStandaloneOnboardingImport(p, b))
     }
 
     // ---- Persona & Knowledge ----
@@ -3232,7 +3737,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
         s.weather = { place: null, now: null }
         saveState()
         const info = getWeatherInfo()
-        emitStandaloneEvent({ type: 'weather', petId: 'main', weather: info })
+        emitStandaloneEvent({ type: 'weather', petId: defaultPetId(), weather: info })
         return jsonResponse(info)
       }
       const pl = b.place as Place

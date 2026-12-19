@@ -94,6 +94,8 @@ export const api = {
   computer: () => r<ComputerStatus>('GET', '/api/computer'),
   questions: (pet?: string) => r<OnboardingQuestion[]>('GET', '/api/onboarding?lang=' + uiLang(), undefined, undefined, pet), // in the page's language right now
   hatch: (answers: Record<string, unknown>, pet?: string) => r<{ profile: PetProfile; intro: string }>('POST', '/api/onboarding', { answers }, undefined, pet),
+  importOnboarding: (body: { persona: string; rawMemory?: string; name?: string; userName?: string; lang?: Lang }, pet?: string) =>
+    r<{ profile: PetProfile; intro: string; importedMemories: number }>('POST', '/api/onboarding/import', body, undefined, pet),
   persona: () => r<{ text: string }>('GET', '/api/persona'),
   savePersona: (text: string) => r<unknown>('PUT', '/api/persona', { text }),
   memories: (query?: string) => r<MemoryItem[]>('GET', '/api/memory' + q({ q: query })),

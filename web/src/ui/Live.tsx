@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { set, setLiveOpen, useStore, loadCareMenu, refreshToday, refreshWardrobe, refreshWeather } from '../store.ts'
 import { ActivityCard } from './Activity.tsx'
 import { Icon } from '../icons.tsx'
-import { ago, hm, petName } from '../util.ts'
+import { ago, hm, isWhale, petName } from '../util.ts'
 import { Avatar } from './Avatar.tsx'
 import { t } from '../i18n.ts'
 import { band, BAND_LABEL, type BodyKind } from '../../../src/life/bands.ts'
@@ -49,30 +49,64 @@ export function Live({ side }: { side: boolean }) {
   const activity = useStore(s => s.activity)
   const now = useClock(30_000)
   const name = petName(profile)
+  const hasRoom = isWhale(profile)
   const stage = useRef<StageHandle>(null)
   const [closet, setCloset] = useState(false)
   useEffect(() => {
     setCloset(false)
     void loadCareMenu(petId)
-    void refreshWardrobe(petId)
+    if (hasRoom) void refreshWardrobe(petId)
     void refreshToday(petId)
-  }, [petId])
+  }, [petId, hasRoom])
   useEffect(() => { void refreshWeather() }, [])
   const recent = tools.filter(x => x.state === 'running' || (x.endedAt && now - x.endedAt < 10 * 60_000)).slice(-4).reverse()
 
   return (
-    <section className={'live' + (side ? ' side' : ' full')} aria-label={t('{name}的房间', { name })}>
+    <section className={'live' + (side ? ' side' : ' full')} aria-label={hasRoom ? t('{name}的房间', { name }) : name}>
       <div className="live-inner">
         <div className="live-head">
-          <button type="button" className="avatar-btn" onClick={() => set({ avatarPicker: true })} title={t('换头像')} aria-label={t('给{name}换头像', { name })}>
-            <Avatar profile={profile} size={28} className="avatar live-avatar" />
-          </button>
-          <h2>{t('{name}的房间', { name })}</h2>
-          {side && <button type="button" className="icon-btn" onClick={() => setLiveOpen(false)} title={t('收起这一栏')} aria-label={t('收起她的房间')}><Icon name="panel" size={20} /></button>}
+          {hasRoom && (
+            <button type="button" className="avatar-btn" onClick={() => set({ avatarPicker: true })} title={t('换头像')} aria-label={t('给{name}换头像', { name })}>
+              <Avatar profile={profile} size={28} className="avatar live-avatar" />
+            </button>
+          )}
+          <h2>{hasRoom ? t('{name}的房间', { name }) : name}</h2>
+          {side && <button type="button" className="icon-btn" onClick={() => setLiveOpen(false)} title={t('收起这一栏')} aria-label={hasRoom ? t('收起她的房间') : t('收起这一栏')}><Icon name="panel" size={20} /></button>}
         </div>
         {activity && <ActivityCard a={activity} />}
-        <Stage key={'stage-' + petId} ref={stage} petId={petId} onWardrobe={() => setCloset(true)} tall={!side} />
-        {status && careMenu?.length !== 0 && <CareTray key={'care-' + petId} petId={petId} mode="room" onGive={(item, btn, answer) => stage.current?.give(item, btn, answer)} />}
+        {hasRoom ? (
+          <Stage key={'stage-' + petId} ref={stage} petId={petId} onWardrobe={() => setCloset(true)} tall={!side} />
+        ) : (
+          <div className="companion-card">
+            <button type="button" className="avatar-btn companion-avatar" onClick={() => set({ avatarPicker: true })} title={t('换头像')} aria-label={t('给{name}换头像', { name })}>
+              <Avatar profile={profile} size={64} />
+            </button>
+            <div className="companion-info">
+              <div className="companion-name-row">
+                <strong className="companion-name">{name}</strong>
+                {status && (status.moodEmoji || status.mood) && (
+                  <span className="companion-mood">
+                    {status.moodEmoji && <span aria-hidden="true">{status.moodEmoji}</span>}
+                    {status.mood && <span>{status.mood.replace(/^心情/, '')}</span>}
+                  </span>
+                )}
+              </div>
+              {profile?.tagline && <p className="companion-tagline">{profile.tagline}</p>}
+            </div>
+          </div>
+        )}
+        {status && careMenu?.length !== 0 && (
+          <CareTray
+            key={'care-' + petId}
+            petId={petId}
+            mode="room"
+            onGive={hasRoom ? (item, btn, answer) => {
+              if (!stage.current) return false
+              stage.current.give(item, btn, answer)
+              return true
+            } : undefined}
+          />
+        )}
         <div className="now" aria-live="polite">
           {status ? (
             <>

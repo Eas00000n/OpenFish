@@ -91,6 +91,7 @@ const MOBILE_I18N: AreaDict = {
     '当前：手机独立养鱼（数据保存在本机）': 'Current: Standalone on phone (stored locally on device)',
     '当前：已连接电脑版（{url}）': 'Current: Synced with PC ({url})',
     '已识别配对码 {pin}，点下面按钮即可配对': 'Detected pairing code {pin} — tap below to pair',
+    '人设内容不能是空的': 'Persona text cannot be empty',
   },
   'zh-TW': {
     '阶跃星辰（按量付费）': '階躍星辰（按量付費）',
@@ -149,6 +150,7 @@ const MOBILE_I18N: AreaDict = {
     '当前：已連接电脑版（{url}）': '目前：已連接電腦版（{url}）',
     '当前：已连接电脑版（{url}）': '目前：已連接電腦版（{url}）',
     '已识别配对码 {pin}，点下面按钮即可配对': '已識別配對碼 {pin}，點下方按鈕即可配對',
+    '人设内容不能是空的': '人設內容不能是空的',
   },
   ja: {
     '阶跃星辰（按量付费）': 'StepFun（従量課金）',
@@ -206,6 +208,7 @@ const MOBILE_I18N: AreaDict = {
     '当前：手机独立养鱼（数据保存在本机）': '現在：スマホ単体モード（データはこの端末に保存）',
     '当前：已连接电脑版（{url}）': '現在：パソコン版と同期中（{url}）',
     '已识别配对码 {pin}，点下面按钮即可配对': 'コード {pin} を読み取りました。下のボタンでペアリングできます',
+    '人设内容不能是空的': 'キャラクター設定を入力してください',
   },
 }
 addArea('mobile', MOBILE_I18N)
@@ -308,6 +311,95 @@ export function setLanConfig(cfg: LanConfig | null): void {
 export function apiBase(): string {
   if (!isMobileApp() || getMobileMode() !== 'lan') return ''
   return getLanConfig()?.serverUrl ?? ''
+}
+
+// ---------- Native Android Local Notifications (@capacitor/local-notifications) ----------
+const NOTIFY_CHANNEL_ID = 'openfish_messages'
+let notifyChannelReady = false
+
+function getLocalNotificationsPlugin(): any {
+  if (typeof window === 'undefined') return null
+  return (window as any).Capacitor?.Plugins?.LocalNotifications ?? null
+}
+
+export function isMobileNotifySupported(): boolean {
+  return isMobileApp() && !!getLocalNotificationsPlugin()
+}
+
+async function ensureNotifyChannel(plugin: any): Promise<void> {
+  if (notifyChannelReady) return
+  try {
+    if (typeof plugin?.createChannel === 'function') {
+      await plugin.createChannel({
+        id: NOTIFY_CHANNEL_ID,
+        name: 'OpenFish Messages',
+        importance: 4,
+        vibration: true,
+        sound: 'default',
+      })
+    }
+    notifyChannelReady = true
+  } catch {
+    notifyChannelReady = true
+  }
+}
+
+export async function initMobileNotifications(): Promise<void> {
+  if (!isMobileNotifySupported()) return
+  const plugin = getLocalNotificationsPlugin()
+  if (!plugin) return
+  await ensureNotifyChannel(plugin)
+  try {
+    await plugin.checkPermissions?.()
+  } catch { /* ignore */ }
+}
+
+export async function requestMobileNotifyPermission(): Promise<boolean> {
+  if (!isMobileNotifySupported()) return false
+  const plugin = getLocalNotificationsPlugin()
+  if (!plugin) return false
+  try {
+    const cur = await plugin.checkPermissions?.()
+    if (cur?.display === 'granted') return true
+    const req = await plugin.requestPermissions?.()
+    return req?.display === 'granted'
+  } catch {
+    return false
+  }
+}
+
+export async function sendMobileNotification(
+  title: string,
+  body: string,
+  opts?: { id?: number; tag?: string },
+): Promise<boolean> {
+  if (!isMobileNotifySupported()) return false
+  const plugin = getLocalNotificationsPlugin()
+  if (!plugin?.schedule) return false
+  try {
+    await ensureNotifyChannel(plugin)
+    const granted = await requestMobileNotifyPermission()
+    if (!granted) return false
+    const rawId = typeof opts?.id === 'number' && Number.isFinite(opts.id)
+      ? Math.floor(opts.id)
+      : Math.floor(Date.now() % 2000000000)
+    const id = rawId > 0 ? rawId : 1
+    await plugin.schedule({
+      notifications: [{
+        id,
+        title: title || 'OpenFish',
+        body: (body || '').slice(0, 220),
+        channelId: NOTIFY_CHANNEL_ID,
+        schedule: { at: new Date(Date.now() + 250) },
+        smallIcon: 'ic_launcher',
+        autoCancel: true,
+        ...(opts?.tag ? { extra: { tag: opts.tag } } : {}),
+      }],
+    })
+    return true
+  } catch {
+    return false
+  }
 }
 
 // ---------- CORS-Free External HTTP Fetcher (CapacitorHttp + AbortController) ----------
@@ -705,6 +797,8 @@ export function installMobileBridge(): void {
       attributes: true,
       attributeFilter: ['data-theme'],
     })
+
+    void initMobileNotifications()
   }
 }
 

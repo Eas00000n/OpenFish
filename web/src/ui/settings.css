@@ -1,22 +1,385 @@
-/* Settings: the two groups (this pet / shared by all) and their headings. */
-.set-group + .set-group { margin-top: 28px; }
-.set-group-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin: 0 0 6px; border-radius: 14px; background: var(--surface-2); }
-.set-group-head .avatar, .set-group-head .set-group-icon img { width: 44px; height: 44px; border-radius: 50%; flex: none; display: block; }
-.set-group-head .grow { flex: 1; min-width: 0; }
-.set-group-head .set-desc { margin: 2px 0 0; font-size: .875rem; }
-h2.set-group-title { font-size: 1.125rem; overflow-wrap: anywhere; }
-.set-toc-group { display: block; padding: 14px 10px 4px; font-size: .75rem; font-weight: 600; color: var(--text-3, var(--text-2)); text-transform: uppercase; letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-toc-group:first-child { padding-top: 0; }
-.set-note { display: flex; gap: 6px; align-items: flex-start; margin: 0 0 12px; }
-.set-note svg { flex: none; margin-top: 2px; }
-.set-sub { display: block; margin-top: 14px; }
-.pet-model { display: grid; gap: 10px; margin-top: 12px; max-width: 34em; }
-.pet-model select { min-height: 38px; }
-.toggle-text .bad { color: var(--danger, #c0392b); }
-.set-pet-switch { display: grid; gap: 2px; font-size: .8125rem; color: var(--text-2); }
-.set-pet-switch select { min-height: 36px; max-width: 12em; }
+/* Settings: 5-category tabbed shell (desktop left sidebar + mobile sticky horizontal pill bar)
+   and airy card sections matching OpenFish's light / dark / navy themes. */
+
+.page.set-shell {
+  max-width: 1020px;
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  gap: 14px 28px;
+  align-items: start;
+}
+
+.set-head {
+  grid-column: 1 / -1;
+  margin-bottom: 4px;
+}
+
+.set-sidebar {
+  position: sticky;
+  top: 18px;
+  align-self: start;
+}
+
+.set-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.set-nav-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: .9375rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s var(--ease), color .15s var(--ease), border-color .15s var(--ease);
+}
+
+.set-nav-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.set-nav-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.set-nav-btn.on {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.set-nav-btn.on::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 99px;
+  background: var(--accent);
+}
+
+.set-nav-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  opacity: .85;
+}
+
+.set-nav-btn.on .set-nav-ic {
+  opacity: 1;
+}
+
+.set-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.set-nav-badge {
+  flex: none;
+  max-width: 68px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-text);
+  font-size: .75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Active category panel & card sections */
+.set-panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: set-fade .18s var(--ease);
+}
+
+@keyframes set-fade {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .set-panel { animation: none; }
+}
+
+.set-group {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.set-panel .set-section {
+  padding: 20px 22px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--raised);
+  scroll-margin-top: 18px;
+}
+
+.set-panel .set-section:first-of-type {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+
+.set-panel .set-section > h2 {
+  font-size: 1.0625rem;
+  letter-spacing: -.01em;
+}
+
+.set-panel .mc-settings-card,
+.set-panel .tut-card {
+  margin: 0;
+}
+
+/* Pet header card */
+.set-group-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  margin: 0;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.set-group-head .avatar,
+.set-group-head .set-group-icon img {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  flex: none;
+  display: block;
+}
+
+.set-group-head .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.set-group-head .set-desc {
+  margin: 3px 0 0;
+  font-size: .875rem;
+}
+
+h2.set-group-title {
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+
+.set-pet-actions {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: none;
+}
+
+.set-pet-switch {
+  display: grid;
+  gap: 3px;
+  font-size: .75rem;
+  color: var(--text-2);
+}
+
+.set-pet-switch select {
+  min-height: 36px;
+  max-width: 11.5em;
+}
+
+.set-new-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+/* Misc inner settings elements */
+.set-note {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 0 0 12px;
+}
+
+.set-note svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.set-sub {
+  display: block;
+  margin-top: 14px;
+}
+
+.toggle-text .bad {
+  color: var(--danger, #c0392b);
+}
+
+.set-danger-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.set-danger-zone .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Mobile (< 900px): sticky horizontal scrollable pill bar at top, zero page overflow */
+@media (max-width: 899px) {
+  .page.set-shell {
+    display: block;
+    max-width: 100%;
+  }
+
+  .set-head {
+    margin-bottom: 8px;
+  }
+
+  .set-sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    margin: 0 -14px 14px;
+    padding: 8px 14px 10px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .set-nav {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 2px 0;
+  }
+
+  .set-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .set-nav-btn {
+    width: auto;
+    flex: none;
+    min-height: 38px;
+    padding: 7px 13px;
+    gap: 6px;
+    border-radius: 99px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    font-size: .875rem;
+    white-space: nowrap;
+  }
+
+  .set-nav-btn.on {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    border-color: var(--accent);
+  }
+
+  .set-nav-btn.on::before {
+    display: none;
+  }
+
+  .set-nav-label {
+    flex: none;
+    overflow: visible;
+  }
+
+  .set-nav-badge {
+    max-width: 56px;
+    padding: 1px 6px;
+    font-size: .7rem;
+  }
+
+  .set-panel {
+    gap: 12px;
+  }
+
+  .set-group {
+    gap: 12px;
+  }
+
+  .set-panel .set-section {
+    padding: 16px;
+    border-radius: 14px;
+    scroll-margin-top: 66px;
+  }
+
+  .set-panel .set-section:first-of-type {
+    padding-top: 16px;
+  }
+
+  .set-group-head {
+    padding: 14px;
+    border-radius: 14px;
+  }
+}
+
 @media (max-width: 560px) {
-  .set-group-head { flex-wrap: wrap; }
-  .set-pet-switch { flex-basis: 100%; }
-  .set-pet-switch select { max-width: none; width: 100%; }
+  .set-group-head {
+    flex-wrap: wrap;
+  }
+
+  .set-pet-actions {
+    flex-basis: 100%;
+    align-items: stretch;
+  }
+
+  .set-pet-switch {
+    flex: 1;
+    min-width: 140px;
+  }
+
+  .set-pet-switch select {
+    max-width: none;
+    width: 100%;
+  }
+
+  .set-new-btn {
+    flex: 1;
+    min-width: 140px;
+    align-self: flex-end;
+  }
 }

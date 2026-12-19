@@ -24,6 +24,7 @@ import contact from './contact.ts'
 import tutorial from './tutorial.ts'
 import v04 from './v04.ts'
 import v041 from './v041.ts'
+import v050 from './v050.ts'
 
-export const areas: AreaDict[] = [activity, computer, core, desktop, life, memory, rooms, skills, tools, web, webNew, body, sleep, weather, room, web4, stats, channels, channelsQq, channelsWechat, contact, tutorial, v04, v041]
-export const areaNames = ['activity', 'computer', 'core', 'desktop', 'life', 'memory', 'rooms', 'skills', 'tools', 'web', 'web-new', 'body', 'sleep', 'weather', 'room', 'web4', 'stats', 'channels', 'channels-qq', 'channels-wechat', 'contact', 'tutorial', 'v04', 'v041']
+export const areas: AreaDict[] = [activity, computer, core, desktop, life, memory, rooms, skills, tools, web, webNew, body, sleep, weather, room, web4, stats, channels, channelsQq, channelsWechat, contact, tutorial, v04, v041, v050]
+export const areaNames = ['activity', 'computer', 'core', 'desktop', 'life', 'memory', 'rooms', 'skills', 'tools', 'web', 'web-new', 'body', 'sleep', 'weather', 'room', 'web4', 'stats', 'channels', 'channels-qq', 'channels-wechat', 'contact', 'tutorial', 'v04', 'v041', 'v050']

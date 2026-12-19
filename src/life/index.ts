@@ -1,5 +1,5 @@
 // Her life: persona, onboarding, day, mood, sleep, proactive messages, reply shaping.
-import type { Activity, App, Body, Lang, LifeApi, LifeEvent, MemoryItem, OutfitNow, PetProfile, PetStatus } from '../types.ts'
+import type { Activity, App, Body, ImportOnboardingRequest, ImportOnboardingResult, Lang, LifeApi, LifeEvent, MemoryItem, OutfitNow, PetProfile, PetStatus } from '../types.ts'
 import { LANGS, resolveLang, t, tFor } from '../i18n/index.ts'
 import { careNote, crisis, low, optIn, optOut, urgent } from './care.ts'
 import { type Block, type DayPlan, keyAfter, planDay } from './day.ts'
@@ -16,6 +16,7 @@ import { createBody } from './body.ts'
 import { bodyNote } from './lang/body.ts'
 import { foodEmoji } from './presets/foods.ts'
 import { createSleep } from './sleep.ts'
+import { runImportOnboarding } from './import.ts'
 
 export interface LifeOpts { now?: () => number; random?: () => number }
 /** Who she is in at most 600 characters, for side prompts (the activity's own context). Reads the saved pet; works before createLife too. */
@@ -43,6 +44,7 @@ export interface Life extends LifeApi {
   setKnowledge(level: KnowledgeLevel): string
   lang(): Lang
   setLang(lang: Lang): string
+  importOnboarding(input: ImportOnboardingRequest): Promise<ImportOnboardingResult>
 }
 
 interface State {
@@ -497,9 +499,60 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     return { profile, intro: introFor(s) }
   }
 
+  async function importOnboarding(input: ImportOnboardingRequest): Promise<ImportOnboardingResult> {
+    const personaText = typeof input?.persona === 'string' ? input.persona.trim() : ''
+    if (!personaText) throw new Error(t('请先填写之前的人设内容'))
+    const want = String(input?.lang ?? '')
+    const l: Lang = (LANGS as string[]).includes(want) ? want as Lang : lang()
+    const extracted = await runImportOnboarding(app, { ...input, persona: personaText, lang: l }, { lang: l, now })
+    const seed = Math.floor(rand() * 2 ** 32) >>> 0
+    const base = buildSheet(
+      {
+        species: extracted.isWhale ? 'dafeifish' : 'custom',
+        speciesCustom: extracted.isWhale ? '' : extracted.species,
+        name: extracted.name,
+        userName: extracted.userName,
+      },
+      seed,
+      l,
+    )
+    const s: Sheet = {
+      ...base,
+      name: extracted.name,
+      userName: extracted.userName,
+      species: extracted.isWhale ? '大肥鱼' : extracted.species, // i18n-ok: stored preset species key
+      presetKey: extracted.isWhale ? 'dafeifish' : 'custom',
+      emoji: extracted.isWhale ? '🐳' : '✨',
+    }
+    sheet = s
+    plans.clear()
+    const t0 = now()
+    S = { ...FRESH, affection: 72, bornAt: t0, nextProAt: t0 + 3 * HOUR }
+    const profile: PetProfile = {
+      name: extracted.name,
+      species: extracted.isWhale ? localName(l, '大肥鱼') : extracted.species, // i18n-ok: preset key
+      avatar: extracted.isWhale ? '/art/avatar.webp' : '✨',
+      tagline: extracted.tagline,
+      userName: extracted.userName,
+      bornAt: t0,
+    }
+    setKv('sheet', s)
+    setKv('answers', { imported: true })
+    setKv('persona', personaText)
+    setKv('personaEdited', true)
+    setKv('personaVersion', PERSONA_VERSION)
+    setKv('langChecked', true)
+    setKv('profile', profile)
+    save()
+    try { app.config.patch({ onboarded: true, lang: l }) } catch { /* core may own this */ }
+    emitStatus(true)
+    return { profile, intro: extracted.intro, importedMemories: extracted.importedMemories }
+  }
+
   return {
     questions,
     hatch,
+    importOnboarding,
     profile: () => getKv<PetProfile | null>('profile', null),
     persona: () => { syncLang(); return sleepCtl.patchPersona(getKv<string | null>('persona', null) ?? renderPersona(sheet), sheet) },
     editPersona(text: string) {

@@ -2,3 +2,160 @@
 .q-actions { flex-wrap: wrap; row-gap: 8px; }
 .q-actions .btn { white-space: nowrap; }
 .q-actions .btn.primary { margin-left: auto; } /* when it wraps, Next stays on the right */
+
+/* ---------- entry mode choice (Create vs Import from DeepSeek Harness / other apps) ---------- */
+.setup-top-split { flex-wrap: wrap; }
+.setup-top-split .grow { flex: 1; min-width: 180px; }
+
+.mode-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mode-card {
+  display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 14px 16px; border-radius: 16px;
+  background: var(--raised); border: 1.5px solid var(--line); color: var(--text); text-align: left;
+  cursor: pointer; font: inherit; transition: border-color .15s, background .15s, transform .15s var(--ease);
+  box-shadow: var(--shadow);
+}
+.mode-card:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.mode-card.on { border-color: var(--accent); background: var(--accent-soft); }
+.mode-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mode-emoji {
+  width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 12px;
+  background: var(--surface-2); font-size: 1.25rem; line-height: 1;
+}
+.mode-card.on .mode-emoji { background: var(--raised); }
+.mode-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mode-title {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  font-weight: 650; font-size: .96875rem; line-height: 1.35; color: var(--text);
+}
+.mode-pill {
+  display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 99px;
+  background: var(--accent); color: var(--accent-ink); font-size: .75rem; font-weight: 650; line-height: 1.5;
+  white-space: nowrap;
+}
+.mode-desc { font-size: .84375rem; line-height: 1.45; color: var(--text-2); }
+
+.import-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  padding: 10px 14px; border-radius: 14px; background: var(--accent-soft); border: 1px solid var(--line);
+  font-size: .875rem; color: var(--text);
+}
+
+/* ---------- 2-question import wizard (ImportFlow.tsx) ---------- */
+.import-flow { display: flex; flex-direction: column; gap: 16px; }
+.import-card .q-step { margin: 0 0 4px; color: var(--accent-text); font-weight: 600; font-size: .84375rem; }
+.import-card h2 { margin: 0 0 6px; font-size: 1.3125rem; }
+.import-card > .set-desc { margin: 0 0 16px; }
+
+.import-textarea {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 160px; max-height: 460px;
+  padding: 12px 14px; border-radius: 12px; font-family: var(--font); font-size: .9375rem; line-height: 1.6;
+  background: var(--field); border: 1.5px solid var(--line-strong); color: var(--text);
+}
+.import-textarea.memory { min-height: 180px; }
+.import-textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.import-meta-pair { margin-top: 2px; }
+.import-meta-pair input { width: 100%; box-sizing: border-box; }
+
+/* highlighted export prompt card */
+.import-prompt-box {
+  border-radius: 14px; padding: 14px 16px; background: var(--surface-2);
+  border: 1.5px solid var(--line); display: flex; flex-direction: column; gap: 10px;
+}
+.import-prompt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.import-prompt-title { font-weight: 650; font-size: .9375rem; color: var(--text); }
+.import-prompt-head .btn.copied {
+  background: var(--ok); border-color: var(--ok); color: var(--accent-ink);
+}
+.import-prompt-text {
+  margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line);
+  font-family: var(--font); font-size: .875rem; line-height: 1.58; color: var(--text);
+  white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; user-select: text;
+}
+.import-micro-guide {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 16px;
+  font-size: .84375rem; color: var(--text-2); line-height: 1.45;
+}
+.import-micro-guide li { display: inline-flex; align-items: center; gap: 6px; }
+.import-micro-guide li span {
+  width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent-text); font-weight: 700; font-size: .75rem;
+}
+
+.import-err-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 14px;
+  padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--danger);
+  color: var(--danger); font-size: .9rem;
+}
+.import-err-bar span { flex: 1 1 180px; min-width: 0; }
+
+/* progress state */
+.import-progress {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: 44px 24px; gap: 10px;
+}
+.import-orb {
+  position: relative; width: 88px; height: 88px; display: grid; place-items: center; margin-bottom: 6px;
+}
+.import-orb-glow {
+  position: absolute; inset: -16px; border-radius: 50%;
+  background: radial-gradient(circle, var(--glow), transparent 68%);
+  animation: import-pulse 2s ease-in-out infinite;
+}
+.import-spinner { width: 36px; height: 36px; border-width: 3px; position: relative; }
+.import-progress h2 { margin: 0; font-size: 1.375rem; }
+.import-progress .set-desc { margin: 0; }
+.import-progress-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+.import-tag {
+  padding: 4px 12px; border-radius: 99px; background: var(--surface-2); color: var(--text-2);
+  font-size: .8125rem; font-weight: 500;
+}
+@keyframes import-pulse {
+  0%, 100% { transform: scale(.92); opacity: .65; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+
+/* celebratory completion state */
+.import-done {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: 36px 24px 32px; gap: 10px;
+}
+.import-done-stage {
+  position: relative; width: 156px; height: 156px; display: grid; place-items: center; margin-bottom: 4px;
+}
+.import-done-glow {
+  position: absolute; inset: -28px; border-radius: 50%;
+  background: radial-gradient(circle, var(--glow), transparent 66%);
+}
+.import-done-avatar {
+  position: relative; width: 136px; height: 136px; border-radius: 50%; object-fit: cover;
+  box-shadow: 0 0 0 4px var(--raised), 0 0 0 6px var(--lamp), var(--shadow-strong);
+  animation: pop .75s var(--ease) both;
+}
+.import-done-badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 99px;
+  background: var(--accent-soft); color: var(--accent-text); font-size: .875rem; font-weight: 600;
+  max-width: 100%;
+}
+.import-done-badge .icon { flex: none; }
+.import-done .born-name { margin: 0; font-size: 2rem; }
+.import-done .born-intro { max-width: 480px; }
+
+/* ---------- responsive (mobile down to 360px) ---------- */
+@media (max-width: 640px) {
+  .mode-switch { grid-template-columns: 1fr; }
+  .mode-card { padding: 12px 14px; }
+  .import-meta-pair { grid-template-columns: 1fr; }
+  .import-prompt-box { padding: 12px; }
+  .import-prompt-text { max-height: 180px; font-size: .84375rem; }
+  .import-micro-guide { flex-direction: column; gap: 6px; }
+  .import-done { padding: 28px 16px 24px; }
+  .import-done-stage { width: 132px; height: 132px; }
+  .import-done-avatar { width: 116px; height: 116px; }
+  .import-done .born-name { font-size: 1.625rem; }
+  .import-done-badge { font-size: .8125rem; padding: 5px 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mode-card, .import-orb-glow, .import-done-avatar { transition: none; animation: none; }
+  .mode-card:hover { transform: none; }
+}

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Configures the generated Capacitor Android project (mobile/android/) for OpenFish v0.4.0:
-// 1. AndroidManifest.xml: INTERNET, ACCESS_NETWORK_STATE, usesCleartextTraffic="true", networkSecurityConfig, adjustResize
+// Configures the generated Capacitor Android project (mobile/android/) for OpenFish v0.5.0:
+// 1. AndroidManifest.xml: INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS, VIBRATE, usesCleartextTraffic="true", networkSecurityConfig, adjustResize
 // 2. res/xml/network_security_config.xml: allows cleartext HTTP for LAN sync (http://<pc-ip>:5210)
-// 3. app/build.gradle: versionName "0.4.0", versionCode 4
+// 3. app/build.gradle: versionName "0.5.0", versionCode 7
 // 4. Launcher & adaptive icons across mdpi..xxxhdpi from ../desktop/assets/icon.png
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,8 +15,8 @@ const REPO_DIR = resolve(MOBILE_DIR, '..')
 const ANDROID_DIR = join(MOBILE_DIR, 'android')
 const APP_MAIN = join(ANDROID_DIR, 'app', 'src', 'main')
 
-const APP_VERSION = '0.4.2'
-const APP_VERSION_CODE = 6
+const APP_VERSION = '0.5.0'
+const APP_VERSION_CODE = 7
 
 if (!existsSync(ANDROID_DIR)) {
   console.error('[prepare-android] android/ not found yet. Run `npx cap add android` in mobile/ first.')
@@ -48,7 +48,12 @@ function patchAndroidManifest() {
   let xml = readFileSync(manifestPath, 'utf8')
 
   // Ensure permissions
-  for (const perm of ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE']) {
+  for (const perm of [
+    'android.permission.INTERNET',
+    'android.permission.ACCESS_NETWORK_STATE',
+    'android.permission.POST_NOTIFICATIONS',
+    'android.permission.VIBRATE',
+  ]) {
     if (!xml.includes(perm)) {
       xml = xml.replace(
         /<manifest\b[^>]*>/,
@@ -83,7 +88,7 @@ function patchAndroidManifest() {
   })
 
   writeFileSync(manifestPath, xml, 'utf8')
-  console.log('[prepare-android] Patched AndroidManifest.xml (INTERNET + usesCleartextTraffic="true" + adjustResize)')
+  console.log('[prepare-android] Patched AndroidManifest.xml (INTERNET + POST_NOTIFICATIONS + VIBRATE + usesCleartextTraffic="true" + adjustResize)')
 }
 
 function patchBuildGradle() {

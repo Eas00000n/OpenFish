@@ -5,14 +5,14 @@ import { useEffect, useRef, useState } from 'react'
 import type { CareEvent, CareItem } from '../../api.ts'
 import { errText, giveCare, loadCareMenu, toast, useStore } from '../../store.ts'
 import { band, BAND_LABEL } from '../../../../src/life/bands.ts'
-import { t } from '../../i18n.ts'
+import { t, tk } from '../../i18n.ts'
 import './room.css'
 
 export interface CareTrayProps {
   petId: string
   mode: 'room' | 'chat'
-  /** room: called at once with the sticker's button and the server's pending answer; the stage animates both. */
-  onGive?: (item: CareItem, button: HTMLElement, answer: Promise<CareEvent>) => void
+  /** room: called at once with the sticker's button and the server's pending answer; return false if no stage handled it. */
+  onGive?: (item: CareItem, button: HTMLElement, answer: Promise<CareEvent>) => boolean | void
   /** chat: after the server answered (close the popover, scroll the chat). A failure is shown as a toast and onDone is not called. */
   onDone?: (ev: CareEvent) => void
   /** Moves focus to the selected tab when it opens (the chat popover). */
@@ -44,15 +44,33 @@ export function CareIcon({ item }: { item: Pick<CareItem, 'icon' | 'emoji' | 'na
     : <span className="care-ico emoji" aria-hidden="true">{item.emoji}</span>
 }
 
+const OUTCOME: Record<CareEvent['outcome'], string> = {
+  ate: tk('吃了'), drank: tk('喝了'), kept: tk('收下了'), full: tk('吃不下了'), dislike: tk('她不吃这个'), asleep: tk('她睡着了'), declined: tk('她没要'),
+}
+function formatOutcome(ev: CareEvent): string {
+  const sign = (n: number) => (n > 0 ? '+' : '−') + Math.abs(n)
+  const d = ev.delta, parts = [t(OUTCOME[ev.outcome])]
+  if (d.fullness) parts.push(t('饱食 {n}', { n: sign(d.fullness) }))
+  if (d.energy) parts.push(t('精力 {n}', { n: sign(d.energy) }))
+  if (d.closeness) parts.push(t('亲近 {n}', { n: sign(d.closeness) }))
+  return parts.join(' · ')
+}
+
 export function CareTray({ petId, mode, onGive, onDone, autoFocus }: CareTrayProps) {
   const menu = useStore(s => s.per[petId]?.careMenu ?? null)
   const fullness = useStore(s => { const st = s.per[petId]?.status; return st ? st.fullness ?? 100 - st.hunger : null })
   const [tab, setTab] = useState<'food' | 'gift'>(savedTab)
   const [pending, setPending] = useState('')
+  const [react, setReact] = useState('')
   const busy = useRef(0)
   const tabs = useRef<Record<string, HTMLButtonElement | null>>({})
-  useEffect(() => { void loadCareMenu(petId) }, [petId])
+  useEffect(() => { setReact(''); void loadCareMenu(petId) }, [petId])
   useEffect(() => { if (autoFocus) tabs.current[tab]?.focus() }, [autoFocus])
+  useEffect(() => {
+    if (!react) return
+    const tm = setTimeout(() => setReact(''), 3500)
+    return () => clearTimeout(tm)
+  }, [react])
 
   const pick = (k: 'food' | 'gift', focus = false) => {
     setTab(k)
@@ -64,9 +82,16 @@ export function CareTray({ petId, mode, onGive, onDone, autoFocus }: CareTrayPro
     if (now < busy.current) return
     busy.current = now + (mode === 'room' ? 1500 : 800)
     const answer = giveCare({ kind: item.kind, item: item.id, from: mode, ...(mode === 'chat' ? { clientId: newId() } : {}) }, petId)
-    if (mode === 'room' && onGive) { onGive(item, el, answer); return }
+    if (mode === 'room' && onGive && onGive(item, el, answer) !== false) return
     setPending(item.id)
-    answer.then(ev => onDone?.(ev), e => toast(errText(e), 'error')).finally(() => setPending(''))
+    answer.then(ev => {
+      onDone?.(ev)
+      if (mode === 'room') {
+        const msg = `${item.emoji ? item.emoji + ' ' : ''}${item.name} · ${formatOutcome(ev)}`
+        setReact(msg)
+        toast(msg, 'pet')
+      }
+    }, e => toast(errText(e), 'error')).finally(() => setPending(''))
   }
 
   const foods = menu?.filter(x => x.kind !== 'gift') ?? []
@@ -101,6 +126,7 @@ export function CareTray({ petId, mode, onGive, onDone, autoFocus }: CareTrayPro
       {menu === null ? <p className="care-empty muted">{t('正在拿东西…')}</p> : menu.length === 0 ? <p className="care-empty muted">{t('现在没有可以给她的东西')}</p> : (
         <div className="care-panels">{panel('food', foods)}{panel('gift', gifts)}</div>
       )}
+      {react && <p className="care-react" role="status" aria-live="polite">{react}</p>}
     </div>
   )
 }
