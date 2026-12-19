@@ -247,7 +247,8 @@ html[data-os="win"] ::-webkit-scrollbar-thumb:hover { background-color: var(--te
 .desktop .main.tab-chat.live-closed { grid-template-columns: minmax(0, 1fr); }
 .with-list .main.tab-chat { grid-template-columns: minmax(0, 1fr) clamp(292px, 26vw, 420px); }
 .with-list .main.tab-chat.live-closed { grid-template-columns: minmax(0, 1fr); }
-.main.tab-memory, .main.tab-settings, .main.tab-live { overflow: hidden auto; overscroll-behavior: contain; display: block; }
+.main.tab-memory, .main.tab-live { overflow: hidden auto; overscroll-behavior: contain; display: block; }
+.main.tab-settings { display: flex; flex-direction: column; overflow: hidden; }
 
 .nav { display: flex; gap: 4px; background: var(--surface); }
 .desktop .nav { flex-direction: column; align-items: center; padding: calc(14px + var(--titlebar-inset)) 8px 14px; border-right: 1px solid var(--line); }
@@ -514,9 +515,6 @@ html[data-os="win"] ::-webkit-scrollbar-thumb:hover { background-color: var(--te
 @keyframes breathe { from { transform: scale(1); } to { transform: scale(1.018); } }
 .tint, .lamp { position: absolute; inset: 0; pointer-events: none; transition: opacity 2s; }
 .tint { opacity: 0; }
-.stage.dusk .tint { opacity: 1; background: linear-gradient(180deg, rgba(255, 140, 90, .14), rgba(40, 40, 120, .28)); mix-blend-mode: multiply; }
-.stage.night .tint { opacity: 1; background: linear-gradient(180deg, rgba(10, 24, 80, .62), rgba(8, 18, 60, .5)); mix-blend-mode: multiply; }
-.stage.dawn .tint { opacity: 1; background: linear-gradient(180deg, rgba(120, 150, 255, .18), rgba(255, 190, 150, .12)); mix-blend-mode: multiply; }
 .lamp { opacity: 0; background: radial-gradient(circle at 73% 24%, rgba(255, 196, 110, .7), rgba(255, 170, 90, .18) 26%, transparent 50%); mix-blend-mode: screen; }
 .stage.night .lamp, .stage.dusk .lamp { opacity: 1; animation: flicker 6s ease-in-out infinite; }
 .stage.asleep .lamp { opacity: .35; animation: none; }

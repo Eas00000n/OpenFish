@@ -75,10 +75,10 @@ function findScrollPane(from: HTMLElement | null): HTMLElement | null {
   return pane
 }
 
-// Scroll only the settings pane. scrollIntoView() would also scroll every ancestor it can, the app shell included.
-function goTo(id: string) {
+// Scroll only the settings panel. scrollIntoView() would also scroll every ancestor it can, the app shell included.
+function goTo(id: string, paneOverride?: HTMLElement | null) {
   const el = document.getElementById(id)
-  const pane = findScrollPane(el)
+  const pane = paneOverride ?? findScrollPane(el)
   if (!el || !pane) return
   const margin = parseFloat(getComputedStyle(el).scrollMarginTop) || 0
   const top = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - margin
@@ -121,18 +121,18 @@ export function Settings() {
     }
     return 'general'
   })
-  const shellRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLElement>(null)
   const navRef = useRef<HTMLDivElement>(null)
 
   const cats = buildCategories(hideComputer)
   const activeCat: SettingsCat = cats.some(c => c.id === cat) ? cat : 'general'
 
-  const scrollTop = () => {
-    const pane = findScrollPane(shellRef.current)
+  const scrollTop = (smooth = true) => {
+    const pane = panelRef.current
     if (!pane || pane.scrollTop <= 0) return
     pane.scrollTo({
       top: 0,
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto',
     })
   }
 
@@ -150,12 +150,13 @@ export function Settings() {
 
   const selectCat = (next: SettingsCat) => {
     if (next === activeCat) {
-      scrollTop()
+      scrollTop(true)
       return
     }
     setCat(next)
+    panelRef.current?.scrollTo({ top: 0 })
     requestAnimationFrame(() => {
-      scrollTop()
+      scrollTop(false)
       revealTabPill(next)
     })
   }
@@ -169,17 +170,17 @@ export function Settings() {
       setCat(target)
       requestAnimationFrame(() => {
         revealTabPill(target)
-        setTimeout(() => goTo(sectionId), 40)
+        setTimeout(() => goTo(sectionId, panelRef.current), 40)
       })
     }
-    if (pendingSection) applyJump(pendingSection)
+    if (config && pendingSection) applyJump(pendingSection)
     const onJump = (e: Event) => {
       const id = (e as CustomEvent<string>).detail
       if (typeof id === 'string') applyJump(id)
     }
     window.addEventListener('openfish:settings-jump', onJump)
     return () => window.removeEventListener('openfish:settings-jump', onJump)
-  }, [hideComputer])
+  }, [hideComputer, !!config])
 
   const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
     let nextIdx = -1
@@ -198,12 +199,11 @@ export function Settings() {
   const name = petName(profile)
 
   return (
-    <div className="page set-shell" ref={shellRef}>
-      <header className="page-head set-head">
-        <h1 id="set-title">{t('设置')}</h1>
-      </header>
-
+    <div className="page set-shell">
       <aside className="set-sidebar" aria-label={t('设置分类')}>
+        <header className="page-head set-head">
+          <h1 id="set-title">{t('设置')}</h1>
+        </header>
         <div className="set-nav" ref={navRef} role="tablist" aria-label={t('设置分类')}>
           {cats.map((item, idx) => {
             const on = item.id === activeCat
@@ -230,12 +230,13 @@ export function Settings() {
       </aside>
 
       <section
+        ref={panelRef}
         className="settings set-panel"
         id={`set-panel-${activeCat}`}
         role="tabpanel"
         aria-labelledby={`set-tab-${activeCat}`}
-        key={activeCat}
       >
+        <div className="set-panel-inner" key={activeCat}>
         {activeCat === 'general' && (
           <>
             <Section id="s-look" title={t('外观')} desc={t('颜色和字的大小只记在这台设备上，手机和电脑可以不一样。')}>
@@ -290,6 +291,7 @@ export function Settings() {
             <ChannelsSection key={petId} name={name} />
           </>
         )}
+        </div>
       </section>
     </div>
   )

@@ -1,24 +1,48 @@
-/* Settings: 5-category tabbed shell (desktop left sidebar + mobile sticky horizontal pill bar)
+/* Settings: independent split-scroll pane (fixed left sidebar on desktop,
+   fixed header + horizontal pill bar on mobile; only .set-panel scrolls)
    and airy card sections matching OpenFish's light / dark / navy themes. */
 
-.page.set-shell {
-  max-width: 1020px;
-  display: grid;
-  grid-template-columns: 212px minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
-  gap: 14px 28px;
-  align-items: start;
+.main.tab-settings > .pet-strip {
+  flex: none;
+  position: static;
 }
 
-.set-head {
-  grid-column: 1 / -1;
-  margin-bottom: 4px;
+.page.set-shell {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.desktop .page.set-shell,
+.phone .page.set-shell,
+[data-shell="desktop"] .desktop .page.set-shell,
+[data-shell="desktop"] .phone .page.set-shell,
+[data-shell="desktop"] .desktop .pet-strip + .page.set-shell,
+[data-shell="desktop"] .phone .pet-strip + .page.set-shell {
+  padding: 0;
 }
 
 .set-sidebar {
-  position: sticky;
-  top: 18px;
-  align-self: start;
+  flex: none;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 26px 14px 24px 20px;
+  border-right: 1px solid var(--line);
+}
+
+.set-head {
+  margin: 0 0 14px;
+  padding: 0 12px;
 }
 
 .set-nav {
@@ -110,9 +134,34 @@
   white-space: nowrap;
 }
 
-/* Active category panel & card sections */
+/* Active category scrolling pane & card sections */
 .set-panel {
   min-width: 0;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 26px 32px 48px;
+}
+
+[data-shell="desktop"] .desktop .set-sidebar,
+[data-shell="desktop"] .desktop .set-panel {
+  padding-top: calc(26px + var(--titlebar-inset));
+}
+
+.desktop .pet-strip + .page.set-shell .set-sidebar,
+.desktop .pet-strip + .page.set-shell .set-panel,
+[data-shell="desktop"] .desktop .pet-strip + .page.set-shell .set-sidebar,
+[data-shell="desktop"] .desktop .pet-strip + .page.set-shell .set-panel {
+  padding-top: 20px;
+}
+
+.set-panel-inner {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -125,7 +174,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .set-panel { animation: none; }
+  .set-panel-inner { animation: none; }
 }
 
 .set-group {
@@ -140,7 +189,7 @@
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--raised);
-  scroll-margin-top: 18px;
+  scroll-margin-top: 20px;
 }
 
 .set-panel .set-section:first-of-type {
@@ -261,27 +310,39 @@ h2.set-group-title {
   gap: 6px;
 }
 
-/* Mobile (< 900px): sticky horizontal scrollable pill bar at top, zero page overflow */
+/* Mobile (< 900px): fixed header + horizontal scrollable pill bar at top, only .set-panel scrolls */
 @media (max-width: 899px) {
   .page.set-shell {
-    display: block;
+    display: flex;
+    flex-direction: column;
     max-width: 100%;
   }
 
-  .set-head {
-    margin-bottom: 8px;
-  }
-
   .set-sidebar {
-    position: sticky;
-    top: 0;
-    z-index: 6;
-    margin: 0 -14px 14px;
-    padding: 8px 14px 10px;
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    flex: none;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    padding: calc(12px + env(safe-area-inset-top)) 14px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
-    border-bottom: 1px solid var(--line);
+  }
+
+  [data-shell="desktop"] .phone .set-sidebar {
+    padding-top: calc(12px + var(--titlebar-inset));
+  }
+
+  .phone .pet-strip + .page.set-shell .set-sidebar,
+  [data-shell="desktop"] .phone .pet-strip + .page.set-shell .set-sidebar {
+    padding-top: 10px;
+  }
+
+  .set-head {
+    margin: 0 0 8px;
+    padding: 0;
   }
 
   .set-nav {
@@ -334,6 +395,14 @@ h2.set-group-title {
   }
 
   .set-panel {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    padding: 12px 14px 32px;
+  }
+
+  .set-panel-inner {
+    max-width: 100%;
     gap: 12px;
   }
 
@@ -344,7 +413,7 @@ h2.set-group-title {
   .set-panel .set-section {
     padding: 16px;
     border-radius: 14px;
-    scroll-margin-top: 66px;
+    scroll-margin-top: 12px;
   }
 
   .set-panel .set-section:first-of-type {
@@ -354,6 +423,26 @@ h2.set-group-title {
   .set-group-head {
     padding: 14px;
     border-radius: 14px;
+  }
+
+  .main.tab-settings > .ct-entry-wrap {
+    flex: none;
+    margin-top: 0;
+    padding: 8px 14px;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+
+  .main.tab-settings > .ct-entry-wrap .ct-entry {
+    min-height: 46px;
+    padding: 6px 10px;
+    border-radius: 12px;
+  }
+
+  .main.tab-settings > .ct-entry-wrap .ct-ic {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
   }
 }
 

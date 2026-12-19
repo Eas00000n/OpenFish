@@ -69,7 +69,7 @@
 .room-stage { cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; background: #0a1a42; }
 .live.full .room-stage.tall { aspect-ratio: 16 / 9; }
 @media (max-width: 560px) { .live.full .room-stage.tall { aspect-ratio: 4 / 3; } }
-.room-stage .art { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease, filter 2s; pointer-events: none; }
+.room-stage .art { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; pointer-events: none; }
 .room-stage .art.on { opacity: 1; }
 .room-stage .art > img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; transform-origin: 50% 100%; user-select: none; }
 .room-stage .art.on .mv { animation: rbreathe 4.6s ease-in-out infinite; }
@@ -89,22 +89,22 @@
 .room-stage .guest { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%); z-index: 1; animation: bob 4s ease-in-out infinite; }
 .room-stage .guest-me { transform-origin: 50% 100%; }
 .room-stage .guest-avatar { display: grid; place-items: center; width: 24cqw !important; height: 24cqw !important; font-size: 14cqw !important; border-radius: 50%; object-fit: cover; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
-/* light: the live page's tints for the day, a lamp at night, a glow from screens, the sky through the window */
-.room-stage .tint { opacity: 1; mix-blend-mode: multiply; transition: background-color 3s; background: none; }
-.room-stage.dawn .tint { background: #f6dfe6; }
-.room-stage.dusk .tint { background: #f6dccb; }
-.room-stage.night .tint { background: #b9bfd8; }
-.room-stage[data-scene="sleep"] .tint, .room-stage[data-scene="grumpy"] .tint { background: none; }
-.room-stage .lamp { background: radial-gradient(55% 60% at 50% 55%, rgba(255, 196, 120, .22), transparent 70%); animation: none; }
-.room-stage[data-scene="sleep"] .lamp { opacity: 0; }
+/* light: keep the room illustration crisp at full brightness across all times of day; subtle warm screen lamp at dusk/night */
+.stage.room-stage .tint,
+.stage.room-stage.dawn .tint,
+.stage.room-stage.dusk .tint,
+.stage.room-stage.night .tint,
+.stage.room-stage.asleep .tint { opacity: 0; background: none; mix-blend-mode: normal; }
+.stage.room-stage .lamp { opacity: 0; background: radial-gradient(55% 60% at 50% 55%, rgba(255, 206, 136, .16), transparent 70%); mix-blend-mode: screen; animation: none; }
+.stage.room-stage.dusk .lamp, .stage.room-stage.night .lamp { opacity: 1; animation: none; }
+.stage.room-stage.asleep .lamp, .stage.room-stage[data-scene="sleep"] .lamp { opacity: 0; animation: none; }
 .room-stage .glow { position: absolute; inset: 0; pointer-events: none; opacity: 0; mix-blend-mode: screen; background: radial-gradient(45% 45% at 50% 42%, rgba(140, 195, 255, .22), transparent 70%); }
 .room-stage[data-fx="glow"] .glow { animation: rglow 3.2s ease-in-out infinite; }
 @keyframes rglow { 50% { opacity: 1; } }
-.room-stage[data-sky="cloud"] .art, .room-stage[data-sky="rain"] .art, .room-stage[data-sky="fog"] .art, .room-stage[data-sky="snow"] .art { filter: saturate(.9) brightness(.97); }
 .room-stage .sky { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 3s; }
-.room-stage[data-sky="fog"] .sky { opacity: 1; background: linear-gradient(180deg, rgba(230, 236, 244, .28), rgba(230, 236, 244, .08) 60%); }
-.room-stage[data-sky="rain"] .sky { opacity: 1; background: linear-gradient(180deg, rgba(70, 90, 120, .16), transparent 55%); }
-.room-stage[data-sky="snow"] .sky { opacity: 1; background: linear-gradient(180deg, rgba(235, 242, 255, .2), transparent 55%); }
+.room-stage[data-sky="fog"] .sky { opacity: 1; background: linear-gradient(180deg, rgba(240, 246, 255, .1), transparent 38%); }
+.room-stage[data-sky="rain"] .sky { opacity: 0; background: none; }
+.room-stage[data-sky="snow"] .sky { opacity: 1; background: linear-gradient(180deg, rgba(242, 248, 255, .12), transparent 38%); }
 .room-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .room-stage .hit { position: absolute; inset: 0; z-index: 2; border-radius: inherit; }
 .room-stage .hit:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--accent); }
