@@ -160,23 +160,29 @@ export function planAnswer(inc: Incoming, cands: Cand[], rand: () => number, now
 }
 
 /**
- * A pet just said something: does another one react? budget (0..1) shrinks with every pet-to-pet step
- * and is reset when the user speaks, so chains die out by themselves.
+ * A pet just said something: does another one react? budget (0..1, or higher in lively spectator mode) shrinks
+ * with every pet-to-pet step and is reset when the user speaks, so chains die out by themselves.
  */
 export function planReaction(m: { from: string; text: string; mentions: string[]; sticker?: string }, cands: Cand[], rel: (a: string, b: string) => Relation,
-  budget: number, rand: () => number, kidHere: boolean): { id: string; why: Why[]; delay: number; sticker?: string } | null {
+  budget: number, rand: () => number, kidHere: boolean, opts?: { lively?: boolean }): { id: string; why: Why[]; delay: number; sticker?: string } | null {
   if (budget <= 0.05) return null
+  const lively = !!opts?.lively
   const romance = isRomantic(m.text)
-  const order = cands.filter((c) => c.id !== m.from && !(c.kid && romance)).map((c) => ({ c, r: rand() })).sort((a, b) => a.r - b.r).map((x) => x.c)
+  const order = cands.filter((c) => c.id !== m.from && !(c.kid && romance))
+    .map((c) => ({ c, r: rand() + (lively && c.lastSpokeAt ? 0.15 : 0) }))
+    .sort((a, b) => a.r - b.r).map((x) => x.c)
   for (const c of order) {
     const addressed = m.mentions.includes(c.id) || named(m.text, c.names)
     if (c.asleep && !addressed) continue
     const r = rel(m.from, c.id)
-    const p = addressed ? 0.55 + 0.4 * budget
-      : budget * (0.06 + 0.22 * c.talk + 0.25 * r.banter + 0.1 * Math.max(0, r.warmth) + 0.3 * topicScore(m.text, c.interests) + (isQuestion(m.text) ? 0.08 : 0))
+    const p = lively
+      ? (addressed ? Math.min(0.98, 0.75 + 0.25 * budget)
+          : Math.min(0.95, budget * (0.42 + 0.28 * c.talk + 0.25 * r.banter + 0.1 * Math.max(0, r.warmth) + 0.25 * topicScore(m.text, c.interests) + (isQuestion(m.text) ? 0.12 : 0))))
+      : (addressed ? 0.55 + 0.4 * budget
+          : budget * (0.06 + 0.22 * c.talk + 0.25 * r.banter + 0.1 * Math.max(0, r.warmth) + 0.3 * topicScore(m.text, c.interests) + (isQuestion(m.text) ? 0.08 : 0)))
     if (rand() >= p) continue
-    const delay = readDelay(c, rand, 0) + 800
-    if (!addressed && !m.sticker && JOKE.test(m.text) && rand() < 0.35) return { id: c.id, why: ['react'], delay, sticker: stickerFor(m.text, rand) }
+    const delay = lively ? Math.round(1200 + rand() * 2600) : readDelay(c, rand, 0) + 800
+    if (!addressed && !m.sticker && JOKE.test(m.text) && rand() < (lively ? 0.12 : 0.35)) return { id: c.id, why: ['react'], delay, sticker: stickerFor(m.text, rand) }
     if (romance && kidHere && !addressed) continue
     return { id: c.id, why: addressed ? ['mentioned'] : ['react'], delay }
   }

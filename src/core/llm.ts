@@ -90,7 +90,25 @@ const chatUrl = (fl: Flavor, base: string) =>
   fl.api === 'anthropic' ? anthropicRoot(base) + '/v1/messages' : trimBase(base).replace(/\/chat\/completions$/, '') + '/chat/completions'
 const modelsUrl = (fl: Flavor, base: string) =>
   fl.api === 'anthropic' ? anthropicRoot(base) + '/v1/models?limit=1000' : trimBase(base).replace(/\/chat\/completions$/, '') + '/models'
-export function headersFor(fl: Flavor, key: string, extraHeaders?: Record<string, string>): Record<string, string> {
+export function mergePresetHeaders(providerId: string, userHeaders?: Record<string, string>): Record<string, string> | undefined {
+  const defaults = presetOf(providerId)?.defaultHeaders
+  if (!defaults && !userHeaders) return undefined
+  const out: Record<string, string> = {}
+  if (defaults) {
+    for (const [k, v] of Object.entries(defaults)) out[k] = v
+  }
+  if (userHeaders) {
+    for (const [k, v] of Object.entries(userHeaders)) {
+      const lower = k.toLowerCase()
+      for (const existing of Object.keys(out)) {
+        if (existing.toLowerCase() === lower) delete out[existing]
+      }
+      out[k] = v
+    }
+  }
+  return Object.keys(out).length ? out : undefined
+}
+export function headersFor(fl: Flavor, key: string, extraHeaders?: Record<string, string>, sessionId?: string): Record<string, string> {
   const h: Record<string, string> = { 'content-type': 'application/json' }
   if (fl.api === 'anthropic') {
     h['anthropic-version'] = '2026-10-21'
@@ -98,12 +116,18 @@ export function headersFor(fl: Flavor, key: string, extraHeaders?: Record<string
   } else if (key) h.authorization = `Bearer ${key}`
   if (extraHeaders) {
     const blocked = new Set(['content-type', 'content-length', 'host', 'transfer-encoding', 'connection'])
+    let fallbackSid: string | undefined
+    const getSid = () => sessionId?.trim() || (fallbackSid ??= `ses_${randomUUID()}`)
     for (const [rawK, rawV] of Object.entries(extraHeaders)) {
       const k = rawK.trim()
       if (!k || !HEADER_NAME.test(k) || typeof rawV !== 'string') continue
       const lower = k.toLowerCase()
       if (blocked.has(lower) || isMasked(rawV)) continue
-      const val = rawV.replace(/[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+/g, ' ').trim().replace(/\{\{uuid\}\}/gi, () => randomUUID())
+      const val = rawV
+        .replace(/[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+/g, ' ')
+        .trim()
+        .replace(/\{\{uuid\}\}/gi, () => randomUUID())
+        .replace(/\{\{session\}\}/gi, getSid)
       if (!val || /[^\x20-\x7e\x80-\xff]/.test(val)) continue
       for (const existing of Object.keys(h)) {
         if (existing.toLowerCase() === lower) delete h[existing]
@@ -176,6 +200,11 @@ function anthropicUsage(u: any = {}): LlmUsage {
 export function createLlm(app: LlmApp): CoreLlm {
   attachStats(app as LlmApp & { petId?: string })
   let calib = Number(kvGet(app.db, 'llm.calib') ?? 1) || 1
+  let sessionId = kvGet(app.db, 'llm.session_id')?.trim() ?? ''
+  if (!sessionId) {
+    sessionId = `ses_${randomUUID()}`
+    kvSet(app.db, 'llm.session_id', sessionId)
+  }
   const insertUsage = app.db.prepare('INSERT INTO usage(ts, purpose, model, prompt, completion, hit, miss, ms, est) VALUES(?,?,?,?,?,?,?,?,?)')
 
   const partTokens = (p: LlmPart) => {
@@ -369,14 +398,14 @@ export function createLlm(app: LlmApp): CoreLlm {
       const pid = isProviderId(prof.providerId) ? prof.providerId : 'custom'
       const baseUrl = prof.baseUrl || presetOf(pid)?.baseUrl || (useUtility ? '' : c.baseUrl)
       const key = prof.apiKey || c.keys?.[keySlot(pid, baseUrl)] || (pid === c.id && baseUrl === c.baseUrl ? c.apiKey : '')
-      const headers = prof.headers ?? (!useUtility && pid === c.id && sameOrigin(baseUrl, c.baseUrl) ? c.headers : undefined)
+      const headers = mergePresetHeaders(pid, prof.headers ?? (!useUtility && pid === c.id && sameOrigin(baseUrl, c.baseUrl) ? c.headers : undefined))
       const mdl = model ?? c.model
       const info = mdl !== c.model || pid !== c.id ? llm.modelInfo(pid, mdl) : undefined
       return { providerId: pid, flavor: flavorOf(pid), baseUrl, key, headers, model: mdl, vision: info?.vision ?? c.vision, by: `${pid}:${mdl}` }
     }
     const mdl = model ?? c.model
     const info = model && model !== c.model ? llm.modelInfo(c.id, mdl) : undefined
-    return { providerId: c.id, flavor: flavorOf(c.id), baseUrl: c.baseUrl, key: c.apiKey, headers: c.headers, model: mdl, vision: info?.vision ?? c.vision, by: `${c.id}:${mdl}` }
+    return { providerId: c.id, flavor: flavorOf(c.id), baseUrl: c.baseUrl, key: c.apiKey, headers: mergePresetHeaders(c.id, c.headers), model: mdl, vision: info?.vision ?? c.vision, by: `${c.id}:${mdl}` }
   }
   const targetHasKey = (p: Pick<Resolved, 'providerId' | 'baseUrl' | 'key'>) =>
     !!p.key || (!!p.baseUrl && (presetOf(p.providerId) ? !presetOf(p.providerId)!.needsKey : true))
@@ -451,7 +480,7 @@ export function createLlm(app: LlmApp): CoreLlm {
       const waits = [1000, 3000, 7000, 15000].map((w) => w * scale)
       for (let attempt = 0; ; attempt++) {
         try {
-          const j = await once(chatUrl(p.flavor, p.baseUrl), headersFor(p.flavor, p.key, p.headers), body, r.signal, r.timeoutMs ?? 240_000)
+          const j = await once(chatUrl(p.flavor, p.baseUrl), headersFor(p.flavor, p.key, p.headers, sessionId), body, r.signal, r.timeoutMs ?? 240_000)
           let res: ReturnType<typeof openaiResult>
           try {
             res = p.flavor.api === 'anthropic' ? anthropicResult(j, p, !!r.json) : openaiResult(j, p)
@@ -488,13 +517,13 @@ export function createLlm(app: LlmApp): CoreLlm {
       if (!tg.apiKey && (preset?.needsKey ?? false)) return { ok: false, message: t(MESSAGES.no_key) }
       if (!tg.model) return { ok: false, message: t('还没有选模型') }
       const fl = flavorOf(tg.providerId)
-      const hdrs = unmaskTargetHeaders(app.config.get().provider, tg.baseUrl, tg.headers, tg.profileId)
+      const hdrs = mergePresetHeaders(tg.providerId, unmaskTargetHeaders(app.config.get().provider, tg.baseUrl, tg.headers, tg.profileId))
       const p: Resolved = { providerId: tg.providerId, flavor: fl, baseUrl: tg.baseUrl, key: tg.apiKey, headers: hdrs, model: tg.model, vision: false, by: '' }
       // A real, tiny request with the chosen thinking level, so a wrong model or level shows up now and not in the first chat.
       // i18n-ok: text for the model
       const body = buildBody({ purpose: 'test', messages: [{ role: 'user', content: '你好，回一个字就行' }], maxTokens: fl.api === 'anthropic' ? 64 : 32, thinking: tg.thinking ?? 'off' }, p)
       try {
-        await once(chatUrl(fl, tg.baseUrl), headersFor(fl, tg.apiKey, hdrs), body, undefined, 45_000)
+        await once(chatUrl(fl, tg.baseUrl), headersFor(fl, tg.apiKey, hdrs, sessionId), body, undefined, 45_000)
         return { ok: true, message: t('连上了，key 可以用 ✓') }
       } catch (e) {
         const err = e as LlmError
@@ -511,9 +540,9 @@ export function createLlm(app: LlmApp): CoreLlm {
       const fallback = { models: preset?.models ?? [], source: 'preset' as const }
       if (!t.baseUrl || (!t.apiKey && (preset?.needsKey ?? false))) return fallback
       const fl = flavorOf(t.providerId)
-      const hdrs = unmaskTargetHeaders(app.config.get().provider, t.baseUrl, t.headers, t.profileId)
+      const hdrs = mergePresetHeaders(t.providerId, unmaskTargetHeaders(app.config.get().provider, t.baseUrl, t.headers, t.profileId))
       try {
-        const j = await once(modelsUrl(fl, t.baseUrl), headersFor(fl, t.apiKey, hdrs), undefined, undefined, 15_000)
+        const j = await once(modelsUrl(fl, t.baseUrl), headersFor(fl, t.apiKey, hdrs, sessionId), undefined, undefined, 15_000)
         const list: any[] = Array.isArray(j?.data) ? j.data : Array.isArray(j?.models) ? j.models : []
         const skip = /embed|tts|whisper|dall-e|moderation|rerank|transcribe|realtime|audio|image-gen|-image|imagen|veo|speech/i
         const models: ModelInfo[] = []

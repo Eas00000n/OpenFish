@@ -128,9 +128,8 @@ export function Chat({ showHeader, showActivity }: { showHeader: boolean; showAc
   const name = petName(profile)
 
   const items = useMemo(() => buildItems(messages, tools, approvals), [messages, tools, approvals])
-  // care cards name the thing in the page language: the menu has those names
-  const needMenu = useStore(s => s.careMenu === null && s.messages.some(m => m.care))
-  useEffect(() => { if (needMenu) void loadCareMenu(petId) }, [needMenu, petId])
+  // refresh this pet's care menu whenever the active pet changes (used by care cards and the composer's feed tray)
+  useEffect(() => { void loadCareMenu(petId) }, [petId])
   const last = messages[messages.length - 1]
   const { scroller, top, onScroll, toBottom } = useTimelineScroll('p:' + petId, { first: messages[0]?.id, last: last && { id: last.id, mine: last.role === 'user' } },
     [tools, approvals, typing], n => set(s => ({ newBelow: typeof n === 'function' ? n(s.newBelow) : n })), () => void loadOlder())

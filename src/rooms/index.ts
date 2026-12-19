@@ -9,7 +9,7 @@ import { fileInfo, readFileRef, saveFile } from '../core/files.ts'
 import { t, tFor } from '../i18n/index.ts'
 import { hash, rng } from '../life/util.ts'
 import { realClock, type Clock } from './clock.ts'
-import { createStore, openRoomsDb, type MsgRow, type Relation, type Store } from './store.ts'
+import { createStore, isChatter, openRoomsDb, type MsgRow, type Relation, type Store } from './store.ts'
 import { type Cand, type Why, asksToStop, cleanBubble, growRelation, isRomantic, nearDuplicate, similarity, nicknames, planAnswer, planReaction, talkativeness } from './choose.ts'
 import { createPetCtx, compactPetCtx, type Section } from './pctx.ts'
 import * as P from './prompt.ts'
@@ -39,6 +39,7 @@ export type Rooms = RoomsApi & {
 
 const MAX_MEMBERS = 8
 const MAX_STEPS = 3 // pet-to-pet steps after the user's last word
+const MAX_STEPS_LIVELY = 8 // pet-to-pet banter rounds in spectator ('lively') / sparked mode
 const DEBOUNCE = 1500
 const TYPING_TTL = 6000
 const FAIL_QUIET = 10 * 60_000
@@ -46,8 +47,9 @@ const CHATTER: Record<Room['chatter'], { perDay: number; chance: number; budget:
   off: { perDay: 0, chance: 0, budget: 0 },
   low: { perDay: 1, chance: 0.05, budget: 0.45 },
   normal: { perDay: 3, chance: 0.12, budget: 0.7 },
+  lively: { perDay: 24, chance: 0.45, budget: 1.8 },
 }
-const CHATTER_TOTAL = 4 // a day, over all rooms
+const CHATTER_TOTAL = 4 // a day, over all non-lively rooms
 const DAY = 86_400_000
 
 interface Job {
@@ -57,7 +59,7 @@ interface Job {
 }
 interface Run {
   jobs: Map<string, Job>; budget: number; steps: number; typingUntil: number; answeredSeq: number
-  replanning: boolean; stopped: boolean; chatter: boolean; romance: boolean; lastFail: number; factsToken: number
+  replanning: boolean; stopped: boolean; chatter: boolean; spark: boolean; romance: boolean; lastFail: number; factsToken: number
 }
 interface PetInfo { id: string; app: App; name: string; lang: Lang; kid: boolean; userName: string }
 
@@ -83,9 +85,10 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
 
   const runOf = (id: string): Run => {
     let r = runs.get(id)
-    if (!r) runs.set(id, (r = { jobs: new Map(), budget: 1, steps: 0, typingUntil: 0, answeredSeq: 0, replanning: false, stopped: false, chatter: false, romance: false, lastFail: 0, factsToken: 0 }))
+    if (!r) runs.set(id, (r = { jobs: new Map(), budget: 1, steps: 0, typingUntil: 0, answeredSeq: 0, replanning: false, stopped: false, chatter: false, spark: false, romance: false, lastFail: 0, factsToken: 0 }))
     return r
   }
+  const isLively = (id: string): boolean => store.room(id)?.chatter === 'lively'
 
   // ---------- pets ----------
   const exists = (id: string) => {
@@ -332,10 +335,12 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     try {
       st = p.app.life.status()
     } catch {}
+    const lively = isLively(roomId) || runOf(roomId).spark
+    const triggerFrom = job.trigger && job.trigger.from !== 'user' ? who(job.trigger.from) : undefined
     const note = [
       P.nowLine(p.lang, clock.now(), st),
-      P.whyNote(p.lang, job.why, { user: p.userName, from: job.trigger && job.trigger.from !== 'user' ? who(job.trigger.from) : undefined }),
-      job.instruction ?? '',
+      P.whyNote(p.lang, job.why, { user: p.userName, from: triggerFrom }),
+      job.instruction ?? (lively && (job.kind === 'react' || job.kind === 'chatter') ? P.livelyNote(p.lang, p.userName, triggerFrom) : ''),
       ...others.map((o) => P.relationNote(p.lang, nm.get(o) ?? o, store.relation(p.id, o))),
       kids.length ? P.kidNote(p.lang, kids) : '',
       P.recallNote(p.lang, recallForRoom(p.app, roomId, recent.slice(-400), 5)),
@@ -525,7 +530,9 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     store.kvSet(`name:${roomId}:${p.id}`, names(roomId).get(p.id) ?? p.name)
     if (job.trigger && job.trigger.from !== 'user' && job.trigger.from !== 'system' && job.trigger.from !== p.id && said)
       store.saveRelation(growRelation(store.relation(p.id, job.trigger.from), said, job.trigger.text, clock.now()))
-    if (run.stopped || closed || run.typingUntil > clock.now() || run.steps >= MAX_STEPS) return
+    const lively = isLively(roomId) || run.spark
+    const maxSteps = lively ? MAX_STEPS_LIVELY : MAX_STEPS
+    if (run.stopped || closed || run.typingUntil > clock.now() || run.steps >= maxSteps) return
     const last = posted.at(-1)!
     const nm = names(roomId)
     const busy = new Set(run.jobs.keys())
@@ -536,20 +543,21 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     const mentions = [...new Set(posted.flatMap((m) => m.mentions ?? []))]
     const kidHere = store.members(roomId).some((m) => info(m.petId)?.kid)
     const r = planReaction({ from: p.id, text, mentions, sticker: last.sticker && !text ? last.sticker : undefined }, pets.map((x) => cand(roomId, x, nm)),
-      (a, b) => store.relation(a, b), run.budget, rand, kidHere)
+      (a, b) => store.relation(a, b), run.budget, rand, kidHere, lively ? { lively: true } : undefined)
     if (!r) return
     run.steps++
-    run.budget *= 0.5
+    run.budget *= lively ? 0.82 : 0.5
     schedule(roomId, { petId: r.id, kind: 'react', why: r.why, at: clock.now() + r.delay, trigger: { ...last, text }, sticker: r.sticker, round: false })
   }
 
   // ---------- the user speaks ----------
   function onUser(roomId: string) {
     const run = runOf(roomId)
-    run.budget = 1
+    run.budget = isLively(roomId) ? CHATTER.lively.budget : 1
     run.steps = 0
     run.stopped = false
     run.chatter = false
+    run.spark = false
     for (const j of run.jobs.values()) {
       if (j.phase === 'speak') j.interrupted = true
       else j.ctl.abort()
@@ -610,18 +618,19 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     const day = new Date(now).toDateString()
     const counts = JSON.parse(store.kvGet(`chatter:${day}`) ?? '{}') as Record<string, number>
     const total = Object.values(counts).reduce((a, b) => a + b, 0)
-    if (total >= CHATTER_TOTAL) return
     const hour = new Date(now).getHours()
     if (hour < 9 || hour >= 23) return
     for (const r of store.rooms()) {
       const lim = CHATTER[r.chatter] ?? CHATTER.off
       if (!lim.perDay || (counts[r.id] ?? 0) >= lim.perDay) continue
+      if (r.chatter !== 'lively' && total >= CHATTER_TOTAL) continue
       const run = runOf(r.id)
       if (run.jobs.size || run.replanning) continue
       if (!r.lastUserTs || now - r.lastUserTs > 3 * DAY) continue // nobody looks here any more: no background calls
       if (Number(store.kvGet(`quiet:${r.id}`) ?? 0) > now) continue
       const last = store.lastMsgs(r.id, 1)[0]
-      if (last && now - last.ts < 45 * 60_000) continue
+      const quietGap = r.chatter === 'lively' ? 10 * 60_000 : 45 * 60_000
+      if (last && now - last.ts < quietGap) continue
       const unseen = store.db.prepare("SELECT 1 FROM msgs WHERE room_id = ? AND ts > ? AND meta LIKE '%\"chatter\":true%' LIMIT 1").get(r.id, r.lastReadTs)
       if (unseen) continue // the user didn't look at the last ones
       if (rand() >= lim.chance) continue
@@ -645,8 +654,12 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
       run.steps = 0
       run.stopped = false
       run.chatter = true
+      run.spark = false
       run.romance = false
-      schedule(r.id, { petId: who.p.id, kind: 'chatter', why: ['chatter'], at: now + 1000, instruction: P.chatterNote(who.p.lang, who.p.userName, topic), round: false })
+      const instruction = r.chatter === 'lively'
+        ? `${P.chatterNote(who.p.lang, who.p.userName, topic)}\n${P.livelyNote(who.p.lang, who.p.userName)}`
+        : P.chatterNote(who.p.lang, who.p.userName, topic)
+      schedule(r.id, { petId: who.p.id, kind: 'chatter', why: ['chatter'], at: now + 1000, instruction, round: false })
       return // one room at a time
     }
   }
@@ -741,7 +754,7 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
       }
       if (p.muted !== undefined) store.patchRoom(id, { muted: !!p.muted })
       if (p.chatter !== undefined) {
-        if (!['off', 'low', 'normal'].includes(p.chatter)) throw new Error(t('「闲聊」只能是关、少、正常'))
+        if (!isChatter(p.chatter)) throw new Error(t('「闲聊」只能是关、少、正常或围观互聊'))
         store.patchRoom(id, { chatter: p.chatter })
       }
       if (p.members !== undefined) {
@@ -787,9 +800,53 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
       onUser(id)
       return pub(row)
     },
+    async spark(id, topic) {
+      roomOrThrow(id)
+      if (closed) return
+      const cleanTopic = typeof topic === 'string' ? topic.trim().slice(0, 200) : ''
+      const run = runOf(id)
+      if (!cleanTopic && run.jobs.size > 0) return
+      if (cleanTopic && run.jobs.size > 0) {
+        for (const j of run.jobs.values()) {
+          j.interrupted = true
+          j.ctl.abort()
+        }
+        run.jobs.clear()
+      }
+      const nm = names(id)
+      const pets = members(id).map((pid) => info(pid)).filter((x): x is PetInfo => !!x)
+      if (!pets.length) throw new Error(t('群里至少要有一条鱼'))
+      const romance = cleanTopic ? isRomantic(cleanTopic) : false
+      const eligible = pets.map((p) => ({ p, c: cand(id, p, nm) })).filter((x) => !(x.p.kid && romance))
+      if (!eligible.length) return
+      const awake = eligible.filter((x) => !x.c.asleep)
+      let pool = awake.length ? awake : eligible
+      const lastMsg = store.lastMsgs(id, 1)[0]
+      if (pool.length > 1 && lastMsg && pool.some((x) => x.p.id !== lastMsg.from)) {
+        pool = pool.filter((x) => x.p.id !== lastMsg.from)
+      }
+      const weights = pool.map((x) => x.c.talk + 0.15)
+      let pick = rand() * weights.reduce((a, b) => a + b, 0)
+      const who = pool.find((_, i) => (pick -= weights[i]) <= 0) ?? pool[0]
+      const otherNames = pets.filter((x) => x.id !== who.p.id).map((x) => nm.get(x.id) ?? x.name)
+      const continuing = !!lastMsg && lastMsg.from !== 'system'
+      const instruction = P.sparkNote(who.p.lang, who.p.userName, { topic: cleanTopic || undefined, otherNames, continuing })
+      const now = clock.now()
+      store.kvSet(`quiet:${id}`, '0')
+      store.patchRoom(id, { lastUserTs: now, lastReadTs: now })
+      run.stopped = false
+      run.steps = 0
+      run.budget = CHATTER.lively.budget
+      run.chatter = true
+      run.spark = true
+      run.romance = romance
+      run.typingUntil = 0
+      schedule(id, { petId: who.p.id, kind: 'chatter', why: ['chatter'], at: now + 200, instruction, round: false })
+    },
     stop(id) {
       const run = runOf(id)
       run.stopped = true
+      run.spark = false
       run.budget = 0
       for (const j of run.jobs.values()) {
         j.interrupted = true

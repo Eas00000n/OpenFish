@@ -57,7 +57,7 @@ export interface Config {
     thinking?: ThinkingLevel } // thinking for chat replies, default 'low'
   tools: { workspace: string; approval: 'ask' | 'auto'; disabled: string[]; searchProvider: string; searchKey: string; mcpServers?: McpServerConfig[] }
   ui: { fontScale: number; sound: boolean; notifications: boolean; theme: ThemeId; showThinking: boolean; language?: Lang | 'system' }
-  computer: { enabled: boolean; desktop: boolean; maxMinutes: number; selfStart?: boolean } // her own browser window / also the real desktop / session limit / may scroll Douyin by herself when idle (default false)
+  computer: { enabled: boolean; desktop: boolean; maxMinutes: number; selfStart?: boolean; allowAll?: boolean; browserSound?: boolean } // her own browser window / also the real desktop / session limit (0 = unlimited) / may scroll Douyin by herself when idle / auto-allow browser actions (never payments/passwords) / browser audio on by default
   server: { port: number; lan: boolean }
   onboarded: boolean
   lang?: Lang; langChosen?: boolean; petProvider?: PetProvider | null // round 3, per pet: the language she speaks (set at hatch from the UI language); her own provider/model/thinking instead of the shared one
@@ -70,6 +70,7 @@ export interface ProviderPreset {
   models: ModelInfo[] // fallback list; GET /api/models asks the provider itself when it can
   thinking: ThinkingLevel[] // levels this provider's API really supports
   needsKey: boolean // false for local ones such as Ollama
+  defaultHeaders?: Record<string, string> // optional default extra headers (e.g. x-opencode-session: {{session}})
 }
 export interface ModelInfo { id: string; name?: string; contextTokens?: number; vision?: boolean; thinking?: ThinkingLevel[] }
 export interface ConfigStore { get(): Config; patch(p: DeepPartial<Config>): Config }
@@ -134,6 +135,7 @@ export interface ActivityApi {
   current(): Activity | null
   start(a: { kind: Activity['kind']; goal: string; url?: string }): Promise<Activity>
   stop(id?: string): Promise<void>; resume(id: string): Promise<void> // resume: after the user logged in
+  trustSession?(id?: string): void // allow remaining non-sensitive browser actions in this activity session without asking again
   onUserMessage(text: string): void // lets her react to what the user says meanwhile
   brief?(): string // short Chinese note for the main chat's volatile tail: what she is doing and seeing now; '' when idle
   recent?(limit?: number): Activity[]
@@ -309,7 +311,7 @@ export interface PetsApi {
 }
 export interface Room {
   id: string; name: string; members: string[]; createdAt: number; muted: boolean
-  chatter: 'off' | 'low' | 'normal' // may they talk among themselves when the user is silent
+  chatter: 'off' | 'low' | 'normal' | 'lively' // may they talk among themselves when the user is silent ('lively' = AI tea-party / spectator banter mode)
   unread: number; lastMessage?: { text: string; ts: number; from: string }
 }
 /** from: 'user', 'system' (joined, left) or a pet id. */
@@ -326,6 +328,7 @@ export interface RoomsApi {
   /** Full-text search in one group chat (GET /api/rooms/:id/search?q=). */
   search(id: string, q: string, limit?: number): RoomMessage[]
   send(id: string, m: { text: string; images: string[]; clientId?: string; replyTo?: string; sticker?: string }): RoomMessage
+  spark?(id: string, topic?: string): Promise<void> // trigger pets to start/continue bantering with each other while user watches
   stop(id: string): void; userTyping(id: string, active: boolean): void; read(id: string): void
   shutdown(): Promise<void>
 }

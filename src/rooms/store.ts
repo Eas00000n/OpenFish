@@ -4,6 +4,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import type { ImageRef, Room, RoomMessage } from '../types.ts'
 
+export const CHATTER_MODES = ['off', 'low', 'normal', 'lively'] as const
+export const isChatter = (v: unknown): v is Room['chatter'] => CHATTER_MODES.includes(v as Room['chatter'])
+
 export interface MsgRow extends RoomMessage { seq: number; meta: Record<string, any>; logged: boolean }
 export interface MemberRow { petId: string; joinedAt: number; joinedSeq: number; leftAt: number | null; leftSeq: number | null }
 export interface RoomRow { id: string; name: string; createdAt: number; muted: boolean; chatter: Room['chatter']; lastReadTs: number; lastUserTs: number }
@@ -57,7 +60,7 @@ export function createStore(db: DatabaseSync) {
     if (r.client_id) m.clientId = r.client_id
     return m
   }
-  const toRoom = (r: any): RoomRow => ({ id: r.id, name: r.name, createdAt: Number(r.created_at), muted: !!r.muted, chatter: r.chatter, lastReadTs: Number(r.last_read_ts), lastUserTs: Number(r.last_user_ts) })
+  const toRoom = (r: any): RoomRow => ({ id: r.id, name: r.name, createdAt: Number(r.created_at), muted: !!r.muted, chatter: isChatter(r.chatter) ? r.chatter : 'low', lastReadTs: Number(r.last_read_ts), lastUserTs: Number(r.last_user_ts) })
 
   const s = {
     db,

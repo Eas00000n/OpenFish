@@ -15,8 +15,8 @@ const REPO_DIR = resolve(MOBILE_DIR, '..')
 const ANDROID_DIR = join(MOBILE_DIR, 'android')
 const APP_MAIN = join(ANDROID_DIR, 'app', 'src', 'main')
 
-const APP_VERSION = '0.4.0'
-const APP_VERSION_CODE = 4
+const APP_VERSION = '0.4.1'
+const APP_VERSION_CODE = 5
 
 if (!existsSync(ANDROID_DIR)) {
   console.error('[prepare-android] android/ not found yet. Run `npx cap add android` in mobile/ first.')

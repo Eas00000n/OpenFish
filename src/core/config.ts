@@ -16,7 +16,7 @@ export function defaultConfig(home: string): Config {
     // The workspace sits in the user's home, outside the data dir (the tools refuse to touch the data dir).
     tools: { workspace: process.env.OPENFISH_WORKSPACE || join(homedir(), 'OpenFish-files'), approval: 'ask', disabled: [], searchProvider: 'auto', searchKey: '' },
     ui: { fontScale: 1, sound: true, notifications: true, theme: 'system', showThinking: true, language: 'system' },
-    computer: { enabled: true, desktop: false, maxMinutes: 30, selfStart: false },
+    computer: { enabled: true, desktop: false, maxMinutes: 30, selfStart: false, allowAll: false, browserSound: false },
     server: { port: 5210, lan: true },
     onboarded: false,
   }
@@ -90,7 +90,7 @@ const ENUMS: [keyof Config, string, string[]][] = [
   ['tools', 'searchProvider', ['auto', 'tavily', 'brave', 'bocha']], ['ui', 'theme', ['system', 'light', 'dark', 'navy']], ['ui', 'language', ['system', 'zh-CN', 'zh-TW', 'en', 'ja']],
 ]
 const RANGES: [keyof Config, string, number, number][] = [
-  ['human', 'typingSpeed', 1, 100], ['human', 'debounceMs', 0, 20_000], ['computer', 'maxMinutes', 1, 240], ['ui', 'fontScale', 0.7, 1.6],
+  ['human', 'typingSpeed', 1, 100], ['human', 'debounceMs', 0, 20_000], ['computer', 'maxMinutes', 0, 1440], ['ui', 'fontScale', 0.7, 1.6],
   ['context', 'maxTokens', 16_000, 2_000_000], ['server', 'port', 1024, 65_535],
 ]
 /**

@@ -306,3 +306,74 @@ test('free time: goes to scroll by herself only when switched on, awake, not cha
   clock = new Date(2026, 11, 18, 2, 0).getTime()
   assert.equal(await act.idleTick(), false, '半夜不去')
 })
+
+test('trustSession skips public approvals for the rest of the session, but still hard-blocks payments/passwords', async () => {
+  let step = 0
+  const drv = fakeDriver()
+  drv.s.targets.set('600,200', { tag: 'DIV', text: '13.7万', label: 'video-player-digg' })
+  drv.s.targets.set('100,100', { tag: 'BUTTON', text: '立即支付' })
+  const { act, approvals } = boot((r) => {
+    if (isSummary(r)) return SUMMARY
+    step++
+    if (step === 1) return J({ actions: [{ type: 'click', x: 600, y: 200, target: '点赞' }] })
+    if (step === 2) {
+      act.trustSession(act.current()!.id)
+      return J({ actions: [{ type: 'click', x: 600, y: 200, target: '点赞' }, { type: 'key', keys: 'z' }] })
+    }
+    if (step === 3) return J({ actions: [{ type: 'click', x: 100, y: 100, target: '立即支付' }] })
+    return J({ state: 'done' })
+  }, { driver: drv, approve: () => 'deny' })
+  await act.start({ kind: 'douyin', goal: '' })
+  await until(() => act.current()?.state === 'done', 5000)
+  // Step 1 asked (and denied); step 2 ran freely without asking; step 3 (payment) was hard-blocked without asking
+  assert.equal(approvals.length, 1)
+  assert.equal(drv.s.acts.filter((a) => a.type === 'click').length, 1, 'trustSession 后点赞直接执行，但付款仍拦住')
+  assert.equal(drv.s.acts.filter((a) => a.type === 'key' && a.keys === 'z').length, 1)
+})
+
+test('computer.allowAll skips public approvals globally, but still hard-blocks never verdicts', async () => {
+  let step = 0
+  const drv = fakeDriver()
+  drv.s.targets.set('600,200', { tag: 'DIV', text: '13.7万', label: 'video-player-digg' })
+  drv.s.targets.set('100,100', { tag: 'INPUT', text: '', role: 'password', editable: true })
+  const { act, app, approvals } = boot((r) => {
+    if (isSummary(r)) return SUMMARY
+    step++
+    if (step === 1) return J({ actions: [{ type: 'click', x: 600, y: 200, target: '点赞' }, { type: 'key', keys: 'z' }] })
+    if (step === 2) return J({ actions: [{ type: 'click', x: 100, y: 100, target: '密码框' }] })
+    if (step === 3) return J({ actions: [{ type: 'open', url: 'https://pay.example.com/checkout' }] })
+    return J({ state: 'done' })
+  }, { driver: drv, approve: () => 'deny' })
+  const get0 = app.config.get.bind(app.config)
+  app.config.get = () => ({ ...get0(), computer: { ...get0().computer, allowAll: true } })
+  await act.start({ kind: 'douyin', goal: '' })
+  await until(() => act.current()?.state === 'done', 5000)
+  assert.equal(approvals.length, 0)
+  assert.equal(drv.s.acts.filter((a) => a.type === 'click').length, 1, '点赞执行了，密码框被硬拦截')
+  assert.equal(drv.s.acts.filter((a) => a.type === 'key' && a.keys === 'z').length, 1)
+  assert.notEqual(drv.s.opened, 'https://pay.example.com/checkout')
+})
+
+test('unlimited mode (maxMinutes === 0): displays 不限时长, never emits wrap-up hint, and watches long video without false stuck error', async () => {
+  let step = 0
+  const drv = fakeDriver()
+  // Even with static frames, active watch + advancing video progress must never trigger false stuck errors
+  const { act, app, requests } = boot((r) => {
+    if (isSummary(r)) return SUMMARY
+    step++
+    if (step <= 7) return J({ seen: `长视频第 ${step} 段`, actions: [{ type: 'watch', seconds: 90 }] })
+    return J({ state: 'done' })
+  }, { driver: drv })
+  const get0 = app.config.get.bind(app.config)
+  app.config.get = () => ({ ...get0(), computer: { ...get0().computer, maxMinutes: 0 } })
+  await act.start({ kind: 'douyin', goal: '看一个一小时的长视频' })
+  await until(() => act.current()?.state === 'done', 8000)
+  const steps = requests.filter((r) => r.purpose === 'activity')
+  assert.equal(steps.length, 8)
+  for (const r of steps) {
+    const txt = lastUserText(r)
+    assert.match(txt, /不限时长/)
+    assert.doesNotMatch(txt, /时间快到了/)
+    assert.doesNotMatch(txt, /最多 \d+ 分钟/)
+  }
+})

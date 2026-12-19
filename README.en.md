@@ -91,7 +91,8 @@ Tap "Send her to…" next to the message box and choose "scrolling Douyin" or "B
 - She uses **her own browser window**. It's separate from your browser and never touches your accounts.
 - She tells you how she feels in the chat as she watches. Funny, ridiculous or confusing, she'll say something about it, and if something is worth it she sends you a picture of the screen. She says whatever comes to mind while she watches, one message at a time, live, each marked with small text like "Said while watching Douyin".
 - On the right you can see what she's looking at right now, how many videos she's watched and how many tokens she's used. Tap "Stop" any time.
-- **Before she likes, comments, follows or does anything else other people can see, she shows you a card and asks every time. She only does it after you allow it.** She doesn't type passwords, doesn't pay for anything and doesn't solve captchas for anyone. If a site asks her to log in or solve a captcha, she stops and calls you.
+- **Before she likes, comments, follows or does anything else other people can see, she shows you a card and asks every time. She only does it after you allow it.** You can also enable session auto-allow to skip repeated prompts; she doesn't type passwords, doesn't pay for anything and doesn't solve captchas for anyone. If a site asks her to log in or solve a captcha, she stops and calls you.
+- **Audio toggle & continuous long-video mode.** Mute or unmute her browser window anytime, and toggle continuous playback for longer videos before moving on.
 - By default she watches for 30 minutes at most each time. Then she stops by herself and tells you what she saw.
 
 This is only in the desktop app (the web version doesn't have her own browser window).
@@ -106,13 +107,13 @@ This is only in the desktop app (the web version doesn't have her own browser wi
 
 - **See what she thought before replying.** Above each reply there's "What she was thinking". It's folded by default; open it to see her little thoughts. If you don't want to see it, turn it off in Settings.
 - **She remembers you.** Birthdays, things you like and promises you made become long-term memories. You can pin them, edit them or ask her to forget them. "Search chats" finds every line you've ever said to each other. However long you chat, old messages get tidied up, and important things don't get lost.
-- **Several fish, and group chats.** You can raise several at once, each with her own persona, memories and sleep schedule. Put them in a group and they'll answer each other and tease each other, without all jumping in on every message. What you whisper to one of them in a private chat stays out of the group.
+- **Several fish, group chats, and cross-pet banter.** You can raise several at once, each with her own persona, memories and sleep schedule. Put them in a group and they'll answer each other and tease each other (what you whisper in a private chat stays out of the group), or use **cross-pet messaging** and **spectator banter mode (`围观互聊`)** to watch them chat with each other on their own.
 - **Four languages, three color themes.** The interface comes in 简体中文, 繁體中文, English, and 日本語, with Light, Dark, and Deep sea blue themes. You can also choose which language each fish speaks.
 - **Interactive onboarding tutorial.** First-time setup comes with a detailed, skippable interactive walkthrough covering the room, chat, memories, and common settings. You can reopen it anytime from Settings or Help.
-- **Find her on your phone (Android app & web pairing).** Alongside scanning the QR code in your phone's browser on the same Wi-Fi, OpenFish now offers an **Android app** (`OpenFish-0.4.0-android.apk`): it supports both **standalone on-phone mode** (no PC required) and **LAN PC sync mode** (connect to your computer to sync all your fish, group chats, and memories), with all 4 languages and the built-in interactive tutorial.
+- **Find her on your phone (Android app & web pairing).** Alongside scanning the QR code in your phone's browser on the same Wi-Fi, OpenFish now offers an **Android app** (`OpenFish-0.4.1-android.apk`): it supports both **standalone on-phone mode** (no PC required) and **LAN PC sync mode** (connect to your computer to sync all your fish, group chats, and memories), with all 4 languages and the built-in interactive tutorial.
 - **Find her in Telegram, QQ and WeChat.** You can chat with her in those apps without opening OpenFish. She's still the same her and remembers the same things, and when she misses you she texts you there first. Only the account you paired can talk to her. **The official QQ bot now supports `@bot` mentions in QQ group chats.** WeChat is experimental: it uses WeChat's official interface for AI assistants (WeChat ClawBot), which not every account has, and it may stop working later.
 - **See how many tokens you've used.** The "Stats" page lists usage by day and by fish, and how much hit the cache.
-- **Multiple providers, StepFun, and custom HTTP headers.** DeepSeek is the default. You can also use OpenAI, Claude, Gemini, Kimi, Qwen, Zhipu, Doubao, **StepFun** (built-in pay-as-you-go and Step Plan routes), SiliconFlow, OpenRouter and more, or Ollama and LM Studio running on your own computer. Any OpenAI-compatible API works. You can **save multiple provider profiles** (picking separate ones for your main model, background model, and each fish) and configure **custom HTTP headers**.
+- **Multiple providers, StepFun, OpenCode Go, and custom HTTP headers.** DeepSeek is the default. You can also use OpenAI, Claude, Gemini, Kimi, Qwen, Zhipu, Doubao, **StepFun** (built-in pay-as-you-go and Step Plan routes), **OpenCode Go** preset, SiliconFlow, OpenRouter and more, or Ollama and LM Studio running on your own computer. Any OpenAI-compatible API works. You can **save multiple provider profiles** (picking separate ones for your main model, background model, and each fish) and configure **custom HTTP headers**.
 - **MCP tool servers.** Connect stdio or HTTP MCP servers to give her extra external tools and capabilities.
 - **She knows this app.** Ask her "how do I change brain size?" or "how do I connect my phone?" and she looks it up in her own manual and tells you, in her own words, where to tap. She can even change some simple settings for you (text size, color, brain size, typing speed and so on). She shows you a card first and only changes it after you allow it.
 - **Your data stays on your computer.** Chats, memories, settings and keys are all stored on your own machine. OpenFish doesn't collect any data and sends nothing to the author.
@@ -134,7 +135,8 @@ You don't need to know how to code. Just follow the steps below.
 | Mac with Apple silicon, like M1 / M2 / M3 / M4 | `OpenFish-<version>-mac-arm64.dmg` |
 | Mac with an Intel chip | Not supported yet, sorry |
 | Windows 10 or Windows 11 (64-bit) | `OpenFish-<version>-win-x64.exe` |
-| Android phone / tablet | `OpenFish-0.4.0-android.apk` |
+| Linux desktop (64-bit) | `OpenFish-<version>-linux-x64.AppImage` (or build from source / VPS deploy) |
+| Android phone / tablet | `OpenFish-0.4.1-android.apk` |
 
 **How to check your Mac's chip:** click the Apple menu in the top-left corner of the screen → "About This Mac". If the "Chip" line says Apple M1, M2 or similar, you have Apple silicon. If it says "Processor … Intel", you have an Intel Mac. You also need macOS 12 or later.
 
@@ -172,7 +174,7 @@ Why it gets blocked: OpenFish hasn't paid for an Apple developer certificate, so
 
 ### Step 3 (Android): Install
 
-1. Open the download page in your phone's browser and download `OpenFish-0.4.0-android.apk`.
+1. Open the download page in your phone's browser and download `OpenFish-0.4.1-android.apk`.
 2. Tap the downloaded APK to install it. If Android says installs from unknown sources aren't allowed, follow the prompt to enable installation for your browser or file manager.
 3. After opening it, pick either mode:
    - **Standalone mode (on-phone)**: no PC required. Enter your model API key right on your phone to hatch an egg, chat, and interact with her.
@@ -180,6 +182,32 @@ Why it gets blocked: OpenFish hasn't paid for an Apple developer certificate, so
 4. The Android app also supports 简体中文, 繁體中文, English, and 日本語, and includes the skippable interactive tutorial.
 
 The desktop-only browser window ("Send her to…" Douyin, Bilibili, etc.) is currently available only on macOS and Windows.
+
+### Linux / VPS deployment (24/7 cloud server)
+
+Want your fish living 24/7 on a cloud VPS or Linux box so you can reach her anytime from a **web browser, the Android app, Telegram, QQ, or WeChat**? There are two quick options:
+
+**Option 1: One-command Docker Compose (recommended)**
+
+```bash
+git clone https://github.com/Eas00000n/OpenFish.git
+cd OpenFish
+docker compose up -d
+```
+
+OpenFish listens on port `5210` by default, with persistent data in `./data` and workspace files in `./workspace`. Open `http://<your-server-ip>:5210` to finish onboarding and pair your devices or chat apps.
+
+**Option 2: Node.js 22 + systemd**
+
+On Ubuntu / Debian or any Linux server with Node.js 22.18+:
+
+```bash
+bash scripts/install-linux.sh
+```
+
+The script installs dependencies, builds the web UI, and prints an optional `systemd` unit configuration so OpenFish runs continuously and starts on boot (`systemctl enable --now openfish`).
+
+> Note: When exposing OpenFish over the internet, restrict firewall access and place it behind a reverse proxy (Nginx / Caddy) with HTTPS.
 
 ### Step 4: First launch, give her a brain
 
@@ -283,6 +311,6 @@ npm run typecheck
 - Testing without spending money: `npm run mock` starts a mock model (`MOCK_PORT` changes the port), then in another terminal run
   `OPENFISH_BASE_URL=http://127.0.0.1:5299 OPENFISH_API_KEY=mock OPENFISH_HOME=/tmp/openfish-mock npm start`.
 - Only working on the web page: `npm run dev -w web` uses the fake data in `web/mock/` by default; `OPENFISH_API=http://localhost:5210 npm run dev -w web` connects to the real server.
-- Desktop app (Electron): `npm run app` runs it directly. For the Mac installer, run `npm install && npm run dist` in `desktop/` to get `desktop/release/OpenFish-<version>-mac-arm64.dmg`. For the Windows installer: run `npm run dist:win` on Windows, or `gh workflow run desktop-windows.yml` to build it on GitHub Actions and run a check with the mock model (install, chat, uninstall, install again). The results are in that run's Artifacts.
+- Desktop app (Electron): `npm run app` runs it directly. For the Mac installer, run `npm install && npm run dist` in `desktop/` to get `desktop/release/OpenFish-<version>-mac-arm64.dmg`. For the Windows installer: run `npm run dist:win` on Windows, or `gh workflow run desktop-windows.yml` to build it on GitHub Actions and run a check with the mock model (install, chat, uninstall, install again). The results are in that run's Artifacts. For Linux AppImage: run `npm run dist:linux` in `desktop/` to get `desktop/release/OpenFish-<version>-linux-x64.AppImage`.
 - Page checks and screenshot scripts are in `web/scripts/` (they need playwright-core, installed with `npm --prefix desktop install`). To regenerate the feature screenshots: `node web/scripts/showcase.mjs`. It uses the mock model and a temporary data folder, and doesn't go online.
 - To change the icon: `node desktop/scripts/make-icons.mjs <name>`. The alternative sets are in `design/logo/`.

@@ -107,6 +107,7 @@ let info: Partial<ShellInfo> = {}
 let pets: ShellPet[] = []
 let rooms: ShellRoom[] = []
 let windowPet = '' // the pet using her browser window
+let browserSound = false // persisted computer.browserSound setting
 const petOf = (id: string) => pets.find((p) => p.id === id)
 const petName = (id?: string) => (id && petOf(id)?.name) || info.mainName || t('大肥鱼')
 let driver: BrowserDriver
@@ -115,7 +116,9 @@ const startHidden = process.argv.includes('--hidden') || (mac && app.getLoginIte
 async function boot() {
   loadState()
   try {
-    setLang(migrateConfig(JSON.parse(readFileSync(join(HOME, 'config.json'), 'utf8'))).ui?.language ?? 'system')
+    const cfg = migrateConfig(JSON.parse(readFileSync(join(HOME, 'config.json'), 'utf8')))
+    setLang(cfg.ui?.language ?? 'system')
+    browserSound = !!cfg.computer?.browserSound
   } catch {
     setLang('system')
   }
@@ -126,10 +129,15 @@ async function boot() {
     assets: OUT,
     name: () => petName(windowPet),
     icon: win32 ? join(ASSETS, 'icon.ico') : undefined,
+    defaultSound: () => browserSound,
     log: (m, e) => log(m, e),
-    onCommand: (cmd, id) => {
+    onCommand: (cmd, id, value) => {
       if (cmd === 'stop') void call('stopActivity', id).catch((e) => log('停下活动失败', e))
       if (cmd === 'resume' && id) void call('resumeActivity', id).catch((e) => log('继续活动失败', e))
+      if (cmd === 'sound' && typeof value === 'boolean') {
+        browserSound = value
+        void call('setBrowserSound', value).catch((e) => log('保存浏览器声音设置失败', e))
+      }
     },
   })
   createWindow()
@@ -216,10 +224,18 @@ function onChildMessage(m: any) {
   switch (m.t) {
     case 'ready':
       serverUrl = m.url
+      if (typeof m.browserSound === 'boolean') {
+        browserSound = m.browserSound
+        driver.setSound(browserSound)
+      }
       setInfo(m.info)
       log(`服务启动好了：${serverUrl}`)
       showApp()
       updateTray()
+      return
+    case 'browserSound':
+      browserSound = !!m.sound
+      driver.setSound(browserSound)
       return
     case 'fail':
       log('服务启动失败：' + m.message)
@@ -275,6 +291,7 @@ function setInfo(next: ShellInfo | null | undefined) {
   if (info.language !== langBefore) {
     setLang(info.language ?? 'system')
     Menu.setApplicationMenu(buildMenu())
+    driver?.refreshBar()
   }
   setBadge()
   updateTray()

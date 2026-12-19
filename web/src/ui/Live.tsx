@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { set, setLiveOpen, useStore, refreshWardrobe, refreshWeather } from '../store.ts'
+import { set, setLiveOpen, useStore, loadCareMenu, refreshToday, refreshWardrobe, refreshWeather } from '../store.ts'
 import { ActivityCard } from './Activity.tsx'
 import { Icon } from '../icons.tsx'
 import { ago, hm, petName } from '../util.ts'
@@ -42,7 +42,7 @@ export const SwimFish = () => (
 export function Live({ side }: { side: boolean }) {
   const petId = useStore(s => s.petId)
   const careMenu = useStore(s => s.careMenu)
-  const status = useStore(s => s.status)
+  const status = useStore(s => s.status ?? s.pets.find(p => p.id === s.petId)?.status ?? null)
   const profile = useStore(s => s.profile)
   const today = useStore(s => s.today)
   const tools = useStore(s => s.tools)
@@ -51,7 +51,12 @@ export function Live({ side }: { side: boolean }) {
   const name = petName(profile)
   const stage = useRef<StageHandle>(null)
   const [closet, setCloset] = useState(false)
-  useEffect(() => { void refreshWardrobe(petId) }, [petId])
+  useEffect(() => {
+    setCloset(false)
+    void loadCareMenu(petId)
+    void refreshWardrobe(petId)
+    void refreshToday(petId)
+  }, [petId])
   useEffect(() => { void refreshWeather() }, [])
   const recent = tools.filter(x => x.state === 'running' || (x.endedAt && now - x.endedAt < 10 * 60_000)).slice(-4).reverse()
 
@@ -67,7 +72,7 @@ export function Live({ side }: { side: boolean }) {
         </div>
         {activity && <ActivityCard a={activity} />}
         <Stage key={petId} ref={stage} petId={petId} onWardrobe={() => setCloset(true)} tall={!side} />
-        {status && careMenu?.length !== 0 && <CareTray petId={petId} mode="room" onGive={(item, btn, answer) => stage.current?.give(item, btn, answer)} />}
+        {status && careMenu?.length !== 0 && <CareTray key={petId} petId={petId} mode="room" onGive={(item, btn, answer) => stage.current?.give(item, btn, answer)} />}
         <div className="now" aria-live="polite">
           {status ? (
             <>

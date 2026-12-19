@@ -116,6 +116,13 @@ const calls: Record<string, (...a: any[]) => unknown> = {
   async resumeActivity(id: string, petId?: string) {
     await activityOf(petId)?.resume(id)
   },
+  setBrowserSound(on: boolean) {
+    const next = !!on
+    started?.hub.config.patch({ computer: { browserSound: next } })
+    for (const app of started?.hub.pets.loaded() ?? []) {
+      app.bus.emit({ type: 'settings', patch: { computer: { browserSound: next } } })
+    }
+  },
 }
 
 port.on('message', async ({ data: m }) => {
@@ -132,6 +139,9 @@ port.on('message', async ({ data: m }) => {
       let queued = false
       cfg.patch = (p) => {
         const r = patch(p)
+        if (p.computer && 'browserSound' in p.computer) {
+          port.postMessage({ t: 'browserSound', sound: !!(r.computer?.browserSound ?? p.computer.browserSound) })
+        }
         if ((p.ui || p.tools) && !queued) {
           queued = true
           setTimeout(() => {
@@ -141,7 +151,7 @@ port.on('message', async ({ data: m }) => {
         }
         return r
       }
-      port.postMessage({ t: 'ready', url: started.url, port: started.port, info: info() })
+      port.postMessage({ t: 'ready', url: started.url, port: started.port, info: info(), browserSound: !!started.hub.config.get().computer?.browserSound })
     } catch (e) {
       port.postMessage({ t: 'fail', message: (e as Error).message })
     }

@@ -79,6 +79,8 @@ export function judgeUrl(url: string, lang?: Lang): Verdict {
 const FREE_KEYS = new Set([
   'arrowdown', 'arrowup', 'arrowleft', 'arrowright', 'pagedown', 'pageup', 'home', 'end', 'escape', 'esc', 'space', ' ', 'tab', 'shift+tab',
   'cmd+l', 'ctrl+l', 'alt+arrowleft', 'alt+arrowright', 'cmd+[', 'cmd+]', 'cmd+r', 'ctrl+r', 'f5',
+  'ctrl+a', 'control+a', 'cmd+a', 'meta+a', 'ctrl+c', 'control+c', 'cmd+c', 'meta+c', 'backspace', 'delete',
+  'f', 'm', 'k', 'j', 'l', '[', ']', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
 ])
 export const ADDRESS_KEYS = new Set(['cmd+l', 'ctrl+l'])
 
@@ -86,14 +88,18 @@ export const ADDRESS_KEYS = new Set(['cmd+l', 'ctrl+l'])
 // Any other letter may be a shortcut too, so every letter asks.
 const SHORTCUTS: Record<string, string> = { z: tk('抖音的点赞快捷键'), x: tk('抖音的评论快捷键'), g: tk('抖音的关注快捷键'), q: tk('B站的点赞快捷键'), w: tk('B站的投币快捷键'), e: tk('B站的收藏快捷键') }
 
-/** Keys: arrows and friends are free; Enter only right after free typing (search); letters may be site shortcuts. */
-export function judgeKey(keys: string, afterFreeTyping: boolean, lang?: Lang): Verdict {
+/** Keys: navigation/player keys are free; Enter asks only in a non-search editable field; unknown letters may be site shortcuts. */
+export function judgeKey(keys: string, afterFreeTyping: boolean, lang?: Lang, focus?: Target | null): Verdict {
   const tl = L(lang)
   const k = keys.trim().toLowerCase().replace(/\s+/g, '')
   if (SHORTCUTS[k]) return { kind: 'public', what: tl('按 {k}（{what}）', { k: keys.toUpperCase(), what: tl(SHORTCUTS[k]) }) }
   if (FREE_KEYS.has(k)) return { kind: 'free' }
-  if ((k === 'enter' || k === 'return') && afterFreeTyping) return { kind: 'free' }
-  if (k === 'enter' || k === 'return') return { kind: 'public', what: tl('按回车（可能会把东西发出去）') }
+  if (k === 'enter' || k === 'return') {
+    if (afterFreeTyping) return { kind: 'free' }
+    const isSearch = !!focus && SEARCHY.test([focus.label, focus.role, short(focus.text).slice(0, 40)].join(' '))
+    if (!focus?.editable || isSearch) return { kind: 'free' }
+    return { kind: 'public', what: tl('按回车（可能会把东西发出去）') }
+  }
   return { kind: 'public', what: tl('按 {k}（可能是网站的快捷键，比如点赞）', { k: keys }) }
 }
 

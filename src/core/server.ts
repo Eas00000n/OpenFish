@@ -406,6 +406,15 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         if (seg[3] === 'stop') rooms().stop(id)
         else if (seg[3] === 'typing') rooms().userTyping(id, !!b.active)
         else if (seg[3] === 'read') rooms().read(id)
+        else if (seg[3] === 'spark') {
+          try {
+            await rooms().spark?.(id, typeof b.topic === 'string' ? b.topic.slice(0, 200) : undefined)
+          } catch (e) {
+            const msg = String((e as Error)?.message ?? '')
+            if (msg && (e as Error).constructor === Error) throw new HttpError(400, msg)
+            throw e
+          }
+        }
         else break
         return send(res, 200, { ok: true })
       }
@@ -552,8 +561,9 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         const act = needActivity()
         if (seg[3] === 'stop') await act.stop(id)
         else if (seg[3] === 'resume') await act.resume(id)
+        else if (seg[3] === 'trust') act.trustSession?.(id)
         else throw new HttpError(404, t('没有这个接口'))
-        return send(res, 200, { current: act.current() })
+        return send(res, 200, { ok: true, current: act.current() })
       }
       case 'GET /api/activity/:id': {
         if (id !== 'frame') break

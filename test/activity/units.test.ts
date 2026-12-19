@@ -93,15 +93,24 @@ test('safety: public needs a yes, money/password never, unlabeled icons ask, sit
   assert.equal(judgeTarget({ tag: 'path', text: '' }, true).kind, 'free')
   assert.equal(judgeTarget({ tag: 'div', text: '', label: 'video-player-digg' }, true).kind, 'public', '关弹窗的借口不能点赞')
   // keys
-  for (const k of ['ArrowDown', 'ArrowUp', 'Escape', 'space', 'PageDown', 'cmd+l']) assert.equal(judgeKey(k, false).kind, 'free', k)
-  for (const k of ['z', 'Z', 'x', 'g', 'q']) {
+  for (const k of [
+    'ArrowDown', 'ArrowUp', 'Escape', 'space', 'PageDown', 'cmd+l',
+    'ctrl+a', 'control+a', 'cmd+a', 'meta+a', 'ctrl+c', 'cmd+c', 'backspace', 'delete',
+    'f', 'm', 'k', 'j', 'l', '[', ']', '0', '1', '5', '9',
+  ]) assert.equal(judgeKey(k, false).kind, 'free', k)
+  for (const k of ['z', 'Z', 'x', 'g', 'q', 'w', 'e']) {
     const v = judgeKey(k, false)
     assert.equal(v.kind, 'public', k)
   }
   assert.match((judgeKey('z', false) as any).what, /点赞快捷键/)
-  assert.equal(judgeKey('l', false).kind, 'public', '别的字母也可能是快捷键')
-  assert.equal(judgeKey('Enter', false).kind, 'public')
+  assert.equal(judgeKey('y', false).kind, 'public', '别的字母也可能是快捷键')
+  // Enter/Return: free after search typing, on non-editable focus, or in a search box; public only in non-search editable fields
   assert.equal(judgeKey('Enter', true).kind, 'free')
+  assert.equal(judgeKey('Enter', false).kind, 'free', '没聚焦输入框时按回车是导航')
+  assert.equal(judgeKey('Enter', false, undefined, { tag: 'video', text: '' }).kind, 'free')
+  assert.equal(judgeKey('Enter', false, undefined, { tag: 'input', text: '', label: '搜索视频', editable: true }).kind, 'free')
+  assert.equal(judgeKey('Enter', false, undefined, { tag: 'textarea', text: '', label: '留下你的精彩评论吧', editable: true }).kind, 'public')
+  assert.equal(judgeKey('Return', false, undefined, { tag: 'input', text: '', editable: true }).kind, 'public')
   // typing
   assert.equal(judgeTyping('猫', { tag: 'input', text: '', label: '搜索你感兴趣的内容', editable: true }, false).kind, 'free')
   assert.equal(judgeTyping('douyin.com', null, true).kind, 'free')

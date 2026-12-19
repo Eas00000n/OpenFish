@@ -55,8 +55,9 @@ export function createSession(o: SessionOpts) {
   let activeMs = 0, activeFrom = Date.now()
   let last: Frame | null = null
   let lastText = '', lastSig = ''
+  let lastPos: number | undefined
   let lastFocus: Target | null = null
-  let addressBar = false, freeTyping = false
+  let addressBar = false, freeTyping = false, sessionTrusted = false
   let loginSteps = 0
   let ended: Promise<void> | null = null
   let resumed = false, wrapped = false
@@ -124,10 +125,16 @@ export function createSession(o: SessionOpts) {
   // ---- brain ----
   function stepMessage(frames: Frame[]): LlmMessage {
     const lines: string[] = []
-    const min = Math.floor(elapsed() / 60_000), max = Math.round(o.limits.maxMs / 60_000)
+    const unlimited = o.limits.maxMs > 24 * 3600_000
+    const min = Math.floor(elapsed() / 60_000)
     const ago = sayTimes.length ? tl('{n} 秒前', { n: Math.round((Date.now() - sayTimes[sayTimes.length - 1]) / 1000) }) : tl('还没说过')
-    lines.push(tl('[已经 {min} 分钟，最多 {max} 分钟；看了 {videos} 个；你上次说话：{ago}，这次一共说了 {said} 句]', { min, max, videos, ago, said: a.remarks }))
-    if (elapsed() > o.limits.maxMs * 0.85 || calls > o.limits.maxCalls * 0.85) lines.push(tl('[时间快到了，找个自然的点收手]'))
+    if (unlimited) {
+      lines.push(tl('[已经 {min} 分钟，不限时长；看了 {videos} 个；你上次说话：{ago}，这次一共说了 {said} 句]', { min, videos, ago, said: a.remarks }))
+    } else {
+      const max = Math.round(o.limits.maxMs / 60_000)
+      lines.push(tl('[已经 {min} 分钟，最多 {max} 分钟；看了 {videos} 个；你上次说话：{ago}，这次一共说了 {said} 句]', { min, max, videos, ago, said: a.remarks }))
+      if (elapsed() > o.limits.maxMs * 0.85 || calls > o.limits.maxCalls * 0.85) lines.push(tl('[时间快到了，找个自然的点收手]'))
+    }
     for (const h of hints.splice(0)) lines.push(tl('[系统] {h}', { h }))
     for (const m of inbox.splice(0)) lines.push(tl('[{U}在聊天里说] {m}', { U: o.user, m }))
     const text = pageText(lastText)
@@ -238,7 +245,10 @@ export function createSession(o: SessionOpts) {
 
   async function gate(v: Verdict, detail: string): Promise<string | null> {
     if (v.kind === 'never') return NOT + tl('{why}，这种事不能碰。', { why: v.why })
-    if (v.kind === 'public' && !(await approve(v.what, detail))) return NOT + tl('{U}没同意（{what}）。', { U: o.user, what: v.what })
+    if (v.kind === 'public') {
+      if (sessionTrusted || app.config.get().computer?.allowAll === true) return null
+      if (!(await approve(v.what, detail))) return NOT + tl('{U}没同意（{what}）。', { U: o.user, what: v.what })
+    }
     return null
   }
 
@@ -284,7 +294,7 @@ export function createSession(o: SessionOpts) {
         return s.dy >= 0 ? tl('往下滚') : tl('往上滚')
       }
       case 'key': {
-        let v = judgeKey(s.keys, freeTyping, o.lang)
+        let v = judgeKey(s.keys, freeTyping, o.lang, lastFocus)
         if (declared(s.public) && v.kind === 'free') v = { kind: 'public', what: declared(s.public)! }
         const no = await gate(v, tl('按键：{k}', { k: s.keys }))
         if (no) return no
@@ -318,7 +328,7 @@ export function createSession(o: SessionOpts) {
   /** Watches without the model: a few frames spread over the time, stops early when the screen moves on by itself. */
   async function watch(seconds: number): Promise<Frame[]> {
     const left = Math.max(1000, o.limits.maxMs - elapsed())
-    const ms = Math.min(seconds * 1000, left / scale)
+    const ms = Math.min(seconds * 1000, 90_000, left / scale)
     const k = ms < 6000 ? 1 : ms < 15000 ? 2 : 3
     const out: Frame[] = []
     const startSig = videoInfo(lastText).sig
@@ -373,7 +383,9 @@ export function createSession(o: SessionOpts) {
     await sleep(1500)
     set({ state: 'running', note: tl('在{site}上看', { site: name }) })
     let frames = [await capture()]
-    lastSig = videoInfo(lastText).sig
+    const initInfo = videoInfo(lastText)
+    lastSig = initInfo.sig
+    lastPos = initInfo.pos
     for (;;) {
       check()
       if (elapsed() >= o.limits.maxMs || calls >= o.limits.maxCalls) return 'limit'
@@ -423,16 +435,22 @@ export function createSession(o: SessionOpts) {
       if (results.length) hints.push(tl('刚才：{what}', { what: results.join(tl('；')) }))
       if (moved) frames = await firstLook()
       else frames = collected.length ? collected : [await capture()]
-      const now = videoInfo(lastText).sig
-      if (now && now !== lastSig) {
+      const nowInfo = videoInfo(lastText)
+      const playing = nowInfo.pos !== undefined && lastPos !== undefined && nowInfo.pos !== lastPos
+      if (nowInfo.sig && nowInfo.sig !== lastSig) {
         if (!moved) videos++
-        lastSig = now
+        lastSig = nowInfo.sig
       }
+      lastPos = nowInfo.pos
       // the same thing again and again without the screen changing: say so, then give up
+      // never treat active video playback or an intentional `watch` step as stuck
+      const hasWatch = plan.some((s) => s.type === 'watch')
       const key = JSON.stringify(plan.filter((s) => s.type !== 'watch'))
-      const changed = frames.length > 1 || diff(frames[0].thumb, prevThumb) > 0.01
+      const changed = playing || frames.length > 1 || diff(frames[0].thumb, prevThumb) > 0.01 || diff(frames[frames.length - 1].thumb, prevThumb) > 0.01
       prevThumb = frames[frames.length - 1].thumb
-      if (key !== '[]') {
+      if (hasWatch || playing) {
+        recent.length = 0
+      } else if (key !== '[]') {
         recent.push({ act: key, changed })
         if (recent.length > 6) recent.shift()
         const same = recent.filter((r) => r.act === key && !r.changed).length
@@ -525,6 +543,13 @@ export function createSession(o: SessionOpts) {
     resume() {
       resumed = true
     },
+    trustSession() {
+      sessionTrusted = true
+      for (const p of app.agent.pendingApprovals()) {
+        if (p.tool === 'computer' && p.risk === 'public') app.agent.decide(p.id, 'allow')
+      }
+    },
+    isTrusted: () => sessionTrusted,
     tell(text: string) {
       inbox.push(text.slice(0, 500))
     },

@@ -7,6 +7,7 @@ import { createGuard } from './guard.ts'
 import { miscTools } from './misc.ts'
 import { createMcpManager, handleMcpApi, mcpToolName, type McpManager, type McpServerStatus, type McpTestResult, type McpToolInfo } from './mcp.ts'
 import { createReminderTable, reminderTools, startReminders, stopReminders } from './reminders.ts'
+import { petTools } from './pets.ts'
 import { webSearchTool } from './search.ts'
 import { selfTools } from './settings.ts'
 import { stage2Tools } from './stage2.ts'
@@ -89,6 +90,6 @@ export function createTools(app: App): ToolsApi {
     },
   }
   const guard = createGuard(app)
-  for (const tool of [...fileTools(app, guard), webSearchTool(app), webFetchTool(app), runCommandTool(app), ...miscTools(app), ...reminderTools(app), ...stage2Tools(app), ...selfTools(app)]) registry.register(tool)
+  for (const tool of [...fileTools(app, guard), webSearchTool(app), webFetchTool(app), runCommandTool(app), ...miscTools(app), ...reminderTools(app), ...stage2Tools(app), ...selfTools(app), ...petTools(app)]) registry.register(tool)
   return registry
 }

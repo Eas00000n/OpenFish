@@ -36,6 +36,7 @@ export default {
   '{n} 秒前': '{n}s ago',
   '还没说过': 'not yet',
   '[已经 {min} 分钟，最多 {max} 分钟；看了 {videos} 个；你上次说话：{ago}，这次一共说了 {said} 句]': '[{min} of at most {max} minutes; {videos} watched; you last spoke: {ago}; lines so far: {said}]',
+  '[已经 {min} 分钟，不限时长；看了 {videos} 个；你上次说话：{ago}，这次一共说了 {said} 句]': '[{min} minutes so far, no time limit; {videos} watched; you last spoke: {ago}; lines so far: {said}]',
   '[时间快到了，找个自然的点收手]': '[Time\'s almost up, find a natural place to stop]',
   '[系统] {h}': '[App] {h}',
   '[{U}在聊天里说] {m}': '[{U} in the chat] {m}',

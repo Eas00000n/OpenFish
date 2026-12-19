@@ -108,3 +108,22 @@ test('relations grow: banter from teasing, inside jokes from words that keep com
   assert.ok(r.jokes.some((j) => j.w.includes('海苔') && j.c >= 2), JSON.stringify(r.jokes))
   assert.ok(r.banter > 0.3 && r.n === 2)
 })
+
+test('lively mode boosts pet-to-pet reactions with snappier delays while respecting kids and empty budget', () => {
+  const r = rng(17)
+  const rel = () => ({ a: 'a', b: 'b', warmth: 0.2, banter: 0.4, n: 5, jokes: [], updatedAt: 0 })
+  let hits = 0
+  let maxDelay = 0
+  for (let i = 0; i < 100; i++) {
+    const x = planReaction({ from: 'a', text: '我觉得火锅比烧烤好吃', mentions: [] }, four(), rel, 1.5, r, false, { lively: true })
+    if (x) {
+      hits++
+      maxDelay = Math.max(maxDelay, x.delay)
+    }
+  }
+  assert.ok(hits >= 80, `lively reactions should trigger frequently (${hits}/100)`)
+  assert.ok(maxDelay <= 4000, `lively delay stays snappy (${maxDelay}ms)`)
+  assert.equal(planReaction({ from: 'a', text: 'hello', mentions: [] }, four(), rel, 0.02, r, false, { lively: true }), null)
+  const kidCands = [cand('k', '豆豆', { kid: true, talk: 0.95 })]
+  assert.equal(planReaction({ from: 'a', text: '我想谈恋爱', mentions: [] }, kidCands, rel, 1.8, r, true, { lively: true }), null)
+})

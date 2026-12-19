@@ -1,7 +1,7 @@
 {
   "name": "openfish-desktop",
   "productName": "OpenFish",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "MIT",
   "private": true,
   "description": "OpenFish 桌面版",
@@ -15,6 +15,7 @@
     "dist": "node scripts/build.mjs --web && electron-builder --mac --arm64",
     "dist:x64": "node scripts/build.mjs --web && electron-builder --mac --x64",
     "dist:win": "node scripts/build.mjs --web && electron-builder --win --x64 --publish never",
+    "dist:linux": "node scripts/build.mjs --web && electron-builder --linux --x64 --publish never",
     "e2e": "node test/e2e.mjs",
     "multi": "node test/multi-pets.mjs",
     "smoke": "node test/smoke-packaged.mjs",
@@ -142,6 +143,14 @@
       "deleteAppDataOnUninstall": false,
       "include": "assets/installer.nsh",
       "artifactName": "OpenFish-${version}-win-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "assets/icon.png",
+      "category": "Utility",
+      "artifactName": "OpenFish-${version}-linux-${arch}.${ext}"
     },
     "electronFuses": {
       "runAsNode": false,

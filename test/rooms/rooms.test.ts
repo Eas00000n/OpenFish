@@ -265,3 +265,46 @@ test('chatter: only when the user is away, within daily limits, never at night, 
   assert.ok(h.calls.length > startCalls)
   await rooms.shutdown()
 })
+
+test('lively spectator banter mode and spark() chain up to 8 replies and respect stop()', async () => {
+  const lines = [
+    '火锅才是冬天灵魂，清汤党退散',
+    '烧烤滋滋冒油完胜，你不服来辩',
+    '你们俩别吵了，配海苔泡面最香',
+    '小鱼干蘸辣酱才是隐藏王者吧',
+    '那我投铜锅涮肉一票，芝麻酱拉满',
+    '半夜聊吃的太犯规了，肚子都叫了',
+    '烤五花肉卷生菜难道不比涮菜香',
+    '切，等下谁请客我就站谁那边',
+    '行啊那明天抽签决定吃什么好了',
+    '抽签也行，但绝对不能选轻食沙拉',
+  ]
+  const { clock, rooms, room, roomCalls } = setup(({ purpose, n }) => {
+    if (purpose !== 'room') return '{"facts":[]}'
+    return lines[n % lines.length]
+  })
+  const patched = rooms.patch(room.id, { chatter: 'lively' })
+  assert.equal(patched.chatter, 'lively')
+  assert.equal(rooms.get(room.id)?.chatter, 'lively')
+
+  await rooms.spark!(room.id, '火锅还是烧烤更香')
+  await clock.advance(120_000)
+
+  const msgs = rooms.messages(room.id, { limit: 50 }).filter((m) => m.from !== 'system' && m.from !== 'user')
+  assert.ok(msgs.length >= 4 && msgs.length <= 9, `expected multi-turn banter chain (got ${msgs.length})`)
+  assert.ok(new Set(msgs.map((m) => m.from)).size >= 2, 'at least two pets bantered with each other')
+
+  const calls = roomCalls()
+  assert.match(text(calls[0].req.messages.at(-1)!), /火锅还是烧烤更香/, 'first sparked prompt carries the user topic')
+  assert.ok(calls.slice(1).some((c) => /围观互聊/.test(text(c.req.messages.at(-1)!))), 'reactions receive the lively spectator prompt nudge')
+
+  // stop() immediately halts a sparked banter chain
+  const beforeStop = rooms.messages(room.id, { limit: 100 }).filter((m) => m.from !== 'system').length
+  await rooms.spark!(room.id, '谁最能熬夜')
+  await clock.advance(500)
+  rooms.stop(room.id)
+  await clock.advance(120_000)
+  const afterStop = rooms.messages(room.id, { limit: 100 }).filter((m) => m.from !== 'system').length
+  assert.ok(afterStop - beforeStop <= 2, `stop() should halt banter promptly (added ${afterStop - beforeStop})`)
+  await rooms.shutdown()
+})

@@ -517,11 +517,13 @@ function SkillsSection() {
   )
 }
 
-const MINUTES = [10, 20, 30, 60, 120]
+const MINUTES = [10, 20, 30, 60, 120, 240, 0]
 
 function ComputerSection({ config, name }: { config: Config; name: string }) {
   const c = config.computer ?? { enabled: true, desktop: false, maxMinutes: 30 }
   const selfStart = !!c.selfStart
+  const allowAll = !!c.allowAll
+  const browserSound = !!c.browserSound
   const [st, setSt] = useState<ComputerStatus | null>(null)
   const [ask, setAsk] = useState(false)
   const load = () => { api.computer().then(setSt).catch(() => setSt(null)) }
@@ -531,6 +533,7 @@ function ComputerSection({ config, name }: { config: Config; name: string }) {
   const Perm = ({ s }: { s?: { ok: boolean; why?: string } }) => !s ? null : (
     <p className="perm"><Icon name={s.ok ? 'check' : 'alert'} size={16} /><span className={s.ok ? 'ok' : 'bad'}>{s.ok ? t('准备好了') : t('还不能用')}</span>{s.why && <span>{s.why}</span>}</p>
   )
+  const minuteChoices = [...new Set([...MINUTES, c.maxMinutes])].sort((a, b) => (a === 0 ? 1 : b === 0 ? -1 : a - b))
   return (
     <Section id="s-computer" title={t('电脑操作')} desc={t('{name}可以自己刷抖音、逛 B 站，边看边在聊天里跟你说感受。点赞、评论、关注这些别人看得到的事，每次都会先问你；她不会输密码，也不会付钱。', { name })}>
       <Toggle label={t('她自己的浏览器窗口')} checked={c.enabled} onChange={v => void save({ computer: { enabled: v } }, true)}
@@ -554,13 +557,19 @@ function ComputerSection({ config, name }: { config: Config; name: string }) {
       <fieldset className="field" style={{ marginTop: 10 }}>
         <legend className="field-label">{t('每次最多用多久')}</legend>
         <div className="presets" role="radiogroup">
-          {[...new Set([...MINUTES, c.maxMinutes])].sort((a, b) => a - b).map(m => (
+          {minuteChoices.map(m => (
             <button key={m} type="button" role="radio" aria-checked={c.maxMinutes === m} className={'preset' + (c.maxMinutes === m ? ' on' : '')}
-              onClick={() => void save({ computer: { maxMinutes: m } }, true)}>{m >= 60 ? t('{n} 小时', { n: m / 60 }) : t('{n} 分钟', { n: m })}</button>
+              onClick={() => void save({ computer: { maxMinutes: m } }, true)}>{m === 0 ? t('不限时长') : m >= 60 ? t('{n} 小时', { n: m / 60 }) : t('{n} 分钟', { n: m })}</button>
           ))}
         </div>
-        <small className="hint">{t('到时间她会自己停下，跟你说说都看了什么。')}</small>
+        <small className="hint">{c.maxMinutes === 0 ? t('不限时长：她会一直陪你看长视频或逛网页，直到你手动点「停下」。') : t('到时间她会自己停下，跟你说说都看了什么。')}</small>
       </fieldset>
+      <Toggle label={t('内置浏览器默认开启声音')} checked={browserSound} disabled={!c.enabled}
+        onChange={v => void save({ computer: { browserSound: v } }, true)}
+        desc={t('打开后，她刷视频或逛网页时能直接听到声音；也可以随时在浏览器窗口顶部栏一键开关。')} />
+      <Toggle label={t('浏览时全部自动允许（风险自负）')} checked={allowAll} disabled={!c.enabled}
+        onChange={v => void save({ computer: { allowAll: v } }, true)}
+        desc={t('打开后，她在内置浏览器里点赞、发评论等互动不再弹窗询问。付款、输密码、改账号安全设置仍会强制拦截。')} />
       <Toggle label={t('闲着的时候可以自己去刷')} checked={selfStart} disabled={!c.enabled}
         onChange={v => void save({ computer: { selfStart: v } }, true)}
         desc={t('默认关着。打开以后，她没事干的时候偶尔会自己去刷一会儿抖音，看到有意思的会来找你说。')} />

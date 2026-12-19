@@ -67,7 +67,7 @@ export function HeadersEditor({
             <input value={r.key} onChange={e => update(r.id, { key: e.target.value })} spellCheck={false} autoComplete="off"
               placeholder={keyPlaceholder} aria-label={t('请求头名称')} />
             <input type={secret ? 'password' : 'text'} value={r.value} onChange={e => update(r.id, { value: e.target.value })} spellCheck={false} autoComplete="off"
-              placeholder={r.masked ? t('已经填过了（{key}），不换就留空', { key: r.masked }) : (valuePlaceholder ?? t('填值，支持 {token}', { token: '{{uuid}}' }))}
+              placeholder={r.masked ? t('已经填过了（{key}），不换就留空', { key: r.masked }) : (valuePlaceholder ?? t('填值，支持 {session} 或 {uuid}', { session: '{{session}}', uuid: '{{uuid}}' }))}
               aria-label={t('请求头的值')} />
             <button type="button" className="btn small ghost" onClick={() => remove(r.id)} aria-label={t('删除这一行')}>
               <Icon name="trash" size={16} />
@@ -78,7 +78,7 @@ export function HeadersEditor({
       <div className="row-actions" style={{ marginTop: 2 }}>
         <button type="button" className="btn small" onClick={add}><Icon name="plus" size={15} />{addLabel ?? t('添加请求头')}</button>
       </div>
-      <small className="hint">{hint ?? t('有些网关或代理要求额外的 HTTP 请求头（如 x-opencode-session）。值里写 {token} 会在每次请求时自动生成新的随机 ID。', { token: '{{uuid}}' })}</small>
+      <small className="hint">{hint ?? t('有些网关或代理要求额外的 HTTP 请求头（如 x-opencode-session）。值里写 {session} 会使用稳定的会话 ID（利于缓存），写 {uuid} 会每次生成随机 ID。', { session: '{{session}}', uuid: '{{uuid}}' })}</small>
     </div>
   )
 }
@@ -97,11 +97,11 @@ function savedKey(c: Config['provider'], p: ProviderPreset | undefined, id: stri
 
 /** Provider names and key hints come from the hub in Chinese (src/core/providers.ts); these fixed ones have translations. */
 export const PROVIDER_TEXT = [
-  tk('DeepSeek（默认）'), tk('阶跃星辰（按量线路）'), tk('阶跃星辰（Step Plan 套餐线路）'), tk('Anthropic（Claude）'),
+  tk('DeepSeek（默认）'), tk('阶跃星辰（按量线路）'), tk('阶跃星辰（Step Plan 套餐线路）'), tk('OpenCode Go（套餐线路）'), tk('Command Code（套餐线路）'), tk('OpenDesign（套餐线路）'), tk('Anthropic（Claude）'),
   tk('Kimi（月之暗面）'), tk('LM Studio（本机模型）'), tk('Ollama（本机模型）'), tk('OpenRouter（很多家模型）'), tk('xAI（Grok）'), tk('智谱 GLM'),
   tk('火山方舟（豆包）'), tk('硅基流动'), tk('自定义（OpenAI 兼容接口）'), tk('通义千问（阿里云百炼）'),
   tk('AIza 开头'), tk('MiniMax 开放平台的 API Key'), tk('sk- 开头'), tk('sk- 开头的一串'), tk('sk- 开头；百炼控制台里创建'), tk('sk-ant- 开头'), tk('sk-or- 开头'),
-  tk('xai- 开头'), tk('阶跃星辰开放平台的 API Key'), tk('阶跃 Step Plan 套餐专用 API Key'),
+  tk('xai- 开头'), tk('阶跃星辰开放平台的 API Key'), tk('阶跃 Step Plan 套餐专用 API Key'), tk('OpenCode Go 套餐 API Key'), tk('Command Code Studio 的 API Key'), tk('OpenDesign 控制台的 API Key'),
   tk('填服务商给的 key；本机模型可以不填'), tk('方舟控制台里创建的 API Key'), tk('智谱开放平台的 API Key'), tk('本机运行不需要 key'),
 ]
 const known = new Set(PROVIDER_TEXT)
@@ -281,7 +281,7 @@ export function ModelSetup({ onDone, onBack, setup, config: given }: { onDone?: 
     const same = p.id === config.provider.id && !config.provider.activeProfile
     setBase(same ? config.provider.baseUrl : p.baseUrl)
     setModel(same ? config.provider.model : p.models[0]?.id ?? '')
-    setHeaderRows(same ? recordToKvRows(config.provider.headers) : [])
+    setHeaderRows(same ? recordToKvRows(config.provider.headers ?? p.defaultHeaders) : recordToKvRows(p.defaultHeaders))
   }
 
   const activateSavedProfile = async (prof: ProviderProfile) => {
@@ -414,7 +414,7 @@ export function ModelSetup({ onDone, onBack, setup, config: given }: { onDone?: 
           {shown.map(p => (
             <button key={p.id} type="button" role="radio" aria-checked={p.id === pid} className={'prov' + (p.id === pid ? ' on' : '')} onClick={() => pick(p)}>
               <b>{p.name}</b>
-              <small>{p.id === 'custom' ? t('任何 OpenAI 兼容的接口') : !p.needsKey ? t('在你电脑上运行，不用 key') : hostBreaks(host(p.baseUrl) + (p.baseUrl.includes('/step_plan') ? '/step_plan/v1' : ''))}</small>
+              <small>{p.id === 'custom' ? t('任何 OpenAI 兼容的接口') : !p.needsKey ? t('在你电脑上运行，不用 key') : hostBreaks(host(p.baseUrl) + (p.baseUrl.includes('/step_plan') ? '/step_plan/v1' : p.baseUrl.includes('/zen/go') ? '/zen/go/v1' : ''))}</small>
             </button>
           ))}
           {shown.length === 0 && <p className="hint">{t('没找到。可以选「自定义」，自己填接口地址。')}</p>}
@@ -474,8 +474,13 @@ export function ModelSetup({ onDone, onBack, setup, config: given }: { onDone?: 
         </details>
       )}
 
-      <details className="adv" open={initHeadersOpen || undefined}>
+      <details className="adv" open={initHeadersOpen || !!preset?.defaultHeaders || undefined}>
         <summary>{t('自定义请求头（可选）')}{headerCount > 0 ? ` (${headerCount})` : ''}</summary>
+        {preset?.defaultHeaders && headerCount === 0 && (
+          <p className="hint" style={{ marginTop: 6 }}>
+            {t('当前线路默认自动携带：{headers}', { headers: Object.entries(preset.defaultHeaders).map(([k, v]) => `${k}: ${v}`).join(', ') })}
+          </p>
+        )}
         <HeadersEditor rows={headerRows} onChange={rows => { setHeaderRows(rows); setTest(null) }} />
       </details>
 
@@ -757,6 +762,7 @@ function ProfileForm({
           setProviderId(nextId)
           setBaseUrl(pr?.baseUrl ?? '')
           setTestModel(pr?.models[0]?.id ?? '')
+          if (pr?.defaultHeaders && rows.length === 0) setRows(recordToKvRows(pr.defaultHeaders))
           setTestRes(null)
         }}>
           {list.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}

@@ -1,0 +1,14 @@
+services:
+  openfish:
+    build: .
+    container_name: openfish
+    restart: unless-stopped
+    ports:
+      - "5210:5210"
+    environment:
+      OPENFISH_HOME: /data
+      OPENFISH_WORKSPACE: /workspace
+      # TZ: Asia/Shanghai
+    volumes:
+      - ./data:/data
+      - ./workspace:/workspace

@@ -29,6 +29,7 @@ export type ActivityModule = ActivityApi & {
   idleTick(): Promise<boolean>
   /** Desktop control is approved once per app run. */
   approveDesktop(signal?: AbortSignal): Promise<boolean>
+  trustSession(id?: string): void
   session(): Session | null
 }
 
@@ -152,13 +153,24 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
         persona = personaBrief(app)
       } catch {}
       if (!persona) persona = app.life.persona().slice(0, 600)
-      // read on every check, so a lower 「每次最多用多久」 also ends a session that is already running
-      const maxMs = () => opts.maxMs ?? Math.max(1, app.config.get().computer?.maxMinutes || 30) * 60_000
+      // read on every check, so a lower 「每次最多用多久」 also ends a session that is already running (0 = unlimited)
+      const maxMs = () => {
+        if (opts.maxMs !== undefined) return opts.maxMs
+        const m = app.config.get().computer?.maxMinutes
+        if (m === 0) return Number.MAX_SAFE_INTEGER
+        return Math.max(1, m || 30) * 60_000
+      }
+      const maxCalls = () => {
+        if (opts.maxCalls !== undefined) return opts.maxCalls
+        const ms = maxMs()
+        if (ms >= Number.MAX_SAFE_INTEGER) return Number.MAX_SAFE_INTEGER
+        return Math.max(40, Math.ceil(ms / 60_000) * 15)
+      }
       session = createSession({
         app, driver, activity: a, site, persona, user, timeScale, lang: lang(),
         // she went by herself and 主动找你 is 从不: she scrolls without writing to the owner
         quiet: () => selfGoals.includes(a.goal) && app.config.get().human?.proactive === 'off',
-        limits: { get maxMs() { return maxMs() }, get maxCalls() { return opts.maxCalls ?? Math.ceil(maxMs() / 60_000) * 10 } },
+        limits: { get maxMs() { return maxMs() }, get maxCalls() { return maxCalls() } },
         save(x, extra) {
           upsert.run(x.id, x.kind, x.title, x.goal, url ?? site.url ?? null, x.state, x.note, x.remarks, x.startedAt, x.endedAt ?? null, x.summary ?? null,
             JSON.stringify(extra?.seen ?? []), extra?.tokens ?? 0, extra?.calls ?? 0)
@@ -175,6 +187,10 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
     },
     async resume(id) {
       if (session && session.activity.id === id) session.resume()
+    },
+    trustSession(id) {
+      if (!session || (id && session.activity.id !== id)) return
+      session.trustSession()
     },
     onUserMessage(text) {
       if (!session || !ACTIVE.includes(session.activity.state)) return

@@ -30,6 +30,22 @@ export const PROVIDERS: Record<string, ProviderPreset> = {
     models: [m('step-5', 256_000, true, ALL), m('step-3', 128_000, true, ALL)],
     thinking: ALL, needsKey: true,
   },
+  'opencode-go': {
+    id: 'opencode-go', name: tk('OpenCode Go（套餐线路）'), baseUrl: 'https://opencode.ai/zen/go/v1', keyUrl: 'https://opencode.ai/zen', keyHint: tk('OpenCode Go 套餐 API Key'),
+    defaultHeaders: { 'x-opencode-session': '{{session}}' },
+    models: [m('deepseek-v4-flash', 1_000_000, true, ['off', 'low', 'high']), m('deepseek-v4-pro', 1_000_000, false, ['off', 'low', 'high'])],
+    thinking: ['off', 'low', 'high'], needsKey: true,
+  },
+  'command-code': {
+    id: 'command-code', name: tk('Command Code（套餐线路）'), baseUrl: 'https://api.commandcode.ai/provider/v1', keyUrl: 'https://commandcode.ai', keyHint: tk('Command Code Studio 的 API Key'),
+    models: [m('commandcode/deepseek-v4-flash', 1_000_000, true, ['off', 'low', 'high']), m('commandcode/deepseek-v4-pro', 1_000_000, false, ['off', 'low', 'high'])],
+    thinking: ['off', 'low', 'high'], needsKey: true,
+  },
+  'open-design': {
+    id: 'open-design', name: tk('OpenDesign（套餐线路）'), baseUrl: 'https://amr-link.open-design.ai/v1', keyUrl: 'https://open-design.ai', keyHint: tk('OpenDesign 控制台的 API Key'),
+    models: [m('deepseek-v4.1-flash-1214', 1_000_000, true, ['off', 'low', 'high']), m('deepseek-v4-pro', 1_000_000, false, ['off', 'low', 'high'])],
+    thinking: ['off', 'low', 'high'], needsKey: true,
+  },
   openai: {
     id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', keyUrl: 'https://platform.openai.com/api-keys', keyHint: tk('sk- 开头'),
     models: [m('gpt-6.1-terra', 1_050_000, true, ALL), m('gpt-6-luna', 1_050_000, true, ALL), m('gpt-6.2-sol', 1_050_000, true, ON)],
@@ -157,11 +173,15 @@ const openaiLike = (o: Partial<Flavor>): Flavor => ({
 // DeepSeek: thinking on by default; effort low|high (medium is an alias of high). With tools, reasoning_content of every
 // earlier assistant message must be sent back.
 const deepseekThinking = (l: ThinkingLevel) => (l === 'off' ? { thinking: { type: 'disabled' } } : { thinking: { type: 'enabled' }, reasoning_effort: l === 'low' ? 'low' : 'high' })
+const deepseekOrEffort = (l: ThinkingLevel, model: string) => (/deepseek/i.test(model) ? deepseekThinking(l) : effort(l, { low: 'low', medium: 'medium', high: 'high' }))
 
 export const FLAVORS: Record<string, Flavor> = {
   deepseek: openaiLike({ thinking: deepseekThinking }),
   stepfun: openaiLike({ thinking: (l) => effort(l, { low: 'low', medium: 'medium', high: 'high' }) }),
   'stepfun-plan': openaiLike({ thinking: (l) => effort(l, { low: 'low', medium: 'medium', high: 'high' }) }),
+  'opencode-go': openaiLike({ thinking: deepseekOrEffort }),
+  'command-code': openaiLike({ thinking: deepseekOrEffort }),
+  'open-design': openaiLike({ thinking: deepseekOrEffort }),
   // Chat Completions returns no reasoning text; reasoning models want max_completion_tokens.
   openai: openaiLike({ thinking: (l) => effort(l, { off: 'none', low: 'low', medium: 'medium', high: 'high' }), reasoningBack: null, rawReasoning: false, maxTokensField: 'max_completion_tokens' }),
   anthropic: { api: 'anthropic', thinking: () => ({}), reasoningBack: null, rawReasoning: false, maxTokensField: 'max_tokens', json: false },
@@ -180,7 +200,7 @@ export const FLAVORS: Record<string, Flavor> = {
   xai: openaiLike({ thinking: (l, model) => effort(l, { off: /grok-4\.3/.test(model) ? 'none' : 'low', low: 'low', medium: 'medium', high: 'high' }), reasoningBack: null, rawReasoning: false }),
   ollama: openaiLike({ thinking: (l) => effort(l, { low: 'low', medium: 'medium', high: 'high' }) }),
   lmstudio: openaiLike({ json: false }),
-  custom: openaiLike({ thinking: (l, model) => (/deepseek/i.test(model) ? deepseekThinking(l) : effort(l, { low: 'low', medium: 'medium', high: 'high' })) }),
+  custom: openaiLike({ thinking: deepseekOrEffort }),
 }
 export const flavorOf = (id: string): Flavor => (Object.hasOwn(FLAVORS, id) ? FLAVORS[id] : FLAVORS.custom)
 

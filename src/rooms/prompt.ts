@@ -157,6 +157,33 @@ export function chatterTopic(l: Lang, o: { today?: string; joke?: string; intere
   return o.joke ? `your running joke "${o.joke}"` : o.today ? `what you did today (${o.today})` : o.interest ? `something about ${o.interest}` : "what you're up to"
 }
 
+export function livelyNote(l: Lang, user: string, from?: string): string {
+  if (l === 'ja')
+    return `いまは「わいわい観戦」モードで、${user}は横でみんなのおしゃべりを楽しく眺めているよ！${user}の発言を待たずに、${from ? `${from}のさっきの一言` : 'いまの話題'}に直接ツッコんだり、軽く反論したり、いじり合ったり、次の質問を振ったりして盛り上げてね（普段どおり短くて自然なテンポで、お世辞や繰り返しはなしで）。`
+  if (zh(l))
+    return `现在是「围观互聊」模式，${user}正在旁边吃瓜看你们聊天！不用等${user}开口，直接接${from ? `${from}刚才的话` : '群里的话茬'}往下聊：可以反驳、拆台、互相吐槽、开玩笑或者顺着追问一句，把天聊热闹一点（像平时发微信一样简短自然，别客套也别复读）。`
+  return `Spectator banter mode is on — ${user} is watching you guys chat for fun! Don't wait for ${user}: jump right off what ${from ?? 'the others'} just said. Tease each other, disagree playfully, roast or ask a cheeky follow-up to keep the banter lively (stay punchy and natural, never stiff or repetitive).`
+}
+
+export function sparkNote(l: Lang, user: string, o: { topic?: string; otherNames: string[]; continuing?: boolean }): string {
+  const others = o.otherNames.length
+    ? o.otherNames.join(l === 'en' ? ' / ' : '、')
+    : l === 'ja' ? 'みんな' : zh(l) ? '大家' : 'everyone'
+  if (o.topic) {
+    if (l === 'ja') return `${user}がみんなに「${o.topic}」というお題を出して、横で観戦しているよ。まずはあなたからいつもの口調で口火を切って、${others}にも話を振ってみて（意見を聞いたり軽くいじったり）。SKIP はなしで。`
+    if (zh(l)) return `${user}给大家扔了个话题「${o.topic}」，然后坐旁边围观你们聊。你先起个头，用你自己的口吻聊聊这个话题，顺手 cue 一下${others}（问看法、吐槽或调侃一句），别回 SKIP。`
+    return `${user} tossed out a topic for you guys: "${o.topic}", and is sitting back to watch. Kick it off in your own voice and pull ${others} into it (ask what they think or tease them). Don't reply SKIP.`
+  }
+  if (o.continuing) {
+    if (l === 'ja') return `${user}がもっとみんなのおしゃべりを見たがっているよ！さっきの流れを続けるか、面白い新ネタを出して${others}に話しかけてみて。ツッコミや冗談も歓迎。SKIP はなしで。`
+    if (zh(l)) return `${user}想继续围观你们聊天！顺着群里刚才聊的往下接，或者换个好玩的新话头，直接找${others}搭话、拆台吐槽或开个玩笑。别回 SKIP。`
+    return `${user} wants to keep watching you guys banter! Pick up from the recent chat or start a fun new thread directly with ${others} — tease, playfully disagree, or joke around. Don't reply SKIP.`
+  }
+  if (l === 'ja') return `${user}がみんなのおしゃべりを観戦したいって！何か面白い話題（最近の小ネタ、食べ物の話、ツッコミ、${others}へのちょっとした質問など）を振って話を始めてみて。SKIP はなしで。`
+  if (zh(l)) return `${user}想围观你们自己聊天！你先随便起个有意思的话头（比如最近的小事、吃什么、吐槽、或者问${others}一个刁钻小问题），把大家拉进来聊。别回 SKIP。`
+  return `${user} wants to watch you guys chat! Start a fun conversation with ${others} — something random, food, a hot take, or a cheeky question. Don't reply SKIP.`
+}
+
 export const gapNote = (l: Lang) => (l === 'ja' ? '（しばらく離席していたので、その間のメッセージは見ていない）' : zh(l) ? '（你离开过一阵，中间的消息你没看到）' : "(you were away for a while and didn't see what was said meanwhile)")
 export const selfName = (l: Lang) => (l === 'ja' ? 'あなた自身' : zh(l) ? '你自己' : 'you')
 export const stoppedNote = (l: Lang) => (l === 'ja' ? '（途中で遮られた）' : zh(l) ? '（被打断了，没说完）' : '(got cut off)')

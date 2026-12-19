@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, type Activity } from '../api.ts'
-import { resumeActivity, set, startActivity, stopActivity, useStore } from '../store.ts'
+import { api, apiPet, mobileFetch, type Activity } from '../api.ts'
+import { errText, resumeActivity, set, startActivity, stopActivity, toast, useStore } from '../store.ts'
 import { Icon, type IconName } from '../icons.tsx'
 import { petName, revealInPane } from '../util.ts'
 import { shell } from '../shell.ts'
@@ -23,10 +23,37 @@ const STATE: Record<Activity['state'], string> = {
   starting: tk('正在打开'), running: tk('进行中'), waiting_user: tk('等你一下'), paused: tk('暂停了'), done: tk('结束了'), stopped: tk('停下了'), error: tk('出了点问题'),
 }
 
+const trustedIds = new Set<string>()
+const trustSubs = new Set<() => void>()
+function useTrusted(id?: string) {
+  const [, bump] = useState(0)
+  useEffect(() => {
+    const fn = () => bump(n => n + 1)
+    trustSubs.add(fn)
+    return () => { trustSubs.delete(fn) }
+  }, [])
+  return !!id && trustedIds.has(id)
+}
+async function trustActivitySession(id: string) {
+  const pet = apiPet()
+  const url = `/api/activity/${encodeURIComponent(id)}/trust` + (pet === 'main' ? '' : '?pet=' + encodeURIComponent(pet))
+  try {
+    const res = await mobileFetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' })
+    if (!res.ok) throw new Error(t('出错了（{status}）', { status: res.status }))
+    trustedIds.add(id)
+    for (const fn of trustSubs) fn()
+    toast(t('这次看的过程中不再反复询问（付款和密码仍会拦住）'))
+  } catch (e) {
+    toast(errText(e), 'error')
+  }
+}
+
 /** The big card in her room panel: latest frame, what she is doing, how long, and the stop button. */
 export function ActivityCard({ a }: { a: Activity }) {
   const now = useTick(true)
   const name = useStore(s => petName(s.profile))
+  const allowAll = useStore(s => !!s.config?.computer?.allowAll)
+  const trusted = useTrusted(a.id)
   const waiting = a.state === 'waiting_user'
   const canShow = !!shell()?.showHerBrowser && a.kind !== 'desktop'
   return (
@@ -41,6 +68,11 @@ export function ActivityCard({ a }: { a: Activity }) {
         <div className="act-actions">
           {waiting && canShow && <button type="button" className="btn small" onClick={() => void shell()!.showHerBrowser!()}><Icon name="external" size={16} />{t('显示她的窗口')}</button>}
           {waiting && <button type="button" className="btn small primary" onClick={() => void resumeActivity(a.id)}>{t('我弄好了，继续')}</button>}
+          {!allowAll && (
+            <button type="button" className="btn small" disabled={trusted} onClick={() => void trustActivitySession(a.id)} title={t('本次观看不再弹窗询问普通操作（付款和密码仍会拦住）')}>
+              {trusted ? t('本次已放行') : t('本次不再问')}
+            </button>
+          )}
           <button type="button" className="btn small danger" onClick={() => void stopActivity(a.id)}><Icon name="stop" size={14} />{t('停下')}</button>
         </div>
       </div>
@@ -51,6 +83,8 @@ export function ActivityCard({ a }: { a: Activity }) {
 /** A slim line above the chat when the room panel is not on screen. */
 export function ActivityBar() {
   const a = useStore(s => s.activity)
+  const allowAll = useStore(s => !!s.config?.computer?.allowAll)
+  const trusted = useTrusted(a?.id)
   const now = useTick(!!a)
   if (!a) return null
   const waiting = a.state === 'waiting_user'
@@ -64,6 +98,11 @@ export function ActivityBar() {
         </span>
       </button>
       {waiting && <button type="button" className="btn small primary" onClick={() => void resumeActivity(a.id)}>{t('继续')}</button>}
+      {!allowAll && !trusted && (
+        <button type="button" className="btn small" onClick={() => void trustActivitySession(a.id)} title={t('本次观看不再弹窗询问普通操作（付款和密码仍会拦住）')}>
+          {t('本次不再问')}
+        </button>
+      )}
       <button type="button" className="btn small danger" onClick={() => void stopActivity(a.id)}>{t('停下')}</button>
     </div>
   )

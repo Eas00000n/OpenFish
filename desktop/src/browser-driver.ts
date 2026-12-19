@@ -1,7 +1,7 @@
 // The `browser` ScreenDriver: her own window with its own persistent profile, separate from the user's browser.
 // Runs in Electron's main process. Screenshots are JPEG in CSS pixels of the page (about 1280 wide);
 // all coordinates she sends are in the pixels of the latest screenshot.
-import { t } from '../../src/i18n/index.ts'
+import { getLang, t } from '../../src/i18n/index.ts'
 import { BaseWindow, WebContentsView, ipcMain, session, type WebContents, type Rectangle } from 'electron'
 import { join } from 'node:path'
 import type { Activity, ScreenAction, ScreenDriver } from '../../src/types.ts'
@@ -17,11 +17,14 @@ export interface BrowserDriverOptions {
   assets: string // folder with bar.html and bar-preload.cjs
   name?: () => string // her name for the bar
   icon?: string
-  onCommand?: (cmd: BarCommand, activityId?: string) => void // 停下 / 我登录好了 from the bar
+  defaultSound?: () => boolean // initial audio state (from computer.browserSound)
+  onCommand?: (cmd: BarCommand, activityId?: string, value?: boolean) => void // 停下 / 我登录好了 / 声音 from the bar
   log?: (msg: string, extra?: unknown) => void
 }
 export interface BrowserDriver extends ScreenDriver {
   setActivity(a: Activity | null): void
+  setSound(on: boolean): void
+  refreshBar(): void
   window(): BaseWindow | null
   readonly paused: boolean
   setPaused(p: boolean): void
@@ -60,11 +63,12 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     const a = activity && !['done', 'stopped', 'error'].includes(activity.state) ? activity : null
     bar.webContents.send('fishbar:state', {
       name: o.name?.() || t('大肥鱼'),
+      lang: getLang(),
       active: !!a,
       paused,
       waiting: a?.state === 'waiting_user' ? a.note || t('等你在这个窗口里登录，好了点「我好了」') : '',
       activityId: a?.id,
-      sound: page ? !page.webContents.isAudioMuted() : false,
+      sound: page ? !page.webContents.isAudioMuted() : !!o.defaultSound?.(),
     })
   }
 
@@ -79,8 +83,11 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     if (!bar || e.sender !== bar.webContents) return
     if (cmd === 'pause') setPaused(true)
     else if (cmd === 'continue') setPaused(false)
-    else if (cmd === 'sound' && page) page.webContents.setAudioMuted(!page.webContents.isAudioMuted())
-    else if (cmd === 'stop') {
+    else if (cmd === 'sound' && page) {
+      const next = page.webContents.isAudioMuted()
+      page.webContents.setAudioMuted(!next)
+      o.onCommand?.('sound', activity?.id, next)
+    } else if (cmd === 'stop') {
       setPaused(false)
       o.onCommand?.('stop', activity?.id)
     } else if (cmd === 'resume') o.onCommand?.('resume', activity?.id)
@@ -105,7 +112,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     layout()
     win.on('resize', layout)
     const wc = page.webContents
-    wc.setAudioMuted(true)
+    wc.setAudioMuted(!o.defaultSound?.())
     wc.setWindowOpenHandler(({ url }) => {
       if (/^https?:/i.test(url)) void wc.loadURL(url).catch(() => {})
       return { action: 'deny' }
@@ -141,6 +148,12 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     return wc
   }
 
+  function setSound(on: boolean) {
+    if (page && !page.webContents.isDestroyed()) {
+      page.webContents.setAudioMuted(!on)
+    }
+    barState()
+  }
   function setPaused(p: boolean) {
     paused = p
     if (!p) {
@@ -188,6 +201,8 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     },
     window: () => win,
     setPaused,
+    setSound,
+    refreshBar: barState,
     setActivity(a) {
       activity = a
       if (a && ['done', 'stopped', 'error'].includes(a.state)) setPaused(false)

@@ -89,7 +89,8 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 - 她用的是她**自己的浏览器窗口**，和你的浏览器分开，不碰你的账号。
 - 她边看边在聊天里说感受：好笑的、离谱的、看不懂的都会吐槽两句，觉得值得还会把画面发给你。她看的时候想到什么就说什么，一条一条实时冒出来，上面标着「看抖音时说的」这样的小字。
 - 右边能看到她现在看到的画面、看了第几个、用了多少 token，随时点「停下」。
-- **点赞、评论、关注这些别人看得到的事，每次都会先弹一张卡片问你，你点了允许她才做。** 她不输密码、不付钱、不帮人过验证码；遇到要登录或者验证码，她会停下来叫你。
+- **点赞、评论、关注这些别人看得到的事，每次都会先弹一张卡片问你，你点了允许她才做。** 你也可以开启「本轮自动允许」避免频繁点确认；她不输密码、不付钱、不帮人过验证码；遇到要登录或者验证码，她会停下来叫你。
+- **声音开关与长视频连看。** 支持随时开关浏览器声音，也能开启连续观看长视频模式，看完整条视频再继续刷。
 - 默认每次最多看 30 分钟，到点自己停下来，跟你说说看了什么。
 
 这个只在桌面版里有（网页版没有她自己的浏览器窗口）。
@@ -104,13 +105,13 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 
 - **看她回话前想了什么。** 每段回复上面有「她在想什么」，默认折起来，点开就是她的小心思。不想看可以在设置里关掉。
 - **她记得你。** 生日、喜好、说好的事会记成长期记忆，可以钉住、改、让她忘掉；「翻聊天记录」能搜到以前聊过的每一句。聊得再久，旧的聊天也会被整理好，重要的事不会丢。
-- **好几条鱼，还能拉群。** 可以同时养好几条，各有各的人设、记忆和作息。拉个群，她们会互相接话、拆台，不是每句都抢着回；你在私聊里说的悄悄话不会被带到群里。
+- **好几条鱼，还能拉群、串门互聊。** 可以同时养好几条，各有各的人设、记忆和作息。除了拉群让她们互相接话、拆台（你在私聊里说的悄悄话不会被带到群里），现在还支持**跨鱼传话**和**围观互聊**模式，看她们自己互相打招呼、唠嗑。
 - **四种语言、三种颜色。** 界面有简体中文、繁體中文、English、日本語；颜色有浅色、深色、深海蓝。每条鱼说哪种话也可以单独选。
 - **新手引导教程。** 首次使用自带详细、可跳过的交互式教程，带你一步步熟悉房间、聊天、记忆和常用设置；随时可以在设置或帮助里重新打开。
-- **在手机上找她（Android 客户端 & 网页配对）。** 除了在手机浏览器里扫码配对（同 Wi-Fi），现在还提供 **Android 客户端**（`OpenFish-0.4.0-android.apk`）：既支持**手机本机独立运行**（不用开电脑），也支持**局域网同步模式**（连接电脑，同步全部鱼、群聊和记忆），同样内置 4 种语言和交互式教程。
+- **在手机上找她（Android 客户端 & 网页配对）。** 除了在手机浏览器里扫码配对（同 Wi-Fi），现在还提供 **Android 客户端**（`OpenFish-0.4.1-android.apk`）：既支持**手机本机独立运行**（不用开电脑），也支持**局域网同步模式**（连接电脑，同步全部鱼、群聊和记忆），同样内置 4 种语言和交互式教程。
 - **在 Telegram、QQ、微信里找她。** 不开 OpenFish 也能在聊天软件里和她聊，还是同一个她，记得的事一样；她想你了也会在那边先找你。只有配对过的那个账号能跟她说话。**官方 QQ 机器人现已支持在 QQ 群里 `@机器人` 对话**。微信是试验功能，用的是微信给 AI 助手开的官方接口（微信ClawBot），不是每个账号都有，以后也可能用不了。
 - **看用了多少 token。** 「统计」页按天、按每条鱼列出用了多少，命中缓存多少。
-- **多服务商、阶跃星辰、自定义请求头。** 默认 DeepSeek，也能用 OpenAI、Claude、Gemini、Kimi、通义千问、智谱、豆包、**阶跃星辰**（内置按量线路与 Step Plan 套餐线路）、硅基流动、OpenRouter 等，或者自己电脑上跑的 Ollama、LM Studio，任何 OpenAI 兼容的接口都能填。支持**保存多个服务商配置**，让主模型、后台模型和每条鱼分别选择；也支持**自定义 HTTP 请求头**。
+- **多服务商、阶跃星辰、OpenCode Go、自定义请求头。** 默认 DeepSeek，也能用 OpenAI、Claude、Gemini、Kimi、通义千问、智谱、豆包、**阶跃星辰**（内置按量线路与 Step Plan 套餐线路）、**OpenCode Go** 预设、硅基流动、OpenRouter 等，或者自己电脑上跑的 Ollama、LM Studio，任何 OpenAI 兼容的接口都能填。支持**保存多个服务商配置**，让主模型、后台模型和每条鱼分别选择；也支持**自定义 HTTP 请求头**。
 - **接入 MCP 工具。** 支持接入 stdio 或 HTTP 方式的 MCP 服务器，给她扩展更多外部工具和能力。
 - **她懂这个软件。** 问她「脑容量怎么改」「手机怎么连」，她会去翻自己的说明书，用她自己的话告诉你在哪儿点。一些简单的设置（字的大小、颜色、脑容量、打字速度等）她还能帮你改，会先弹卡片问你，点了允许才改。
 - **数据都在你自己电脑上。** 聊天、记忆、设置和 key 都存在本机。OpenFish 不收集数据，不会发给作者。
@@ -132,7 +133,8 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 | Mac，M1 / M2 / M3 / M4 这类苹果芯片 | `OpenFish-版本号-mac-arm64.dmg` |
 | Mac，Intel 芯片 | 暂时还不支持，抱歉 |
 | Windows 10 或 Windows 11（64 位） | `OpenFish-版本号-win-x64.exe` |
-| Android 手机 / 平板 | `OpenFish-0.4.0-android.apk` |
+| Linux 桌面版（64 位） | `OpenFish-版本号-linux-x64.AppImage`（或自行构建 / VPS 部署） |
+| Android 手机 / 平板 | `OpenFish-0.4.1-android.apk` |
 
 **Mac 怎么看是哪种芯片：** 点屏幕最左上角的苹果图标 →「关于本机」。「芯片」那一行写着 Apple M1、M2 之类的，就是苹果芯片；写着「处理器 … Intel」的就是 Intel。另外需要 macOS 12 或更新的系统。
 
@@ -170,7 +172,7 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 
 ### 第三步（Android）：安装
 
-1. 在手机浏览器里打开下载页，下载 `OpenFish-0.4.0-android.apk`。
+1. 在手机浏览器里打开下载页，下载 `OpenFish-0.4.1-android.apk`。
 2. 点击下载好的 APK 文件安装。如果系统提示「不允许安装未知来源的应用」，按提示开启浏览器或文件管理器的安装权限即可。
 3. 打开后可按需选择模式：
    - **独立模式（手机本机运行）**：不用开电脑，在手机上填好模型 key 就能直接孵蛋、聊天、互动。
@@ -178,6 +180,32 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 4. Android 版同样支持简体中文、繁體中文、English、日本語，并自带可跳过的交互式新手教程。
 
 桌面版独有的「她自己的浏览器窗口」（刷抖音、逛 B 站等）目前仅在 macOS / Windows 桌面版提供。
+
+### Linux / VPS 云服务器部署（24 小时在线）
+
+想让你的鱼 24 小时住在云服务器或家用 Linux 主机上，随时用**网页浏览器、Android 客户端、Telegram、QQ 或微信**找她聊天？现在提供两种一键方式：
+
+**方式一：Docker Compose 一键部署（推荐）**
+
+```bash
+git clone https://github.com/Eas00000n/OpenFish.git
+cd OpenFish
+docker compose up -d
+```
+
+服务默认监听 `5210` 端口，数据保存在 `./data`，文件工作区在 `./workspace`。打开 `http://<服务器地址>:5210` 即可初始化并配对手机或聊天软件。
+
+**方式二：Node.js 22 + systemd**
+
+在装有 Node.js 22.18+ 的 Ubuntu / Debian 等 Linux 主机上运行：
+
+```bash
+bash scripts/install-linux.sh
+```
+
+脚本会自动安装依赖、构建网页前端，并打印可选的 `systemd` 服务配置，方便开机自启和后台常驻（`systemctl enable --now openfish`）。
+
+> 提示：公网部署时请只放行需要的端口，并建议在 Nginx / Caddy 等反向代理后面开启 HTTPS。
 
 ### 第四步：第一次打开，给她接上脑子
 
@@ -281,6 +309,6 @@ npm run typecheck
 - 不想花钱测试：`npm run mock` 起一个模拟模型（`MOCK_PORT` 换端口），再在另一个终端里
   `OPENFISH_BASE_URL=http://127.0.0.1:5299 OPENFISH_API_KEY=mock OPENFISH_HOME=/tmp/openfish-mock npm start`。
 - 只改网页：`npm run dev -w web`，默认接的是 `web/mock/` 里的假数据；`OPENFISH_API=http://localhost:5210 npm run dev -w web` 接真的服务。
-- 桌面版（Electron）：`npm run app` 直接跑起来。Mac 安装包在 `desktop/` 里 `npm install && npm run dist`，得到 `desktop/release/OpenFish-<版本>-mac-arm64.dmg`。Windows 安装包：在 Windows 上 `npm run dist:win`，或者 `gh workflow run desktop-windows.yml` 在 GitHub Actions 上打包并用模拟模型跑一遍安装、聊天、卸载再装的检查，结果在那次运行的 Artifacts 里。
+- 桌面版（Electron）：`npm run app` 直接跑起来。Mac 安装包在 `desktop/` 里 `npm install && npm run dist`，得到 `desktop/release/OpenFish-<版本>-mac-arm64.dmg`。Windows 安装包：在 Windows 上 `npm run dist:win`，或者 `gh workflow run desktop-windows.yml` 在 GitHub Actions 上打包并用模拟模型跑一遍安装、聊天、卸载再装的检查，结果在那次运行的 Artifacts 里。Linux AppImage：在 `desktop/` 里运行 `npm run dist:linux`，得到 `desktop/release/OpenFish-<版本>-linux-x64.AppImage`。
 - 页面检查和截图脚本在 `web/scripts/`（需要 `npm --prefix desktop install` 装上 playwright-core）。重新生成功能截图：`node web/scripts/showcase.mjs`，用模拟模型和临时数据文件夹，不联网。
 - 换图标：`node desktop/scripts/make-icons.mjs <名字>`，备选的几套在 `design/logo/`。

@@ -205,8 +205,8 @@ function Shell() {
         {shown === 'chat' && !phoneList && (room
           ? <RoomChat key={'r' + room} id={room} showHeader />
           : <Chat key={'p' + petId} showHeader={!desktop || many || !liveOpen} showActivity={!desktop || !liveOpen} />)}
-        {shown === 'chat' && !phoneList && desktop && liveOpen && (room ? <RoomSide key={room} id={room} side /> : <Live side />)}
-        {shown === 'live' && <><PetStrip what="live" /><Live side={false} /></>}
+        {shown === 'chat' && !phoneList && desktop && liveOpen && (room ? <RoomSide key={room} id={room} side /> : <Live key={petId} side />)}
+        {shown === 'live' && <><PetStrip what="live" /><Live key={petId} side={false} /></>}
         {shown === 'memory' && <><PetStrip what="memory" /><Memory /></>}
         {shown === 'settings' && <><PetStrip what="settings" /><Settings />{!desktop && <ContactEntry />}</>}
         {shown === 'stats' && <Stats />}

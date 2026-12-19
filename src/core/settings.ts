@@ -183,7 +183,8 @@ const RULES: Record<string, [string, Record<string, [string, Check]>]> = {
     showThinking: [tk('显示「她在想什么」'), bool], language: [tk('语言'), oneOf(['system', 'zh-CN', 'zh-TW', 'en', 'ja'])],
   }],
   computer: [tk('电脑操作'), {
-    enabled: [tk('她自己的浏览器窗口'), bool], desktop: [tk('让她用你真正的屏幕'), bool], maxMinutes: [tk('每次最多用多久'), num(1, 240, true)], selfStart: [tk('闲着的时候可以自己去刷'), bool],
+    enabled: [tk('她自己的浏览器窗口'), bool], desktop: [tk('让她用你真正的屏幕'), bool], maxMinutes: [tk('每次最多用多久'), num(0, 1440, true)], selfStart: [tk('闲着的时候可以自己去刷'), bool],
+    allowAll: [tk('浏览时全部自动允许'), bool], browserSound: [tk('内置浏览器默认开启声音'), bool],
   }],
   server: [tk('手机配对'), {
     port: [tk('端口'), (v, l) => { if (typeof v !== 'number' || !Number.isInteger(v) || v < 1024 || v > 65535) throw new SettingsError(t('「{label}」要是 1024 到 65535 之间的整数', { label: t(l) })); return v }],

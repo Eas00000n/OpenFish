@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ImageRef, PetStatus, Room } from '../api.ts'
+import { mobileFetch, type ImageRef, type PetStatus, type Room } from '../api.ts'
 import {
-  closeView, discardRoom, listMatters, loadOlderRoom, openPet, patchRoom, profileOf, removeRoom, retryRoom, set, setLiveOpen, setRoom, useStore,
+  closeView, discardRoom, errText, listMatters, loadOlderRoom, openPet, patchRoom, profileOf, removeRoom, retryRoom, set, setLiveOpen, setRoom, stopRoom, toast, useStore,
   type RMsg,
 } from '../store.ts'
 import { Icon } from '../icons.tsx'
@@ -200,21 +200,80 @@ function RoomHeader({ room }: { room: Room }) {
   const wide = matchMedia('(min-width: 900px)').matches
   const title = useStore(s => roomName(room, s))
   const typingKey = useStore(s => Object.keys(s.roomState[room.id]?.typing ?? {}).join(','))
+  const hasMsgs = useStore(s => s.roomState[room.id]?.messages.some(m => m.from !== 'system') ?? false)
   const names = useStore(() => room.members.map(m => petName(profileOf(m))).join(t('、')))
   const sub = typingKey ? t('{names} 正在输入…', { names: typingKey.split(',').map(nameOf).join(t('、')) }) : t('{names} 和你', { names })
+  const [sparking, setSparking] = useState(false)
+  const [topicOpen, setTopicOpen] = useState(false)
+  const [topic, setTopic] = useState('')
+
+  const doSpark = async (rawTopic?: string) => {
+    if (sparking) return
+    setSparking(true)
+    try {
+      const trimmed = rawTopic?.trim()
+      const res = await mobileFetch(`/api/rooms/${encodeURIComponent(room.id)}/spark`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(trimmed ? { topic: trimmed } : {}),
+      })
+      if (!res.ok) {
+        let msg = t('出错了（{status}）', { status: res.status })
+        try {
+          const data = await res.json()
+          if (data?.error) msg = data.error
+        } catch {}
+        throw new Error(msg)
+      }
+      setTopic('')
+      setTopicOpen(false)
+    } catch (e) {
+      toast(errText(e), 'error')
+    } finally {
+      setSparking(false)
+    }
+  }
+
   return (
-    <header className="chat-head">
-      {many && !wide && <button type="button" className="icon-btn back-btn" onClick={closeView} aria-label={t('回到聊天列表')}><Icon name="back" size={22} /></button>}
-      <RoomAvatar room={room} size={36} />
-      <button type="button" className="chat-head-btn" onClick={() => wide ? setLiveOpen(true) : set({ sheet: { kind: 'members', id: room.id } })} aria-label={t('群成员和设置')}>
-        <span className="chat-head-text">
-          <span className="chat-head-name">{title}{room.muted && <Icon name="muted" size={14} label={t('免打扰')} />}</span>
-          <span className="chat-head-status">{sub}</span>
-        </span>
-        <Icon name="chevron" size={18} />
-      </button>
-      <ReopenLive room />
-    </header>
+    <>
+      <header className="chat-head">
+        {many && !wide && <button type="button" className="icon-btn back-btn" onClick={closeView} aria-label={t('回到聊天列表')}><Icon name="back" size={22} /></button>}
+        <RoomAvatar room={room} size={36} />
+        <button type="button" className="chat-head-btn" onClick={() => wide ? setLiveOpen(true) : set({ sheet: { kind: 'members', id: room.id } })} aria-label={t('群成员和设置')}>
+          <span className="chat-head-text">
+            <span className="chat-head-name">{title}{room.muted && <Icon name="muted" size={14} label={t('免打扰')} />}</span>
+            <span className="chat-head-status">{sub}</span>
+          </span>
+          <Icon name="chevron" size={18} />
+        </button>
+        {room.members.length > 0 && (typingKey ? (
+          <button type="button" className="btn small" onClick={() => void stopRoom(room.id)} title={t('暂停互聊')} aria-label={t('暂停互聊')}>
+            <Icon name="stop" size={16} /><span>{t('暂停')}</span>
+          </button>
+        ) : (
+          <>
+            <button type="button" className="btn small primary" disabled={sparking} onClick={() => void doSpark()} title={t('让她们自己聊起来，你在旁边围观')}>
+              <Icon name="spark" size={16} /><span>{hasMsgs ? t('继续围观') : t('让她们开聊')}</span>
+            </button>
+            <button type="button" className={'icon-btn' + (topicOpen ? ' on' : '')} onClick={() => setTopicOpen(v => !v)} title={t('给她们出个话题')} aria-label={t('给她们出个话题')} aria-expanded={topicOpen}>
+              <Icon name="edit" size={18} />
+            </button>
+          </>
+        ))}
+        <ReopenLive room />
+      </header>
+      {topicOpen && !typingKey && (
+        <form className="inline-input" style={{ padding: '6px 14px', borderBottom: '1px solid var(--line)', background: 'var(--surface)' }}
+          onSubmit={e => { e.preventDefault(); void doSpark(topic) }}>
+          <input value={topic} maxLength={200} autoFocus placeholder={t('给她们出个话题，比如：今晚吃火锅还是烧烤…')} aria-label={t('围观话题')}
+            onChange={e => setTopic(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setTopicOpen(false) } }} />
+          <button type="submit" className="btn small primary" disabled={sparking}>{t('开聊')}</button>
+          <button type="button" className="icon-btn" aria-label={t('关闭')} onClick={() => setTopicOpen(false)}><Icon name="close" size={16} /></button>
+        </form>
+      )}
+    </>
   )
 }
 
@@ -269,7 +328,33 @@ const CHATTER: [Room['chatter'], string, string][] = [
   ['off', tk('不聊'), tk('只在你说话以后回')],
   ['low', tk('偶尔'), tk('你不说话时，她们偶尔自己聊两句')],
   ['normal', tk('常常'), tk('她们会自己聊起来')],
+  ['lively', tk('围观互聊'), tk('她们会自己热闹地聊起来、互相拌嘴拆台，你只管围观，想插话随时说')],
 ]
+
+function MemberBars({ status }: { status: PetStatus }) {
+  const fullness = Math.round(Math.max(0, Math.min(100, status.fullness ?? 100 - status.hunger)))
+  const energy = Math.round(Math.max(0, Math.min(100, status.energy)))
+  const closeness = Math.round(Math.max(0, Math.min(100, status.affection)))
+  const bars: [string, number, string][] = [
+    [t('饱食'), fullness, 'food'],
+    [t('精力'), energy, 'kelp'],
+    [t('亲近'), closeness, 'coral'],
+  ]
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', flexBasis: '100%', padding: '2px 0 6px' }}>
+      {bars.map(([label, val, tone]) => (
+        <div key={tone} style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '.75rem', color: 'var(--text-2)' }}>
+            <span>{label}</span><span className="num">{val}</span>
+          </div>
+          <div className="meter-track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={val}>
+            <div className={'meter-fill ' + tone} style={{ width: val + '%' }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 /** Desktop: the right column of a group. Phone: a full screen opened from the group's header. */
 export function RoomSide({ id, side, onClose }: { id: string; side: boolean; onClose?: () => void }) {
@@ -302,13 +387,19 @@ export function RoomSide({ id, side, onClose }: { id: string; side: boolean; onC
           <ul className="members">
             {room.members.map(m => {
               const p = pets.find(x => x.id === m)
+              const st = per[m]?.status ?? p?.status ?? null
               const name = petName(profileOf(m))
+              const mood = st?.mood ? st.mood.replace(/^心情/, '') : ''
               return (
                 <li key={m} className={'member tone-' + tones(room)[m]}>
                   <Avatar profile={profileOf(m)} size={32} />
-                  <span className="member-name"><b>{name}</b><small>{doing(per[m]?.status ?? p?.status)}</small></span>
-                  <button type="button" className="mini" onClick={() => openPet(m)}>{t('单独聊')}</button>
+                  <span className="member-name">
+                    <b>{name}{st?.moodEmoji ? ` ${st.moodEmoji}` : ''}</b>
+                    <small>{doing(st)}{mood ? ` · ${mood}` : ''}</small>
+                  </span>
+                  <button type="button" className="mini" onClick={() => { openPet(m); setLiveOpen(true); onClose?.() }}>{t('去房间 / 喂食')}</button>
                   <button type="button" className="mini danger" onClick={() => setConfirm({ kind: 'kick', pet: m })} aria-label={t('让{name}退出这个群', { name })}>{t('移出')}</button>
+                  {st && <MemberBars status={st} />}
                 </li>
               )
             })}
