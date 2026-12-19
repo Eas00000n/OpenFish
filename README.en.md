@@ -20,7 +20,7 @@
   <img src="docs/showcase/overview-1.png" width="820" alt="Hatch your own fish and chat with her">
 </p>
 
-<p align="center"><sub>The screenshots show the Simplified Chinese interface. The app itself fully supports English on macOS, Windows, and Android.</sub></p>
+<p align="center"><sub>The screenshots show the Simplified Chinese interface. The app itself fully supports English on macOS, Windows, Linux, and Android.</sub></p>
 
 ---
 
@@ -144,12 +144,15 @@ You don't need to know how to code. Just follow the steps below.
 | Mac with Apple silicon, like M1 / M2 / M3 / M4 | `OpenFish-<version>-mac-arm64.dmg` |
 | Mac with an Intel chip | Not supported yet, sorry |
 | Windows 10 or Windows 11 (64-bit) | `OpenFish-<version>-win-x64.exe` |
-| Linux desktop (64-bit) | `OpenFish-<version>-linux-x64.AppImage` (or build from source / VPS deploy) |
+| Linux desktop, Intel / AMD processor (x86_64) | `OpenFish-<version>-linux-x64.AppImage` |
+| Linux desktop, arm64 processor (aarch64, e.g. Raspberry Pi 4/5 with a 64-bit OS) | `OpenFish-<version>-linux-arm64.AppImage` |
 | Android phone / tablet | `OpenFish-0.5.0-android.apk` |
 
 **How to check your Mac's chip:** click the Apple menu in the top-left corner of the screen → "About This Mac". If the "Chip" line says Apple M1, M2 or similar, you have Apple silicon. If it says "Processor … Intel", you have an Intel Mac. You also need macOS 12 or later.
 
 **Windows is almost always 64-bit.** To be sure: Start → Settings → System → About. If the "System type" line says "64-bit operating system", you're good.
+
+**How to check your Linux architecture:** run `uname -m` in a terminal: `x86_64` means choose the x64 file, `aarch64` means choose the arm64 file; 32-bit Raspberry Pi OS (`armv7l`) is not supported. If you have no monitor and only want your fish running 24/7 on a Raspberry Pi or Oracle ARM cloud server, you don't need the desktop app — go straight to the Linux / VPS deployment section below.
 
 ### Step 2: Download
 
@@ -192,9 +195,20 @@ Why it gets blocked: OpenFish hasn't paid for an Apple developer certificate, so
 
 The desktop-only browser window ("Send her to…" Douyin, Bilibili, etc.) is currently available only on macOS and Windows.
 
+### Step 3 (Linux desktop): Run the AppImage
+
+1. Open a terminal, make the downloaded file executable, and run it (use `linux-arm64` on an arm64 machine, or `linux-x64` on an x64 machine):
+
+   ```bash
+   chmod +x OpenFish-…-linux-arm64.AppImage
+   ./OpenFish-…-linux-arm64.AppImage
+   ```
+
+2. If it says FUSE is missing, install it with `sudo apt install libfuse2` (on Ubuntu 24.04 the package is `libfuse2t64`), or extract and run it directly: `./OpenFish-…-linux-arm64.AppImage --appimage-extract-and-run`.
+
 ### Linux / VPS deployment (24/7 cloud server)
 
-Want your fish living 24/7 on a cloud VPS or Linux box so you can reach her anytime from a **web browser, the Android app, Telegram, QQ, or WeChat**? There are two quick options:
+Want your fish living 24/7 on a cloud VPS or Linux box so you can reach her anytime from a **web browser, the Android app, Telegram, QQ, or WeChat**? There are two quick options. Both the server and the web UI support x86_64 and arm64 (including 64-bit Raspberry Pi 4/5 and Oracle Cloud Ampere ARM instances), and the Docker image builds natively for whichever architecture you're on:
 
 **Option 1: One-command Docker Compose (recommended)**
 
@@ -206,9 +220,11 @@ docker compose up -d
 
 OpenFish listens on port `5210` by default, with persistent data in `./data` and workspace files in `./workspace`. Open `http://<your-server-ip>:5210` to finish onboarding and pair your devices or chat apps.
 
+> On a cloud server, remember to allow TCP port `5210` in the security group / firewall (e.g. Oracle Cloud's VCN Security List; on Oracle Linux run `sudo firewall-cmd --permanent --add-port=5210/tcp && sudo firewall-cmd --reload`).
+
 **Option 2: Node.js 22 + systemd**
 
-On Ubuntu / Debian or any Linux server with Node.js 22.18+:
+On a 64-bit Ubuntu / Debian / Oracle Linux server with Node.js 22.18+. If Node.js 22 isn't installed yet: on Ubuntu / Debian (including 64-bit Raspberry Pi OS) run `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs git`; on Oracle Linux / RHEL run `curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo -E bash - && sudo dnf install -y nodejs git`. Then:
 
 ```bash
 bash scripts/install-linux.sh
@@ -320,6 +336,6 @@ npm run typecheck
 - Testing without spending money: `npm run mock` starts a mock model (`MOCK_PORT` changes the port), then in another terminal run
   `OPENFISH_BASE_URL=http://127.0.0.1:5299 OPENFISH_API_KEY=mock OPENFISH_HOME=/tmp/openfish-mock npm start`.
 - Only working on the web page: `npm run dev -w web` uses the fake data in `web/mock/` by default; `OPENFISH_API=http://localhost:5210 npm run dev -w web` connects to the real server.
-- Desktop app (Electron): `npm run app` runs it directly. For the Mac installer, run `npm install && npm run dist` in `desktop/` to get `desktop/release/OpenFish-<version>-mac-arm64.dmg`. For the Windows installer: run `npm run dist:win` on Windows, or `gh workflow run desktop-windows.yml` to build it on GitHub Actions and run a check with the mock model (install, chat, uninstall, install again). The results are in that run's Artifacts. For Linux AppImage: run `npm run dist:linux` in `desktop/` to get `desktop/release/OpenFish-<version>-linux-x64.AppImage`.
+- Desktop app (Electron): `npm run app` runs it directly. For the Mac installer, run `npm install && npm run dist` in `desktop/` to get `desktop/release/OpenFish-<version>-mac-arm64.dmg`. For the Windows installer: run `npm run dist:win` on Windows, or `gh workflow run desktop-windows.yml` to build it on GitHub Actions and run a check with the mock model (install, chat, uninstall, install again). The results are in that run's Artifacts. For Linux AppImage: on a Linux machine (or WSL) run `npm run dist:linux` in `desktop/` to get `desktop/release/OpenFish-<version>-linux-x64.AppImage`; for arm64 run `npm run dist:linux:arm64` (or from the repo root `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`) to get `desktop/release/OpenFish-<version>-linux-arm64.AppImage`. Windows cannot build the AppImage directly; alternatively run `gh workflow run desktop-linux-arm64.yml` to check the server / Docker and build the AppImage on GitHub Actions' arm64 runner; the results are in that run's Artifacts.
 - Page checks and screenshot scripts are in `web/scripts/` (they need playwright-core, installed with `npm --prefix desktop install`). To regenerate the feature screenshots: `node web/scripts/showcase.mjs`. It uses the mock model and a temporary data folder, and doesn't go online.
 - To change the icon: `node desktop/scripts/make-icons.mjs <name>`. The alternative sets are in `design/logo/`.

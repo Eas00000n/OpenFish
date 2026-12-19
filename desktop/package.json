@@ -16,6 +16,7 @@
     "dist:x64": "node scripts/build.mjs --web && electron-builder --mac --x64",
     "dist:win": "node scripts/build.mjs --web && electron-builder --win --x64 --publish never",
     "dist:linux": "node scripts/build.mjs --web && electron-builder --linux --x64 --publish never",
+    "dist:linux:arm64": "node scripts/build.mjs --web && electron-builder --linux --arm64 --publish never",
     "e2e": "node test/e2e.mjs",
     "multi": "node test/multi-pets.mjs",
     "smoke": "node test/smoke-packaged.mjs",
