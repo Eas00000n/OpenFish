@@ -142,12 +142,15 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 | Mac，M1 / M2 / M3 / M4 这类苹果芯片 | `OpenFish-版本号-mac-arm64.dmg` |
 | Mac，Intel 芯片 | 暂时还不支持，抱歉 |
 | Windows 10 或 Windows 11（64 位） | `OpenFish-版本号-win-x64.exe` |
-| Linux 桌面版（64 位） | `OpenFish-版本号-linux-x64.AppImage`（或自行构建 / VPS 部署） |
+| Linux 桌面版，Intel / AMD 处理器（x86_64） | `OpenFish-版本号-linux-x64.AppImage` |
+| Linux 桌面版，arm64 处理器（aarch64，如 64 位系统的树莓派 4/5） | `OpenFish-版本号-linux-arm64.AppImage` |
 | Android 手机 / 平板 | `OpenFish-0.5.0-android.apk` |
 
 **Mac 怎么看是哪种芯片：** 点屏幕最左上角的苹果图标 →「关于本机」。「芯片」那一行写着 Apple M1、M2 之类的，就是苹果芯片；写着「处理器 … Intel」的就是 Intel。另外需要 macOS 12 或更新的系统。
 
 **Windows 一般都是 64 位**，不放心的话：开始菜单 → 设置 → 系统 → 系统信息（有的版本叫「关于」），「系统类型」那一行写着「64 位操作系统」就对了。
+
+**Linux 怎么看是哪种架构：** 在终端里运行 `uname -m`：显示 `x86_64` 就下 x64 版，显示 `aarch64` 就下 arm64 版；32 位的树莓派系统（`armv7l`）暂时不支持。没有显示器、只想在树莓派或 Oracle ARM 云主机上 24 小时挂着的，直接看下面的 Linux / VPS 部署即可，不需要桌面版。
 
 ### 第二步：下载
 
@@ -190,9 +193,20 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 
 桌面版独有的「她自己的浏览器窗口」（刷抖音、逛 B 站等）目前仅在 macOS / Windows 桌面版提供。
 
+### 第三步（Linux 桌面版）：运行 AppImage
+
+1. 打开终端，给下载好的文件加上执行权限并运行（arm64 机器用 `linux-arm64`，x64 机器换成 `linux-x64`）：
+
+   ```bash
+   chmod +x OpenFish-…-linux-arm64.AppImage
+   ./OpenFish-…-linux-arm64.AppImage
+   ```
+
+2. 如果提示缺少 FUSE，可以安装 `sudo apt install libfuse2`（Ubuntu 24.04 叫 `libfuse2t64`），或者直接解压运行：`./OpenFish-…-linux-arm64.AppImage --appimage-extract-and-run`。
+
 ### Linux / VPS 云服务器部署（24 小时在线）
 
-想让你的鱼 24 小时住在云服务器或家用 Linux 主机上，随时用**网页浏览器、Android 客户端、Telegram、QQ 或微信**找她聊天？现在提供两种一键方式：
+想让你的鱼 24 小时住在云服务器或家用 Linux 主机上，随时用**网页浏览器、Android 客户端、Telegram、QQ 或微信**找她聊天？现在提供两种一键方式，服务端和网页界面同时支持 x86_64 与 arm64（64 位树莓派 4/5、Oracle Cloud Ampere 等 ARM 云主机都能跑），Docker 镜像会在本机自动按对应架构构建：
 
 **方式一：Docker Compose 一键部署（推荐）**
 
@@ -204,9 +218,11 @@ docker compose up -d
 
 服务默认监听 `5210` 端口，数据保存在 `./data`，文件工作区在 `./workspace`。打开 `http://<服务器地址>:5210` 即可初始化并配对手机或聊天软件。
 
+> 云服务器记得在安全组 / 防火墙放行 TCP `5210` 端口（例如 Oracle Cloud 的 VCN Security List；Oracle Linux 可运行 `sudo firewall-cmd --permanent --add-port=5210/tcp && sudo firewall-cmd --reload`）。
+
 **方式二：Node.js 22 + systemd**
 
-在装有 Node.js 22.18+ 的 Ubuntu / Debian 等 Linux 主机上运行：
+在装有 Node.js 22.18+ 的 Ubuntu / Debian / Oracle Linux 等 64 位 Linux 主机上运行（还没装 Node.js 22 的话，Ubuntu / Debian 含 64 位树莓派系统用 `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs git`；Oracle Linux / RHEL 用 `curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo -E bash - && sudo dnf install -y nodejs git`）：
 
 ```bash
 bash scripts/install-linux.sh
@@ -318,6 +334,6 @@ npm run typecheck
 - 不想花钱测试：`npm run mock` 起一个模拟模型（`MOCK_PORT` 换端口），再在另一个终端里
   `OPENFISH_BASE_URL=http://127.0.0.1:5299 OPENFISH_API_KEY=mock OPENFISH_HOME=/tmp/openfish-mock npm start`。
 - 只改网页：`npm run dev -w web`，默认接的是 `web/mock/` 里的假数据；`OPENFISH_API=http://localhost:5210 npm run dev -w web` 接真的服务。
-- 桌面版（Electron）：`npm run app` 直接跑起来。Mac 安装包在 `desktop/` 里 `npm install && npm run dist`，得到 `desktop/release/OpenFish-<版本>-mac-arm64.dmg`。Windows 安装包：在 Windows 上 `npm run dist:win`，或者 `gh workflow run desktop-windows.yml` 在 GitHub Actions 上打包并用模拟模型跑一遍安装、聊天、卸载再装的检查，结果在那次运行的 Artifacts 里。Linux AppImage：在 `desktop/` 里运行 `npm run dist:linux`，得到 `desktop/release/OpenFish-<版本>-linux-x64.AppImage`。
+- 桌面版（Electron）：`npm run app` 直接跑起来。Mac 安装包在 `desktop/` 里 `npm install && npm run dist`，得到 `desktop/release/OpenFish-<版本>-mac-arm64.dmg`。Windows 安装包：在 Windows 上 `npm run dist:win`，或者 `gh workflow run desktop-windows.yml` 在 GitHub Actions 上打包并用模拟模型跑一遍安装、聊天、卸载再装的检查，结果在那次运行的 Artifacts 里。Linux AppImage：在 Linux 机器（或 WSL）的 `desktop/` 里运行 `npm run dist:linux`，得到 `desktop/release/OpenFish-<版本>-linux-x64.AppImage`；arm64 版用 `npm run dist:linux:arm64`（或在仓库根目录 `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`），得到 `desktop/release/OpenFish-<版本>-linux-arm64.AppImage`。Windows 本机不能直接打 AppImage；也可以 `gh workflow run desktop-linux-arm64.yml` 在 GitHub Actions 的 arm64 运行器上同时检查服务端 / Docker 并打包 AppImage，结果在那次运行的 Artifacts 里。
 - 页面检查和截图脚本在 `web/scripts/`（需要 `npm --prefix desktop install` 装上 playwright-core）。重新生成功能截图：`node web/scripts/showcase.mjs`，用模拟模型和临时数据文件夹，不联网。
 - 换图标：`node desktop/scripts/make-icons.mjs <名字>`，备选的几套在 `design/logo/`。
