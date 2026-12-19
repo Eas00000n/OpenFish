@@ -1,6 +1,6 @@
 {
   "name": "openfish-mobile",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "OpenFish Android client powered by Capacitor 7 (Standalone + LAN Dual Mode)",
   "type": "module",

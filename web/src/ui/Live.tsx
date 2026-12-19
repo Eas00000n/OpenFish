@@ -71,8 +71,8 @@ export function Live({ side }: { side: boolean }) {
           {side && <button type="button" className="icon-btn" onClick={() => setLiveOpen(false)} title={t('收起这一栏')} aria-label={t('收起她的房间')}><Icon name="panel" size={20} /></button>}
         </div>
         {activity && <ActivityCard a={activity} />}
-        <Stage key={petId} ref={stage} petId={petId} onWardrobe={() => setCloset(true)} tall={!side} />
-        {status && careMenu?.length !== 0 && <CareTray key={petId} petId={petId} mode="room" onGive={(item, btn, answer) => stage.current?.give(item, btn, answer)} />}
+        <Stage key={'stage-' + petId} ref={stage} petId={petId} onWardrobe={() => setCloset(true)} tall={!side} />
+        {status && careMenu?.length !== 0 && <CareTray key={'care-' + petId} petId={petId} mode="room" onGive={(item, btn, answer) => stage.current?.give(item, btn, answer)} />}
         <div className="now" aria-live="polite">
           {status ? (
             <>
