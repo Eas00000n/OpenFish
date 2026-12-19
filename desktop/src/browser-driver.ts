@@ -94,6 +94,11 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     barState()
   }
 
+  /** BaseWindow does not close the pages of its views: without this her page goes on playing after her window is gone. */
+  function closePages(...views: (WebContentsView | null)[]) {
+    for (const v of views) if (v && !v.webContents.isDestroyed()) v.webContents.close()
+  }
+
   function ensure(): WebContents {
     if (win && page && !win.isDestroyed()) return page.webContents
     setupSession()
@@ -141,7 +146,9 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
       ipcMain.off('fishbar:cmd', onBar)
       if (win !== self) return // closed by close()
       const wasActive = activity && !['done', 'stopped', 'error'].includes(activity.state)
+      const v = page, b = bar
       win = bar = page = null
+      closePages(v, b)
       release(new Error(t('她的浏览器窗口被关掉了')))
       if (wasActive) o.onCommand?.('stop', activity?.id)
     })
@@ -315,8 +322,9 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     },
     async close() {
       release(new Error(t('她的浏览器关了')))
-      const w = win
+      const w = win, v = page, b = bar
       win = bar = page = null
+      closePages(v, b) // otherwise her page goes on playing (and can still be heard) after the session
       if (w && !w.isDestroyed()) w.destroy()
     },
   }
