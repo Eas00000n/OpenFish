@@ -142,6 +142,9 @@ port.on('message', async ({ data: m }) => {
         if (p.computer && 'browserSound' in p.computer) {
           port.postMessage({ t: 'browserSound', sound: !!(r.computer?.browserSound ?? p.computer.browserSound) })
         }
+        if (p.computer && 'browserHidden' in p.computer) {
+          port.postMessage({ t: 'browserHidden', hidden: !!(r.computer?.browserHidden ?? p.computer.browserHidden) })
+        }
         if ((p.ui || p.tools) && !queued) {
           queued = true
           setTimeout(() => {
@@ -151,7 +154,7 @@ port.on('message', async ({ data: m }) => {
         }
         return r
       }
-      port.postMessage({ t: 'ready', url: started.url, port: started.port, info: info(), browserSound: !!started.hub.config.get().computer?.browserSound })
+      port.postMessage({ t: 'ready', url: started.url, port: started.port, info: info(), browserSound: !!started.hub.config.get().computer?.browserSound, browserHidden: !!started.hub.config.get().computer?.browserHidden })
     } catch (e) {
       port.postMessage({ t: 'fail', message: (e as Error).message })
     }

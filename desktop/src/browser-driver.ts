@@ -11,6 +11,8 @@ export const PARTITION = 'persist:fish-browser'
 const BAR_H = 40
 const PAGE_W = 1280, PAGE_H = 800
 const SHOT_W = 1280
+const OSR_FPS = 30 // hidden mode: frames for her screenshots and the page's animations (video decoding is not tied to it)
+const IDLE_CLOSE_MS = 10 * 60_000 // hidden mode: a page nobody uses any more is closed (it has no window to close)
 
 export type BarCommand = 'pause' | 'continue' | 'stop' | 'resume' | 'sound'
 export interface BrowserDriverOptions {
@@ -18,6 +20,8 @@ export interface BrowserDriverOptions {
   name?: () => string // her name for the bar
   icon?: string
   defaultSound?: () => boolean // initial audio state (from computer.browserSound)
+  defaultHidden?: () => boolean // hidden mode from the start (computer.browserHidden)
+  idleCloseMs?: number // hidden mode: close a page nobody has used for this long (default 10 minutes)
   onCommand?: (cmd: BarCommand, activityId?: string, value?: boolean) => void // 停下 / 我登录好了 / 声音 from the bar
   log?: (msg: string, extra?: unknown) => void
 }
@@ -26,6 +30,11 @@ export interface BrowserDriver extends ScreenDriver {
   setSound(on: boolean): void
   refreshBar(): void
   window(): BaseWindow | null
+  /** Shows her window. 'user': the owner asked (it stays up until her session ends; focus = also take the keyboard);
+   * 'wait': she needs a login or captcha (shown without the keyboard; in hidden mode she goes back out of sight after). */
+  reveal(focus?: boolean, why?: 'user' | 'wait'): boolean
+  /** computer.browserHidden: she browses in a page that is never on screen, until her window is revealed. */
+  setHidden(on: boolean): void
   readonly paused: boolean
   setPaused(p: boolean): void
 }
@@ -34,14 +43,23 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const jitter = (a: number, b: number) => a + Math.random() * (b - a)
 
 export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
-  let win: BaseWindow | null = null
+  let win: BaseWindow | null = null // her window with the bar, on screen
+  let host: BaseWindow | null = null // hidden mode: never shown, it only holds the offscreen page
   let bar: WebContentsView | null = null
   let page: WebContentsView | null = null
+  let offscreen = false // the page renders into memory (hidden mode) instead of into her window
+  let barIpc = false
+  let idleTimer: ReturnType<typeof setTimeout> | null = null
   let shot = { w: SHOT_W, cssW: PAGE_W } // scale of the latest screenshot
   let paused = false
   let waiters: { ok: () => void; no: (e: Error) => void }[] = []
   let activity: Activity | null = null
   let sessionReady = false
+  let hiddenPref = !!o.defaultHidden?.() // computer.browserHidden
+  let revealed: false | 'user' | 'wait' = false // why her window is on screen although hidden mode is on
+  const wantHidden = () => hiddenPref && !revealed
+  const active = () => !!activity && !['done', 'stopped', 'error'].includes(activity.state)
+  const title = () => t('{name}的浏览器', { name: o.name?.() || t('大肥鱼') })
   const log = o.log ?? (() => {})
 
   function setupSession() {
@@ -79,6 +97,121 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     page.setBounds({ x: 0, y: BAR_H, width, height: Math.max(100, height - BAR_H) })
   }
 
+  /** BaseWindow does not close the pages of its views: without this her page goes on playing after her window is gone. */
+  function closePages(...views: (WebContentsView | null)[]) {
+    for (const v of views) if (v && !v.webContents.isDestroyed()) v.webContents.close()
+  }
+
+  /** Her page. Offscreen (hidden mode) it paints into memory, so it never shows and keeps working while the screen is
+   * locked or her window could not be drawn; on screen it is drawn into her window. A page cannot switch between the two. */
+  function makePage(off: boolean, muted: boolean): WebContentsView {
+    const view = new WebContentsView({
+      webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false, ...(off ? { offscreen: true } : {}) },
+    })
+    const wc = view.webContents
+    if (off) wc.setFrameRate(OSR_FPS)
+    wc.setAudioMuted(muted)
+    wc.setWindowOpenHandler(({ url }) => {
+      if (/^https?:/i.test(url)) void wc.loadURL(url).catch(() => {})
+      return { action: 'deny' }
+    })
+    wc.on('will-navigate', (e) => {
+      if (!/^(https?|about|data|blob):/i.test(e.url)) e.preventDefault() // app links such as bytedance://
+    })
+    wc.on('will-redirect', (e) => {
+      if (!/^https?:/i.test(e.url)) e.preventDefault()
+    })
+    wc.on('page-title-updated', (_e, pageTitle) => {
+      if (page === view) win?.setTitle(title() + ' · ' + pageTitle)
+    })
+    wc.on('render-process-gone', (_e, d) => log(`她的浏览器页面崩了：${d.reason}`))
+    wc.on('audio-state-changed', barState)
+    return view
+  }
+
+  /** Her window with the bar, around the page. */
+  function openWindow(view: WebContentsView) {
+    win = new BaseWindow({
+      width: PAGE_W, height: PAGE_H + BAR_H, useContentSize: true, minWidth: 480, minHeight: 360,
+      title: title(), show: false, backgroundColor: '#ffffff', icon: o.icon,
+    })
+    bar = new WebContentsView({
+      webPreferences: { preload: join(o.assets, 'bar-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+    })
+    win.contentView.addChildView(view)
+    win.contentView.addChildView(bar)
+    layout()
+    win.on('resize', layout)
+    if (!barIpc) {
+      ipcMain.on('fishbar:cmd', onBar) // onBar only answers the current bar
+      barIpc = true
+    }
+    const bwc = bar.webContents
+    bwc.on('did-finish-load', barState)
+    void bwc.loadFile(join(o.assets, 'bar.html'))
+    bwc.setWindowOpenHandler(() => ({ action: 'deny' }))
+    bwc.on('will-navigate', (e) => e.preventDefault())
+    const self = win
+    win.on('closed', () => {
+      if (win !== self) return // closed by close() or by a switch to hidden mode
+      // the owner closed her window: her page goes with it, and so does what she was doing
+      const wasActive = active()
+      const v = page, b = bar
+      win = bar = page = null
+      revealed = false
+      closePages(v, b)
+      release(new Error(t('她的浏览器窗口被关掉了')))
+      if (wasActive) o.onCommand?.('stop', activity?.id)
+    })
+  }
+
+  /** Hidden mode: a window that is never shown holds the offscreen page and gives it its size (the full window size). */
+  function openHost(view: WebContentsView) {
+    host = new BaseWindow({ width: PAGE_W, height: PAGE_H, show: false, frame: false, title: title() })
+    host.contentView.addChildView(view)
+    view.setBounds({ x: 0, y: 0, width: PAGE_W, height: PAGE_H })
+  }
+
+  /** Opens her page again in the other kind (offscreen or in her window), at the same address. */
+  function switchTo(hidden: boolean, reload = true) {
+    if (!page || page.webContents.isDestroyed() || offscreen === hidden) return
+    const url = page.webContents.getURL()
+    const muted = page.webContents.isAudioMuted()
+    const oldPage = page, oldBar = bar, oldWin = win, oldHost = host
+    win = host = bar = page = null // the old window's 'closed' must not stop what she is doing
+    offscreen = hidden
+    page = makePage(hidden, muted)
+    if (hidden) openHost(page)
+    else openWindow(page)
+    closePages(oldPage, oldBar)
+    if (oldWin && !oldWin.isDestroyed()) oldWin.destroy()
+    if (oldHost && !oldHost.isDestroyed()) oldHost.destroy()
+    if (reload && url && url !== 'about:blank') void page.webContents.loadURL(url).catch(() => {})
+    touch()
+    barState()
+  }
+
+  function showWindow(focus = false) {
+    if (!win || win.isDestroyed()) return
+    if (win.isMinimized()) win.restore()
+    if (focus) win.show()
+    else if (!win.isVisible()) win.showInactive() // without taking the keyboard away from the owner
+  }
+
+  /** Hidden mode: her page has no window the owner could close, so one that nobody has used for a while is closed. */
+  function touch() {
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = null
+    if (!offscreen || !page) return
+    idleTimer = setTimeout(() => {
+      idleTimer = null
+      if (active()) return touch()
+      log('她的后台网页没人用了，关掉')
+      void driver.close()
+    }, o.idleCloseMs ?? IDLE_CLOSE_MS)
+    idleTimer.unref?.()
+  }
+
   function onBar(e: Electron.IpcMainEvent, cmd: BarCommand) {
     if (!bar || e.sender !== bar.webContents) return
     if (cmd === 'pause') setPaused(true)
@@ -94,65 +227,15 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     barState()
   }
 
-  /** BaseWindow does not close the pages of its views: without this her page goes on playing after her window is gone. */
-  function closePages(...views: (WebContentsView | null)[]) {
-    for (const v of views) if (v && !v.webContents.isDestroyed()) v.webContents.close()
-  }
-
   function ensure(): WebContents {
-    if (win && page && !win.isDestroyed()) return page.webContents
+    if (page && !page.webContents.isDestroyed()) return page.webContents
     setupSession()
-    win = new BaseWindow({
-      width: PAGE_W, height: PAGE_H + BAR_H, useContentSize: true, minWidth: 480, minHeight: 360,
-      title: t('{name}的浏览器', { name: o.name?.() || t('大肥鱼') }), show: false, backgroundColor: '#ffffff', icon: o.icon,
-    })
-    bar = new WebContentsView({
-      webPreferences: { preload: join(o.assets, 'bar-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
-    })
-    page = new WebContentsView({
-      webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false },
-    })
-    win.contentView.addChildView(page)
-    win.contentView.addChildView(bar)
-    layout()
-    win.on('resize', layout)
-    const wc = page.webContents
-    wc.setAudioMuted(!o.defaultSound?.())
-    wc.setWindowOpenHandler(({ url }) => {
-      if (/^https?:/i.test(url)) void wc.loadURL(url).catch(() => {})
-      return { action: 'deny' }
-    })
-    wc.on('will-navigate', (e) => {
-      if (!/^(https?|about|data|blob):/i.test(e.url)) e.preventDefault() // app links such as bytedance://
-    })
-    wc.on('will-redirect', (e) => {
-      if (!/^https?:/i.test(e.url)) e.preventDefault()
-    })
-    wc.on('page-title-updated', (_e, title) => {
-      const name = o.name?.() || t('大肥鱼')
-      const label = t('{name}的浏览器', { name })
-      win?.setTitle(label + ' · ' + title)
-    })
-    wc.on('render-process-gone', (_e, d) => log(`她的浏览器页面崩了：${d.reason}`))
-    wc.on('audio-state-changed', barState)
-    const bwc = bar.webContents
-    ipcMain.on('fishbar:cmd', onBar)
-    bwc.on('did-finish-load', barState)
-    void bwc.loadFile(join(o.assets, 'bar.html'))
-    bwc.setWindowOpenHandler(() => ({ action: 'deny' }))
-    bwc.on('will-navigate', (e) => e.preventDefault())
-    const self = win
-    win.on('closed', () => {
-      ipcMain.off('fishbar:cmd', onBar)
-      if (win !== self) return // closed by close()
-      const wasActive = activity && !['done', 'stopped', 'error'].includes(activity.state)
-      const v = page, b = bar
-      win = bar = page = null
-      closePages(v, b)
-      release(new Error(t('她的浏览器窗口被关掉了')))
-      if (wasActive) o.onCommand?.('stop', activity?.id)
-    })
-    return wc
+    offscreen = wantHidden()
+    page = makePage(offscreen, !o.defaultSound?.())
+    if (offscreen) openHost(page)
+    else openWindow(page)
+    touch()
+    return page.webContents
   }
 
   function setSound(on: boolean) {
@@ -212,24 +295,44 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     refreshBar: barState,
     setActivity(a) {
       activity = a
-      if (a && ['done', 'stopped', 'error'].includes(a.state)) setPaused(false)
+      const ended = !!a && ['done', 'stopped', 'error'].includes(a.state)
+      if (ended) setPaused(false)
+      if (ended || a?.state === 'starting') revealed = false // the next session starts out of sight again
+      else if (revealed === 'wait' && a?.state === 'running') {
+        revealed = false // the owner logged in or got past the check for her: she carries on out of sight
+        if (hiddenPref) switchTo(true)
+      }
+      touch()
       barState()
+    },
+    reveal(focus = false, why: 'user' | 'wait' = 'user') {
+      if (!page || page.webContents.isDestroyed()) return false
+      if (revealed !== 'user') revealed = why
+      switchTo(false) // hidden mode: her page opens again in her window, at the same address
+      showWindow(focus)
+      return !!win
+    },
+    setHidden(on: boolean) {
+      hiddenPref = !!on
+      if (revealed) return // a window the owner sees stays until her session ends
+      switchTo(on)
+      if (!on) showWindow()
     },
     async available() {
       return { ok: true }
     },
     async open(url) {
+      switchTo(wantHidden(), !url)
       const wc = ensure()
-      if (!win!.isVisible()) {
-        win!.showInactive() // shows her window without taking the keyboard away from the user
-        if (win!.isMinimized()) win!.restore()
-      }
+      if (!offscreen) showWindow()
+      touch()
       if (url) await loadAndWait(wc, url)
       else if (!wc.getURL()) await loadAndWait(wc, 'about:blank')
     },
     async screenshot() {
       const wc = ensure()
       const { width, height } = pageSize()
+      touch()
       let img = await wc.capturePage(undefined, { stayHidden: false, stayAwake: true })
       if (img.isEmpty()) throw new Error(t('截不到她浏览器的画面（窗口可能被最小化了）'))
       const w = Math.min(SHOT_W, width)
@@ -240,6 +343,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     },
     async act(a: ScreenAction) {
       const wc = ensure()
+      touch()
       if (a.type !== 'wait') await notPaused()
       switch (a.type) {
         case 'click':
@@ -306,7 +410,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
       }
     },
     async info() {
-      if (!page || !win) return { title: '', url: undefined, audio: false }
+      if (!page || page.webContents.isDestroyed()) return { title: '', url: undefined, audio: false }
       const wc = page.webContents
       return { title: wc.getTitle(), url: wc.getURL() || undefined, audio: !wc.isAudioMuted() }
     },
@@ -322,10 +426,14 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     },
     async close() {
       release(new Error(t('她的浏览器关了')))
-      const w = win, v = page, b = bar
-      win = bar = page = null
+      if (idleTimer) clearTimeout(idleTimer)
+      idleTimer = null
+      const v = page, b = bar, w = win, h = host
+      win = host = bar = page = null
+      revealed = false
       closePages(v, b) // otherwise her page goes on playing (and can still be heard) after the session
       if (w && !w.isDestroyed()) w.destroy()
+      if (h && !h.isDestroyed()) h.destroy()
     },
   }
   return driver

@@ -108,6 +108,7 @@ let pets: ShellPet[] = []
 let rooms: ShellRoom[] = []
 let windowPet = '' // the pet using her browser window
 let browserSound = false // persisted computer.browserSound setting
+let browserHidden = false // persisted computer.browserHidden setting
 const petOf = (id: string) => pets.find((p) => p.id === id)
 const petName = (id?: string) => (id && petOf(id)?.name) || info.mainName || t('大肥鱼')
 let driver: BrowserDriver
@@ -119,6 +120,7 @@ async function boot() {
     const cfg = migrateConfig(JSON.parse(readFileSync(join(HOME, 'config.json'), 'utf8')))
     setLang(cfg.ui?.language ?? 'system')
     browserSound = !!cfg.computer?.browserSound
+    browserHidden = !!cfg.computer?.browserHidden
   } catch {
     setLang('system')
   }
@@ -130,6 +132,7 @@ async function boot() {
     name: () => petName(windowPet),
     icon: win32 ? join(ASSETS, 'icon.ico') : undefined,
     defaultSound: () => browserSound,
+    defaultHidden: () => browserHidden,
     log: (m, e) => log(m, e),
     onCommand: (cmd, id, value) => {
       if (cmd === 'stop') void call('stopActivity', id).catch((e) => log('停下活动失败', e))
@@ -228,6 +231,10 @@ function onChildMessage(m: any) {
         browserSound = m.browserSound
         driver.setSound(browserSound)
       }
+      if (typeof m.browserHidden === 'boolean') {
+        browserHidden = m.browserHidden
+        driver.setHidden(browserHidden)
+      }
       setInfo(m.info)
       log(`服务启动好了：${serverUrl}`)
       showApp()
@@ -236,6 +243,10 @@ function onChildMessage(m: any) {
     case 'browserSound':
       browserSound = !!m.sound
       driver.setSound(browserSound)
+      return
+    case 'browserHidden':
+      browserHidden = !!m.hidden
+      driver.setHidden(browserHidden)
       return
     case 'fail':
       log('服务启动失败：' + m.message)
@@ -311,7 +322,7 @@ function onEvent(e: ShellEvent) {
   } else if (e.type === 'activity') {
     windowPet = e.petId
     driver.setActivity(e.activity as Activity)
-    if (e.activity.state === 'waiting_user') driver.window()?.showInactive()
+    if (e.activity.state === 'waiting_user') driver.reveal(false, 'wait') // without the keyboard; hidden mode: only while she waits
   } else if (e.type === 'message') {
     const p = petOf(e.petId)
     if (p?.muted) return
@@ -623,10 +634,8 @@ ipcMain.handle('shell:external', (e, url: string) => {
   return true
 })
 ipcMain.handle('shell:her-browser', (e) => {
-  const w = driver.window()
-  if (!fromUs(e) || !w) return false
-  w.show()
-  return true
+  if (!fromUs(e)) return false
+  return driver.reveal(true)
 })
 
 function setOpenAtLogin(on: boolean) {
@@ -761,7 +770,7 @@ function buildMenu() {
         { label: t('关闭窗口'), accelerator: mac ? 'Cmd+W' : undefined, click: () => win?.close(), visible: mac },
         { type: 'separator' },
         { label: t('聊天窗口'), accelerator: mac ? 'Cmd+1' : 'Ctrl+1', click: () => showWindow() },
-        { label: t('她的浏览器'), click: () => driver.window()?.show() },
+        { label: t('她的浏览器'), click: () => driver.reveal(true) },
         ...(mac ? [{ type: 'separator' } as MenuItemConstructorOptions, { label: t('前置全部窗口'), role: 'front' } as MenuItemConstructorOptions] : []),
       ],
     },

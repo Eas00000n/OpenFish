@@ -718,6 +718,7 @@ function ComputerSection({ config, name }: { config: Config; name: string }) {
   const selfStart = !!c.selfStart
   const allowAll = !!c.allowAll
   const browserSound = !!c.browserSound
+  const browserHidden = !!c.browserHidden
   const [st, setSt] = useState<ComputerStatus | null>(null)
   const [ask, setAsk] = useState(false)
   const load = () => { api.computer().then(setSt).catch(() => setSt(null)) }
@@ -733,6 +734,9 @@ function ComputerSection({ config, name }: { config: Config; name: string }) {
       <Toggle label={t('她自己的浏览器窗口')} checked={c.enabled} onChange={v => void save({ computer: { enabled: v } }, true)}
         desc={t('一个单独的窗口，和你自己的浏览器分开，登录也是分开的。要登录的网站，她会叫你来扫码。')} />
       {c.enabled && <Perm s={st?.browser} />}
+      <Toggle label={t('在后台刷，不弹出她的浏览器窗口')} checked={browserHidden} disabled={!c.enabled}
+        onChange={v => void save({ computer: { browserHidden: v } }, true)}
+        desc={t('打开后，她刷抖音、逛网页时不弹出窗口；需要你登录或过验证码时才弹出来。点「显示她的窗口」会在窗口里重新打开她正在看的网页。')} />
       {/* Windows has no real-screen driver yet: the switch stays off and says why */}
       <Toggle label={t('让她用你真正的屏幕')} checked={c.desktop && !st?.desktop.unsupported} disabled={!!st?.desktop.unsupported}
         onChange={v => v ? setAsk(true) : void save({ computer: { desktop: false } }, true)}
