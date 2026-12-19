@@ -11,6 +11,7 @@ import { BaseWindow, clipboard, ipcMain, session, WebContentsView, type WebConte
 import { join } from 'node:path'
 import type { Activity, ScreenAction, ScreenDriver } from '../../src/types.ts'
 import { keyEvents, parseChord } from './keys.ts'
+import { serveShellPages, shellPageUrl } from './shell-pages.ts'
 
 export const PARTITION = 'persist:fish-browser'
 const BAR_H = 40
@@ -21,7 +22,6 @@ const SCREENCAST_QUALITY = 80 // hidden mode live view: JPEG quality of the fram
 const IDLE_CLOSE_MS = 10 * 60_000 // hidden mode: a page nobody uses any more is closed (it has no window to close)
 const VIEWER_SHORTCUTS = new Set(['a', 'c', 'x', 'z', 'y']) // Cmd/Ctrl shortcuts forwarded to the page
 const VIEWER_KEYS = new Set(['Enter', 'Tab', 'Backspace', 'Delete', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Insert'])
-
 export type BarCommand = 'pause' | 'continue' | 'stop' | 'resume' | 'sound'
 export interface BrowserDriverOptions {
   assets: string // folder with bar.html, viewer.html, bar-preload.cjs and viewer-preload.cjs
@@ -81,6 +81,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
   const title = () => t('{name}的浏览器', { name: o.name?.() || t('大肥鱼') })
   const titleWith = (pageTitle?: string) => title() + (pageTitle ? ' · ' + pageTitle : '')
   const log = o.log ?? (() => {})
+  serveShellPages(o.assets)
 
   function setupSession() {
     if (sessionReady) return
@@ -131,7 +132,7 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
     wc.on('will-navigate', (e) => e.preventDefault())
     if (onLoad) wc.once('did-finish-load', () => onLoad(wc))
-    void wc.loadFile(join(o.assets, file))
+    void wc.loadURL(shellPageUrl(file)).catch((e) => { if (!wc.isDestroyed()) log(`壳页面打不开：${file}`, String(e)) })
     return view
   }
 
