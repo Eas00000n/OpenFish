@@ -108,14 +108,50 @@ function patchBuildGradle() {
 }
 
 function patchLauncherBackground() {
-  const bgPath = join(APP_MAIN, 'res', 'values', 'ic_launcher_background.xml')
-  mkdirSync(dirname(bgPath), { recursive: true })
-  const xml = `<?xml version="1.0" encoding="utf-8"?>
+  const valuesBgPath = join(APP_MAIN, 'res', 'values', 'ic_launcher_background.xml')
+  mkdirSync(dirname(valuesBgPath), { recursive: true })
+  writeFileSync(
+    valuesBgPath,
+    `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#071330</color>
+    <color name="ic_launcher_background">#7AB2F7</color>
 </resources>
+`,
+    'utf8',
+  )
+
+  const drawableBgPath = join(APP_MAIN, 'res', 'drawable', 'ic_launcher_background.xml')
+  mkdirSync(dirname(drawableBgPath), { recursive: true })
+  writeFileSync(
+    drawableBgPath,
+    `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:type="linear"
+        android:angle="270"
+        android:startColor="#A3CDFF"
+        android:endColor="#609EF1" />
+</shape>
+`,
+    'utf8',
+  )
+
+  // Point Android 8+ adaptive launcher icons to the gradient background + safe-zone padded foreground
+  const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background"/>
+    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+</adaptive-icon>
 `
-  writeFileSync(bgPath, xml, 'utf8')
+  const anydpiDir = join(APP_MAIN, 'res', 'mipmap-anydpi-v26')
+  mkdirSync(anydpiDir, { recursive: true })
+  writeFileSync(join(anydpiDir, 'ic_launcher.xml'), adaptiveXml, 'utf8')
+  writeFileSync(join(anydpiDir, 'ic_launcher_round.xml'), adaptiveXml, 'utf8')
+
+  // Remove unused default Capacitor foreground vector so no stale drawable lingers
+  const staleFg = join(APP_MAIN, 'res', 'drawable-v24', 'ic_launcher_foreground.xml')
+  if (existsSync(staleFg)) rmSync(staleFg, { force: true })
 }
 
 function hasSips() {
@@ -141,12 +177,15 @@ function resizePng(srcPath, destPath, sizePx) {
 const useSips = hasSips()
 
 function installAppIcons() {
-  const desktopIcon = join(REPO_DIR, 'desktop', 'assets', 'icon.png')
+  const adaptiveFg = join(MOBILE_DIR, 'assets', 'android-foreground-432.png')
+  const legacyRound = join(MOBILE_DIR, 'assets', 'android-round-512.png')
   const webIcon512 = join(REPO_DIR, 'web', 'public', 'art', 'icons', 'icon-512.png')
+  const desktopIcon = join(REPO_DIR, 'desktop', 'assets', 'icon.png')
   const maskable512 = join(REPO_DIR, 'web', 'public', 'art', 'icons', 'icon-maskable-512.png')
 
-  const baseSrc = existsSync(desktopIcon) ? desktopIcon : webIcon512
-  const fgSrc = existsSync(maskable512) ? maskable512 : baseSrc
+  const baseSrc = existsSync(webIcon512) ? webIcon512 : desktopIcon
+  const roundSrc = existsSync(legacyRound) ? legacyRound : baseSrc
+  const fgSrc = existsSync(adaptiveFg) ? adaptiveFg : (existsSync(maskable512) ? maskable512 : baseSrc)
   if (!existsSync(baseSrc)) {
     console.warn('[prepare-android] Warning: source icon not found, keeping default icons.')
     return
@@ -171,11 +210,11 @@ function installAppIcons() {
       }
     }
     resizePng(baseSrc, join(targetDir, 'ic_launcher.png'), d.launcher)
-    resizePng(baseSrc, join(targetDir, 'ic_launcher_round.png'), d.launcher)
+    resizePng(roundSrc, join(targetDir, 'ic_launcher_round.png'), d.launcher)
     resizePng(fgSrc, join(targetDir, 'ic_launcher_foreground.png'), d.foreground)
   }
   patchLauncherBackground()
-  console.log(`[prepare-android] Generated OpenFish whale icons across mdpi..xxxhdpi (resizer: ${useSips ? 'sips' : 'copy'})`)
+  console.log(`[prepare-android] Generated OpenFish whale adaptive icons across mdpi..xxxhdpi (fg: ${existsSync(adaptiveFg) ? 'padded-432' : 'fallback'}, resizer: ${useSips ? 'sips' : 'copy'})`)
 }
 
 patchNetworkSecurityConfig()
