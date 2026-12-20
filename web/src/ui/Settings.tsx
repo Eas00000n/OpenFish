@@ -12,6 +12,7 @@ import { LangHeading, LangPicker, SizePicker, ThemePicker } from './Look.tsx'
 import { fmtCtx, ModelSetup, PetModelPicker } from './ModelSetup.tsx'
 import { McpSection } from './McpSettings.tsx'
 import { LanPairSection } from './LanPairSection.tsx'
+import { BackupSection } from './BackupSection.tsx'
 import { TutorialTrigger } from './Tutorial.tsx'
 import { MobileConnectionSection } from '../mobile/ConnectScreen.tsx'
 import { isMobileApp, isMobileNotifySupported, requestMobileNotifyPermission, useMobileMode } from '../mobile/bridge.ts'
@@ -36,6 +37,7 @@ export const SECTION_TO_CAT: Record<string, SettingsCat> = {
   's-mcp': 'ai',
   's-computer': 'computer',
   's-phone': 'connect',
+  's-backup': 'connect',
   's-chatapps': 'connect',
 }
 
@@ -288,6 +290,7 @@ export function Settings() {
         {activeCat === 'connect' && (
           <>
             <LanPairSection />
+            <BackupSection />
             <ChannelsSection key={petId} name={name} />
           </>
         )}

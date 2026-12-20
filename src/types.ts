@@ -235,6 +235,40 @@ export interface ImportOnboardingResult {
   intro: string
   importedMemories: number
 }
+export interface OpenFishPetBackup {
+  format: 'openfish-save-v1'
+  exportedAt: number
+  appVersion: string
+  pet: {
+    profile: PetProfile
+    persona: string
+    lang?: Lang
+    knowledge?: KnowledgeLevel
+  }
+  memories: Array<{
+    kind: MemoryKind
+    text: string
+    importance: number
+    slot?: string
+    confidence?: number
+    pinned?: boolean
+    eventAt?: number
+    createdAt?: number
+    updatedAt?: number
+  }>
+  messages: Array<{
+    role: 'user' | 'assistant'
+    text: string
+    ts: number
+    sticker?: string
+  }>
+}
+export interface BackupImportResult {
+  petId: string
+  profile: PetProfile
+  importedMemories: number
+  importedMessages: number
+}
 export interface PetStatus {
   activity: string // machine id of the scene: 'sleep' | 'eat' | 'knit' | 'read' | 'game' | 'daydream' | 'chat' | 'work' | 'browse' | 'walk' ...
   text: string // what she is doing right now, in Chinese, e.g. 「抱着海苔发呆」

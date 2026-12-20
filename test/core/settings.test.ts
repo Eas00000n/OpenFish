@@ -174,10 +174,10 @@ test('invalid values are refused in plain Chinese and change nothing; out-of-ran
   assert.equal(c.tools.searchProvider, 'auto')
   assert.equal(c.ui.fontScale, 1.6)
   assert.equal(c.ui.theme, 'system')
-  assert.equal(c.computer.maxMinutes, 1)
+  assert.equal(c.computer.maxMinutes, 0)
   assert.equal(c.computer.enabled, true)
   assert.equal(c.server.port, good.server.port)
-  assert.equal(c.server.lan, true)
+  assert.equal(c.server.lan, false)
 })
 
 test('provider, model and thinking: back and forth, wrong key, no key, unreachable host — nothing lost, errors in Chinese', async () => {

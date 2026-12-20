@@ -17,6 +17,10 @@
 </p>
 
 <p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0"></a>
+</p>
+
+<p align="center">
   <img src="docs/showcase/overview-1.png" width="820" alt="自分だけの魚を孵化させておしゃべり">
 </p>
 
@@ -24,12 +28,13 @@
 
 ---
 
-## v0.5.0 の主な新機能
+## v0.5.1 の主な新機能
 
-- **ワンクリックでキャラ設定＆記憶を移行：** 初回セットアップ時に、他の AI アプリ（DeepSeek Harness など）からキャラ設定と記憶をそのまま移行できるようになりました（質問 2 つ＋AI による自動記憶整理）。
-- **Android のマルチペット対応・プッシュ通知・テーマプレビュー修正：** Android 版で複数のパートナー作成に対応し、ネイティブの自発メッセージ通知を追加しました。モバイル版テーマプレビューカードの描画崩れも修正済みです。
-- **人間／アニメ系パートナーの選択肢を刷新：** 孵化ガイドにカスタマイズ可能な人間・アニメ系パートナー（猫耳娘・先輩など）の選択肢を追加し、大肥魚以外のパートナーには絵文字の仮部屋を出さないすっきりした専用パネルを用意しました。
-- **すっきり整理された 5 タブ設定画面：** デスクトップ版・モバイル版ともに設定画面を 5 つのタブに再構成し、よく使う項目を探しやすくなりました。
+- **コミュニティ PR のマージ：** Linux arm64 デスクトップ版・サーバー / Docker に対応（`#13` / `#10`）し、動画視聴中の二重返信を修正しました（`#14`）。
+- **記憶システムの強化：** 極性・状態反転の矛盾ガードと 2,000 行 FTS5 分割重複排除プリフィルタを追加しました（`wangliang-lo/digital-life` 着想）。
+- **デュアルデバイス UX 改善（`#12`）：** PC オフライン時にワンタップで Android 独立モードへ切り替え可能に。ポータブル JSON セーブデータの書き出し / 読み込み、LAN から独立モードへのワンタップバックアップ同期にも対応しました。
+- **より安全なデフォルト設定（`#11`）：** 新規インストール時は LAN アクセスをデフォルトでオフにし、有効化時に平文 Wi-Fi 通信の注意書きを表示します。
+- **ライセンス変更：** ライセンスを [`MITNC-1.0`](LICENSE)（MIT + NO CLAUDE License）に更新しました。
 
 ---
 
@@ -119,7 +124,7 @@ OpenFish が目指しているのは、その一歩先――もっと「ひと�
 - **何匹でも飼えて、グループチャットや魚同士のおしゃべりも。** それぞれ別のキャラ設定・記憶・生活リズムを持つ魚を同時に育てられます。グループチャットで掛け合う（個別チャットの内緒話は漏れません）だけでなく、**魚同士のメッセージ送信**や**見守り雑談モード（围观互聊）**にも対応し、魚たちが自分から挨拶したりおしゃべりする様子を眺められます。
 - **4 つの言語、3 つのテーマカラー。** 画面は 简体中文・繁體中文・English・日本語 に対応。カラーはライト・ダーク・深海ブルーの 3 種類。魚ごとに話す言語を変えることもできます。
 - **はじめての方向けのインタラクティブチュートリアル。** 初回起動時に、部屋・チャット・記憶・主な設定を順を追って案内する詳しいチュートリアルが表示されます（スキップ可能）。いつでも設定やヘルプから開き直せます。
-- **スマホでも会える（Android アプリ & Web ペアリング）。** 同じ Wi-Fi で QR コードを読み取って使うブラウザ連携に加えて、**Android アプリ**（`OpenFish-0.5.0-android.apk`）も用意しています。**スマホ単体での動作**（PC 不要）にも、**LAN 同期モード**（PC と接続して全部の魚・グループ・記憶を同期）にも対応。4 言語とインタラクティブチュートリアルを内蔵しています。
+- **スマホでも会える（Android アプリ & Web ペアリング）。** 同じ Wi-Fi で QR コードを読み取って使うブラウザ連携に加えて、**Android アプリ**（`OpenFish-0.5.1-android.apk`）も用意しています。**スマホ単体での動作**（PC 不要）にも、**LAN 同期モード**（PC と接続して全部の魚・グループ・記憶を同期）にも対応。4 言語とインタラクティブチュートリアルを内蔵しています。
 - **Telegram・QQ・WeChat でも話せる。** OpenFish を開いていなくてもチャットアプリで会話できます。記憶はそのまま同じ子で、会いたくなったらそちらからも声をかけてきます。話せるのはペアリングしたアカウントだけ。**公式 QQ ボットは QQ グループ内での `@ボット` 会話にも対応しました。** WeChat は試験機能で、AI アシスタント向け公式インターフェース（WeChat ClawBot）を利用しており、すべてのアカウントで使えるわけではなく、将来利用できなくなる可能性があります。
 - **トークン使用量の見える化。** 「統計」ページで日別・魚ごとの使用量とキャッシュヒット数を確認できます。
 - **マルチプロバイダー、StepFun、OpenCode Go、カスタム HTTP ヘッダー。** デフォルトは DeepSeek。そのほか OpenAI・Claude・Gemini・Kimi・Qwen・Zhipu・Doubao・**StepFun（階躍星辰：従量課金ルートと Step Plan プランルートを内蔵）**・**OpenCode Go** プリセット・SiliconFlow・OpenRouter や、自分の PC で動く Ollama・LM Studio など、OpenAI 互換 API なら何でも使えます。**複数のプロバイダー設定を保存**してメインモデル・バックグラウンドモデル・各魚ごとに使い分けたり、**カスタム HTTP ヘッダー**を指定したりできます。
@@ -146,7 +151,7 @@ OpenFish が目指しているのは、その一歩先――もっと「ひと�
 | Windows 10 または Windows 11（64 ビット） | `OpenFish-バージョン-win-x64.exe` |
 | Linux デスクトップ（x86_64 / Intel・AMD） | `OpenFish-バージョン-linux-x64.AppImage` |
 | Linux デスクトップ（arm64 / aarch64、64 ビット OS の Raspberry Pi 4/5 など） | `OpenFish-バージョン-linux-arm64.AppImage` |
-| Android スマホ / タブレット | `OpenFish-0.5.0-android.apk` |
+| Android スマホ / タブレット | `OpenFish-0.5.1-android.apk` |
 
 **Mac のチップ確認方法：** 画面左上の Apple マーク →「この Mac について」。「チップ」が Apple M1、M2 などなら Apple シリコンです。「プロセッサ … Intel」なら Intel Mac です。macOS 12 以降が必要です。
 
@@ -186,7 +191,7 @@ OpenFish が目指しているのは、その一歩先――もっと「ひと�
 
 ### ステップ 3（Android）：インストール
 
-1. スマホのブラウザでダウンロードページを開き、`OpenFish-0.5.0-android.apk` をダウンロードします。
+1. スマホのブラウザでダウンロードページを開き、`OpenFish-0.5.1-android.apk` をダウンロードします。
 2. ダウンロードした APK をタップしてインストールします。「不明なアプリのインストール」を許可するよう表示されたら、案内に沿ってブラウザやファイル管理アプリの許可をオンにしてください。
 3. 起動後、使い方に合わせてモードを選びます。
    - **独立モード（スマホ単体で動作）**：PC 不要。スマホ上で API キーを入力するだけで卵の孵化・チャット・お世話が完結します。
@@ -339,3 +344,9 @@ npm run typecheck
 - デスクトップ版（Electron）：`npm run app` でそのまま起動。Mac パッケージは `desktop/` で `npm install && npm run dist` を実行すると `desktop/release/OpenFish-<バージョン>-mac-arm64.dmg` が生成されます。Windows パッケージは Windows 上で `npm run dist:win` を実行するか、`gh workflow run desktop-windows.yml` で GitHub Actions 上にビルド＆モックモデルによるインストール／チャット／アンインストール／再インストール検証を走らせ、Artifacts から取得できます。Linux AppImage は Linux マシン（または WSL）の `desktop/` で `npm run dist:linux` を実行すると `desktop/release/OpenFish-<バージョン>-linux-x64.AppImage` が生成されます。arm64 版は `npm run dist:linux:arm64`（リポジトリルートからなら `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`）で `desktop/release/OpenFish-<バージョン>-linux-arm64.AppImage` が生成されます。Windows 上では AppImage を直接ビルドできないため、`gh workflow run desktop-linux-arm64.yml` で GitHub Actions の arm64 ランナー上にサービス / Docker のチェックと AppImage のビルドを走らせ、Artifacts から取得することもできます。
 - 画面チェックとスクショ撮影スクリプトは `web/scripts/` にあります（`npm --prefix desktop install` で playwright-core が必要）。機能スクショの再生成は `node web/scripts/showcase.mjs`（モックモデルと一時データフォルダを使い、ネットワークには接続しません）。
 - アイコン変更：`node desktop/scripts/make-icons.mjs <名前>`（候補は `design/logo/`）。
+
+---
+
+## ライセンス
+
+本プロジェクトは [MIT + NO CLAUDE License (`MITNC-1.0`)](LICENSE) の下で公開されています（詳細：[the-shop/mitnc](https://github.com/the-shop/mitnc)）。Anthropic, PBC（および関連法人・Claude 系システム）を除くすべての方に MIT と同等の条件が適用されます。

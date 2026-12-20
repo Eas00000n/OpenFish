@@ -7,6 +7,9 @@ import { absolutize, parseWhen, fmtDay, weekday, partOfDay, isoDay, dayStart, we
 import { t, tFor } from '../i18n/index.ts'
 import { gramSet, jaccard, coverage, clip, parseJsonLoose } from './text.ts'
 import { makeQuery, scoreDoc } from './search.ts'
+import { hasPolarityConflict, subjectTerms } from './polarity.ts'
+
+export const DEDUP_PREFILTER_THRESHOLD = 2000
 
 const BATCH_CHARS = 3500, BATCH_ROWS = 80, SESSION_GAP = 3 * 3600_000
 const MAX_TRIES = 5 // a batch the model keeps failing on is skipped by the background loop (flush still throws)
@@ -256,18 +259,40 @@ export class Extractor {
     return g
   }
 
-  /** An active item saying the same thing: 'dup' if the new text adds nothing, 'refine' if it is the same fact with more detail. */
-  private similar(c: { kind: MemoryKind; text: string }): { m: Row; mode: 'dup' | 'refine' } | undefined {
+  /** An active item about the same fact: 'dup' adds nothing, 'refine' adds detail, 'conflict' reverses polarity/state. */
+  private similar(c: { kind: MemoryKind; text: string; slot?: string }): { m: Row; mode: 'dup' | 'refine' | 'conflict' } | undefined {
     const g = this.grams(c.text)
-    let best: { m: Row; mode: 'dup' | 'refine' } | undefined, bs = 0
-    for (const m of this.store.active()) {
+    const activeCount = this.store.activeCount()
+    const pool = activeCount < DEDUP_PREFILTER_THRESHOLD
+      ? this.store.active()
+      : (g.size > 0
+          ? this.store.items.candidates([...g].slice(0, 32), 60).map(i => this.store.byN(i)).filter((m): m is Row => !!m && !m.supersededBy)
+          : [])
+    if (!pool.length) return undefined
+
+    let sw: Set<string> | undefined
+    let best: { m: Row; mode: 'dup' | 'refine' | 'conflict' } | undefined, bs = 0
+    for (const m of pool) {
       if (m.kind !== c.kind && !(isAboutUser(m.kind) && isAboutUser(c.kind))) continue
-      if (negated(m.text) !== negated(c.text)) continue // 「不吃香菜」 and 「爱吃香菜」 are not the same fact
+      if (m.slot && c.slot && m.slot !== c.slot) continue
+      const conflict = negated(m.text) !== negated(c.text) || hasPolarityConflict(m.text, c.text)
       const mg = this.grams(m.text)
       const j = jaccard(g, mg), inOld = coverage(g, mg), inNew = coverage(mg, g)
-      let s = 0, mode: 'dup' | 'refine' = 'dup'
-      if (j >= 0.6 || (g.size >= 2 && inOld >= 0.75)) s = Math.max(j, inOld)
-      else if (mg.size >= 2 && inNew >= 0.75 && g.size > mg.size) { s = inNew; mode = 'refine' }
+      let s = 0, mode: 'dup' | 'refine' | 'conflict' = 'dup'
+      if (conflict) {
+        sw ??= subjectTerms(c.text)
+        const msw = subjectTerms(m.text)
+        const cj = Math.max(j, jaccard(sw, msw))
+        const cInOld = Math.max(g.size >= 2 ? inOld : 0, sw.size >= 2 ? coverage(sw, msw) : 0)
+        const cInNew = Math.max(mg.size >= 2 ? inNew : 0, msw.size >= 2 ? coverage(msw, sw) : 0)
+        if (cj >= 0.22 || cInOld >= 0.35 || cInNew >= 0.35) {
+          s = Math.max(cj, cInOld, cInNew)
+          mode = 'conflict'
+        }
+      } else {
+        if (j >= 0.6 || (g.size >= 2 && inOld >= 0.75)) s = Math.max(j, inOld)
+        else if (mg.size >= 2 && inNew >= 0.75 && g.size > mg.size) { s = inNew; mode = 'refine' }
+      }
       if (s > bs) { bs = s; best = { m, mode } }
     }
     return best
@@ -292,6 +317,7 @@ export class Extractor {
   add(c: Cand): Row | undefined {
     if (this.learnedFrom(c)) return undefined
     const sim = this.similar(c)
+    if (sim?.mode === 'conflict') return this.supersede(sim.m.id, c)
     const dup = sim?.m
     if (dup && dup.eventAt && c.eventAt && Math.abs(dup.eventAt - c.eventAt) > 86_400_000) return this.supersede(dup.id, c) // plan moved
     if (sim?.mode === 'refine') return this.update(sim.m.id, c)
@@ -402,6 +428,7 @@ export class Extractor {
       for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) {
         const a = act[i], b = act[j]
         if (gone.has(a.id) || gone.has(b.id) || a.kind !== b.kind) continue
+        if (negated(a.text) !== negated(b.text) || hasPolarityConflict(a.text, b.text)) continue
         if (jaccard(grams.get(a.id)!, grams.get(b.id)!) < 0.75) continue
         const [keep, drop] = rank(a) >= rank(b) ? [a, b] : [b, a]
         this.store.patch(keep.id, { importance: Math.max(keep.importance, drop.importance), pinned: keep.pinned || drop.pinned,
@@ -419,7 +446,7 @@ export class Extractor {
 type Cand = { kind: MemoryKind; text: string; slot: string; importance: number; confidence: number; eventAt?: number; pinned: boolean; source: string[]; ts: number }
 
 const rank = (m: Row) => (m.pinned ? 100 : 0) + m.importance + m.source.length * 0.1 - m.createdAt / 1e15
-const negated = (t: string) => /不|没|沒|别|別|戒|讨厌|討厭|不再|\b(?:not|no longer|never|don'?t|doesn'?t|hates?|quit|stopped)\b/i.test(t) // i18n-ok: pattern
+const negated = (t: string) => /不|没|沒|(?<![特级級类類性区區个個分告辨])[别別](?!人)|戒|讨厌|討厭|不再|\b(?:not|no longer|never|don'?t|doesn'?t|hates?|quit|stopped)\b/i.test(t) // i18n-ok: pattern
 const isAboutUser = (k: MemoryKind) => k === 'profile' || k === 'preference' || k === 'event'
 function isMaterial(r: ArchiveRow): boolean { return (r.role === 'user' || r.role === 'assistant') && !r.hidden && !!r.text }
 function isMaterialRow(r: ArchiveRow | undefined): r is ArchiveRow { return !!r && isMaterial(r) }

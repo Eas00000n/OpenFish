@@ -17,6 +17,10 @@
 </p>
 
 <p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0"></a>
+</p>
+
+<p align="center">
   <img src="docs/showcase/overview-1.png" width="820" alt="孵一條自己的魚，和她聊天">
 </p>
 
@@ -24,12 +28,13 @@
 
 ---
 
-## v0.5.0 更新亮點
+## v0.5.1 更新亮點
 
-- **一鍵遷移人設與記憶：** 初次引導時可以直接從其他 AI 應用（如 DeepSeek Harness）把原有的人設和聊天記憶搬過來——只需回答 2 個小問題，再讓 AI 幫你把零散記憶自動整理歸檔。
-- **Android 端多寵、主動通知與主題預覽修復：** 手機端現已支援建立與養育多隻夥伴、原生 Android 主動訊息通知提醒，並修復了手機端主題色預覽卡片的顯示問題。
-- **全新人類 / 二次元夥伴選項：** 孵蛋引導新增更多可自訂的人類與二次元夥伴預設（如貓娘、學姐／前輩等），非大肥魚夥伴會使用乾淨清爽的夥伴面板，不再顯示占位的 emoji 房間。
-- **更清爽的 5 分頁設定：** 桌面端與手機端設定介面統一精簡重構為 5 個分頁，查找和修改常用項目更直覺。
+- **社群 PR 合併：** 新增 Linux arm64 桌面版與服務端 / Docker 支援（`#13` / `#10`），並修復邊看影片邊吐槽時的重複回覆問題（`#14`）。
+- **記憶系統升級：** 新增極性 / 狀態反轉衝突保護與 2,000 行 FTS5 分段去重預篩，減少矛盾記憶與重複寫入（靈感來自 `wangliang-lo/digital-life`）。
+- **雙端體驗最佳化（`#12`）：** 電腦離線時可一鍵切換至 Android 本機獨立模式；支援可攜式 JSON 存檔匯出 / 匯入，以及一鍵將區域網路資料備份同步至手機獨立模式。
+- **更安全的預設設定（`#11`）：** 新安裝預設關閉區域網路存取，並在開啟時提供明文 Wi-Fi 傳輸提醒。
+- **授權條款更新：** 專案授權變更為 [`MITNC-1.0`](LICENSE)（MIT + NO CLAUDE License）。
 
 ---
 
@@ -119,7 +124,7 @@ OpenFish 想做的是下一步：讓她更像一個人。她有自己的一天�
 - **好幾條魚，還能開群組、串門互聊。** 可以同時養好幾條，各有各的人設、記憶和作息。除了開群組讓她們互相接話、吐槽（你在私訊裡說的悄悄話不會被帶到群組裡），現在還支援**跨魚傳話**與**圍觀互聊**模式，看她們自己互相打招呼、閒聊。
 - **四種語言、三種顏色。** 介面有簡體中文、繁體中文、English、日本語；顏色有淺色、深色、深海藍。每條魚講哪種語言也可以分開選。
 - **新手引導教學。** 首次使用內建詳細、可略過的互動式教學，帶你一步步熟悉房間、聊天、記憶與常用設定；隨時可以在設定或說明裡重新開啟。
-- **在手機上找她（Android 用戶端 & 網頁配對）。** 除了在手機瀏覽器裡掃描 QR code 配對（同 Wi-Fi），現在還提供 **Android 用戶端**（`OpenFish-0.5.0-android.apk`）：既支援**手機本機獨立執行**（不用開電腦），也支援**區域網路同步模式**（連線電腦，同步所有魚、群組與記憶），同樣內建 4 種語言與互動式教學。
+- **在手機上找她（Android 用戶端 & 網頁配對）。** 除了在手機瀏覽器裡掃描 QR code 配對（同 Wi-Fi），現在還提供 **Android 用戶端**（`OpenFish-0.5.1-android.apk`）：既支援**手機本機獨立執行**（不用開電腦），也支援**區域網路同步模式**（連線電腦，同步所有魚、群組與記憶），同樣內建 4 種語言與互動式教學。
 - **在 Telegram、QQ、微信裡找她。** 不開 OpenFish 也能在聊天軟體裡和她聊，還是同一個她，記得的事都一樣；她想你了也會在那邊先找你。只有配對過的那個帳號能跟她說話。**官方 QQ 機器人現已支援在 QQ 群組裡 `@機器人` 對話**。微信是試驗功能，用的是微信給 AI 助理開的官方介面（微信ClawBot），不是每個帳號都有，以後也可能不能用。
 - **看用了多少 token。** 「統計」頁按天、按每條魚列出用了多少，命中快取多少。
 - **多服務商、階躍星辰、OpenCode Go、自訂請求標頭。** 預設 DeepSeek，也能用 OpenAI、Claude、Gemini、Kimi、通義千問、智譜、豆包、**階躍星辰**（內建按量線路與 Step Plan 套餐線路）、**OpenCode Go** 預設、矽基流動、OpenRouter 等，或者在自己電腦上跑的 Ollama、LM Studio，任何相容 OpenAI 的 API 都能填。支援**儲存多個服務商設定**，讓主模型、背景模型和每條魚分開選擇；也支援**自訂 HTTP 請求標頭**。
@@ -146,7 +151,7 @@ OpenFish 想做的是下一步：讓她更像一個人。她有自己的一天�
 | Windows 10 或 Windows 11（64 位元） | `OpenFish-版本號-win-x64.exe` |
 | Linux 桌面版，Intel / AMD 處理器（x86_64） | `OpenFish-版本號-linux-x64.AppImage` |
 | Linux 桌面版，arm64 處理器（aarch64，例如 64 位元系統的樹莓派 4/5） | `OpenFish-版本號-linux-arm64.AppImage` |
-| Android 手機 / 平板 | `OpenFish-0.5.0-android.apk` |
+| Android 手機 / 平板 | `OpenFish-0.5.1-android.apk` |
 
 **Mac 怎麼看是哪一種晶片：** 點螢幕最左上角的蘋果圖示 →「關於這台 Mac」。「晶片」那一行寫著 Apple M1、M2 之類的，就是 Apple 晶片；寫著「處理器 … Intel」的就是 Intel。另外需要 macOS 12 或更新的系統。
 
@@ -186,7 +191,7 @@ OpenFish 想做的是下一步：讓她更像一個人。她有自己的一天�
 
 ### 第三步（Android）：安裝
 
-1. 在手機瀏覽器裡打開下載頁，下載 `OpenFish-0.5.0-android.apk`。
+1. 在手機瀏覽器裡打開下載頁，下載 `OpenFish-0.5.1-android.apk`。
 2. 點擊下載好的 APK 檔案安裝。如果系統提示「不允許安裝未知來源的應用程式」，照提示開啟瀏覽器或檔案管理器的安裝權限即可。
 3. 打開後可依需求選擇模式：
    - **獨立模式（手機本機執行）**：不用開電腦，在手機上填好模型 key 就能直接孵蛋、聊天、互動。
@@ -339,3 +344,9 @@ npm run typecheck
 - 桌面版（Electron）：`npm run app` 直接跑起來。Mac 安裝檔在 `desktop/` 裡 `npm install && npm run dist`，得到 `desktop/release/OpenFish-<版本>-mac-arm64.dmg`。Windows 安裝檔：在 Windows 上 `npm run dist:win`，或者 `gh workflow run desktop-windows.yml` 在 GitHub Actions 上打包，並用模擬模型跑一遍安裝、聊天、解除安裝再裝的檢查，結果在那次執行的 Artifacts 裡。Linux AppImage：在 Linux 機器（或 WSL）的 `desktop/` 裡執行 `npm run dist:linux`，得到 `desktop/release/OpenFish-<版本號>-linux-x64.AppImage`；arm64 版用 `npm run dist:linux:arm64`（或在倉庫根目錄 `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`），得到 `desktop/release/OpenFish-<版本號>-linux-arm64.AppImage`。Windows 本機不能直接打 AppImage；也可以 `gh workflow run desktop-linux-arm64.yml` 在 GitHub Actions 的 arm64 執行器上同時檢查服務端 / Docker 並打包 AppImage，結果在那次執行的 Artifacts 裡。
 - 頁面檢查和截圖腳本在 `web/scripts/`（需要 `npm --prefix desktop install` 裝上 playwright-core）。重新產生功能截圖：`node web/scripts/showcase.mjs`，用模擬模型和暫存資料夾，不連網。
 - 換圖示：`node desktop/scripts/make-icons.mjs <名字>`，備選的幾套在 `design/logo/`。
+
+---
+
+## 授權條款
+
+本專案採用 [MIT + NO CLAUDE License (`MITNC-1.0`)](LICENSE)（詳見 [the-shop/mitnc](https://github.com/the-shop/mitnc)）。對除 Anthropic, PBC（及其關聯企業與 Claude 系列系統）以外的所有人適用與 MIT 相同的寬鬆條款。

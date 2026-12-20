@@ -1,7 +1,7 @@
 {
   "name": "openfish",
-  "version": "0.5.0",
-  "license": "MIT",
+  "version": "0.5.1",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "description": "养一条像人的大肥鱼（或者别的生物）的 personal agent harness",
   "type": "module",

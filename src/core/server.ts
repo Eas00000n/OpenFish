@@ -17,6 +17,7 @@ import { FileError, MAX_IMAGE_BYTES, readFileRef, saveFile } from './files.ts'
 import { isProviderId, keySlot, presetList, presetOf } from './providers.ts'
 import { SettingsError, onSettingsApplied, updateSettings } from './settings.ts'
 import { userSticker } from './stickers.ts'
+import { exportPetBackup, importPetBackup } from './backup.ts'
 import { handleLifeApi } from '../life/http.ts'
 import { tokenStats } from '../stats/http.ts'
 import { handleWeatherApi } from '../weather/http.ts'
@@ -109,7 +110,7 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 export interface StartedServer { server: Server; port: number; close(): Promise<void> }
 
 /** The server works on a whole hub (all pets) or, in tests, on one app (as the only pet 'main'). */
-type ServerHub = Pick<CoreHub, 'home' | 'config' | 'db' | 'pets' | 'rooms' | 'defaultPet' | 'pet' | 'windowOwner' | 'on'>
+type ServerHub = Pick<CoreHub, 'home' | 'config' | 'db' | 'pets' | 'rooms' | 'defaultPet' | 'pet' | 'windowOwner' | 'on' | 'emit'>
 const isHub = (x: App | CoreHub): x is CoreHub => typeof (x as CoreHub).pet === 'function' && !!(x as CoreHub).pets
 
 function soloHub(app: App): ServerHub {
@@ -126,6 +127,7 @@ function soloHub(app: App): ServerHub {
       return app
     },
     windowOwner: () => null,
+    emit: () => {},
     on: (fn) => app.bus.on((e) => fn({ ...e, petId: 'main' })),
   }
 }
@@ -198,8 +200,8 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     }
     return Buffer.concat(chunks)
   }
-  async function json(req: IncomingMessage): Promise<any> {
-    const b = await body(req, 1_000_000)
+  async function json(req: IncomingMessage, limit = 1_000_000): Promise<any> {
+    const b = await body(req, limit)
     if (!b.length) return {}
     try {
       return JSON.parse(b.toString('utf8'))
@@ -342,7 +344,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     if (!a.ok) throw new HttpError(401, t('这台设备还没配对。在电脑上打开 OpenFish →「设置」→「手机配对」，扫码或输入配对码'), { needPair: true })
     if (m !== 'GET' && m !== 'HEAD' && !a.originOk) throw new HttpError(403, t('来源不对，拒绝了这个请求'))
     const seg = path.split('/').filter(Boolean) // ['api', ...]
-    const fixed = path === '/api/context/compact' || path === '/api/settings/test-key' || path === '/api/life/today' || path === '/api/onboarding/import'
+    const fixed = path === '/api/context/compact' || path === '/api/settings/test-key' || path === '/api/life/today' || path === '/api/onboarding/import' || path === '/api/backup/import'
     const route = fixed ? `${m} ${path}` : `${m} /${seg.slice(0, 2).join('/')}${seg.length > 2 ? '/:id' : ''}`
     const id = seg[2] ? decodeURIComponent(seg[2]) : ''
     const needActivity = () => {
@@ -603,6 +605,26 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         send(res, 200, r)
         if (r.intro) ag().greet(r.intro).catch((e) => pet().log('server', '打招呼失败', e))
         return
+      }
+      case 'GET /api/backup': {
+        try {
+          return send(res, 200, exportPetBackup(pet()))
+        } catch (e) {
+          const msg = String((e as Error)?.message ?? '')
+          if (msg && (e as Error).constructor === Error) throw new HttpError(400, msg)
+          throw e
+        }
+      }
+      case 'POST /api/backup/import': {
+        const b = await json(req, 5_000_000)
+        try {
+          const result = await importPetBackup(hub, pet(), b.backup ?? b, { createNew: !!b.createNew })
+          return send(res, 200, result)
+        } catch (e) {
+          const msg = String((e as Error)?.message ?? '')
+          if (msg && (e as Error).constructor === Error) throw new HttpError(400, msg)
+          throw e
+        }
       }
       case 'GET /api/persona':
         return send(res, 200, { text: pet().life.persona() })

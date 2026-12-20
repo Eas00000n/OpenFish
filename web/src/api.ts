@@ -96,6 +96,9 @@ export const api = {
   hatch: (answers: Record<string, unknown>, pet?: string) => r<{ profile: PetProfile; intro: string }>('POST', '/api/onboarding', { answers }, undefined, pet),
   importOnboarding: (body: { persona: string; rawMemory?: string; name?: string; userName?: string; lang?: Lang }, pet?: string) =>
     r<{ profile: PetProfile; intro: string; importedMemories: number }>('POST', '/api/onboarding/import', body, undefined, pet),
+  exportBackup: (pet?: string) => r<import('../../src/types.ts').OpenFishPetBackup>('GET', '/api/backup', undefined, undefined, pet),
+  importBackup: (backup: unknown, opts: { createNew?: boolean } = {}, pet?: string) =>
+    r<import('../../src/types.ts').BackupImportResult>('POST', '/api/backup/import', { backup, createNew: !!opts.createNew }, undefined, pet),
   persona: () => r<{ text: string }>('GET', '/api/persona'),
   savePersona: (text: string) => r<unknown>('PUT', '/api/persona', { text }),
   memories: (query?: string) => r<MemoryItem[]>('GET', '/api/memory' + q({ q: query })),

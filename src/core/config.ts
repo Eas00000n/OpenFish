@@ -17,7 +17,7 @@ export function defaultConfig(home: string): Config {
     tools: { workspace: process.env.OPENFISH_WORKSPACE || join(homedir(), 'OpenFish-files'), approval: 'ask', disabled: [], searchProvider: 'auto', searchKey: '' },
     ui: { fontScale: 1, sound: true, notifications: true, theme: 'system', showThinking: true, language: 'system' },
     computer: { enabled: true, desktop: false, maxMinutes: 30, selfStart: false, allowAll: false, browserSound: false },
-    server: { port: 5210, lan: true },
+    server: { port: 5210, lan: false },
     onboarded: false,
   }
 }

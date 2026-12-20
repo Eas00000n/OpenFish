@@ -17,17 +17,22 @@
 </p>
 
 <p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0"></a>
+</p>
+
+<p align="center">
   <img src="docs/showcase/overview-1.png" width="820" alt="孵一条自己的鱼，和她聊天">
 </p>
 
 ---
 
-## v0.5.0 更新亮点
+## v0.5.1 更新亮点
 
-- **一键迁移人设与记忆：** 初次引导时可以直接从其他 AI 应用（如 DeepSeek Harness）把原有的人设和聊天记忆搬过来——只需回答 2 个小问题，再让 AI 帮你把零散记忆自动整理归档。
-- **Android 端多宠、主动通知与主题预览修复：** 手机端现已支持创建和养育多只伙伴、原生 Android 主动消息通知提醒，并修复了手机端主题色预览卡片的显示问题。
-- **全新人类 / 二次元伙伴选项：** 孵蛋引导新增更多可自定义的人类与二次元伙伴预设（如猫娘、学姐/前辈等），非大肥鱼伙伴会使用干净清爽的伙伴面板，不再显示占位的 emoji 房间。
-- **更清爽的 5 标签页设置：** 桌面端与手机端设置界面统一精简重构为 5 个标签页，查找和修改常用项更直观。
+- **社区 PR 合并：** 新增 Linux arm64 桌面版与服务端 / Docker 支持（`#13` / `#10`），并修复边看视频边吐槽时的重复回复问题（`#14`）。
+- **记忆系统升级：** 新增极性 / 状态反转冲突保护与 2,000 行 FTS5 分段去重预筛，减少矛盾记忆与重复入库（灵感来自 `wangliang-lo/digital-life`）。
+- **双端体验优化（`#12`）：** 电脑离线时可一键切换至 Android 本机独立模式；支持便携式 JSON 存档导出 / 导入，以及一键将局域网数据备份同步到手机独立模式。
+- **更安全的默认设置（`#11`）：** 新安装默认关闭局域网访问，并在开启时给出明文 Wi-Fi 传输提示。
+- **许可证更新：** 项目许可证变更为 [`MITNC-1.0`](LICENSE)（MIT + NO CLAUDE License）。
 
 ---
 
@@ -117,7 +122,7 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 - **好几条鱼，还能拉群、串门互聊。** 可以同时养好几条，各有各的人设、记忆和作息。除了拉群让她们互相接话、拆台（你在私聊里说的悄悄话不会被带到群里），现在还支持**跨鱼传话**和**围观互聊**模式，看她们自己互相打招呼、唠嗑。
 - **四种语言、三种颜色。** 界面有简体中文、繁體中文、English、日本語；颜色有浅色、深色、深海蓝。每条鱼说哪种话也可以单独选。
 - **新手引导教程。** 首次使用自带详细、可跳过的交互式教程，带你一步步熟悉房间、聊天、记忆和常用设置；随时可以在设置或帮助里重新打开。
-- **在手机上找她（Android 客户端 & 网页配对）。** 除了在手机浏览器里扫码配对（同 Wi-Fi），现在还提供 **Android 客户端**（`OpenFish-0.5.0-android.apk`）：既支持**手机本机独立运行**（不用开电脑），也支持**局域网同步模式**（连接电脑，同步全部鱼、群聊和记忆），同样内置 4 种语言和交互式教程。
+- **在手机上找她（Android 客户端 & 网页配对）。** 除了在手机浏览器里扫码配对（同 Wi-Fi），现在还提供 **Android 客户端**（`OpenFish-0.5.1-android.apk`）：既支持**手机本机独立运行**（不用开电脑），也支持**局域网同步模式**（连接电脑，同步全部鱼、群聊和记忆），同样内置 4 种语言和交互式教程。
 - **在 Telegram、QQ、微信里找她。** 不开 OpenFish 也能在聊天软件里和她聊，还是同一个她，记得的事一样；她想你了也会在那边先找你。只有配对过的那个账号能跟她说话。**官方 QQ 机器人现已支持在 QQ 群里 `@机器人` 对话**。微信是试验功能，用的是微信给 AI 助手开的官方接口（微信ClawBot），不是每个账号都有，以后也可能用不了。
 - **看用了多少 token。** 「统计」页按天、按每条鱼列出用了多少，命中缓存多少。
 - **多服务商、阶跃星辰、OpenCode Go、自定义请求头。** 默认 DeepSeek，也能用 OpenAI、Claude、Gemini、Kimi、通义千问、智谱、豆包、**阶跃星辰**（内置按量线路与 Step Plan 套餐线路）、**OpenCode Go** 预设、硅基流动、OpenRouter 等，或者自己电脑上跑的 Ollama、LM Studio，任何 OpenAI 兼容的接口都能填。支持**保存多个服务商配置**，让主模型、后台模型和每条鱼分别选择；也支持**自定义 HTTP 请求头**。
@@ -144,7 +149,7 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 | Windows 10 或 Windows 11（64 位） | `OpenFish-版本号-win-x64.exe` |
 | Linux 桌面版，Intel / AMD 处理器（x86_64） | `OpenFish-版本号-linux-x64.AppImage` |
 | Linux 桌面版，arm64 处理器（aarch64，如 64 位系统的树莓派 4/5） | `OpenFish-版本号-linux-arm64.AppImage` |
-| Android 手机 / 平板 | `OpenFish-0.5.0-android.apk` |
+| Android 手机 / 平板 | `OpenFish-0.5.1-android.apk` |
 
 **Mac 怎么看是哪种芯片：** 点屏幕最左上角的苹果图标 →「关于本机」。「芯片」那一行写着 Apple M1、M2 之类的，就是苹果芯片；写着「处理器 … Intel」的就是 Intel。另外需要 macOS 12 或更新的系统。
 
@@ -184,7 +189,7 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 
 ### 第三步（Android）：安装
 
-1. 在手机浏览器里打开下载页，下载 `OpenFish-0.5.0-android.apk`。
+1. 在手机浏览器里打开下载页，下载 `OpenFish-0.5.1-android.apk`。
 2. 点击下载好的 APK 文件安装。如果系统提示「不允许安装未知来源的应用」，按提示开启浏览器或文件管理器的安装权限即可。
 3. 打开后可按需选择模式：
    - **独立模式（手机本机运行）**：不用开电脑，在手机上填好模型 key 就能直接孵蛋、聊天、互动。
@@ -337,3 +342,9 @@ npm run typecheck
 - 桌面版（Electron）：`npm run app` 直接跑起来。Mac 安装包在 `desktop/` 里 `npm install && npm run dist`，得到 `desktop/release/OpenFish-<版本>-mac-arm64.dmg`。Windows 安装包：在 Windows 上 `npm run dist:win`，或者 `gh workflow run desktop-windows.yml` 在 GitHub Actions 上打包并用模拟模型跑一遍安装、聊天、卸载再装的检查，结果在那次运行的 Artifacts 里。Linux AppImage：在 Linux 机器（或 WSL）的 `desktop/` 里运行 `npm run dist:linux`，得到 `desktop/release/OpenFish-<版本>-linux-x64.AppImage`；arm64 版用 `npm run dist:linux:arm64`（或在仓库根目录 `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`），得到 `desktop/release/OpenFish-<版本>-linux-arm64.AppImage`。Windows 本机不能直接打 AppImage；也可以 `gh workflow run desktop-linux-arm64.yml` 在 GitHub Actions 的 arm64 运行器上同时检查服务端 / Docker 并打包 AppImage，结果在那次运行的 Artifacts 里。
 - 页面检查和截图脚本在 `web/scripts/`（需要 `npm --prefix desktop install` 装上 playwright-core）。重新生成功能截图：`node web/scripts/showcase.mjs`，用模拟模型和临时数据文件夹，不联网。
 - 换图标：`node desktop/scripts/make-icons.mjs <名字>`，备选的几套在 `design/logo/`。
+
+---
+
+## 许可证
+
+本项目采用 [MIT + NO CLAUDE License (`MITNC-1.0`)](LICENSE)（详见 [the-shop/mitnc](https://github.com/the-shop/mitnc)）。对除 Anthropic, PBC（及其关联方与 Claude 系列系统）以外的所有人适用与 MIT 相同的宽松条款。

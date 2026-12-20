@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api.ts'
 import { boot, errText, useStore } from '../store.ts'
 import { t } from '../i18n.ts'
+import { isMobileApp, openModeSwitcher, setMobileMode } from '../mobile/bridge.ts'
 
 export const PAIR_TOKEN_KEY = 'openfish:pairToken'
 
@@ -54,6 +55,7 @@ export function Pair() {
 export function Offline() {
   const err = useStore(s => s.bootError)
   const [busy, setBusy] = useState(false)
+  const mobile = isMobileApp()
   return (
     <main className="onb center">
       <div className="onb-card narrow">
@@ -61,9 +63,40 @@ export function Offline() {
         <h1>{t('找不到她了')}</h1>
         <p className="onb-lead">{err || t('连不上 OpenFish。')}</p>
         <p>{t('看看电脑上的 OpenFish 是不是还开着。如果是用手机打开的，确认手机和电脑连的是同一个 Wi-Fi。')}</p>
-        <button type="button" className="btn primary big" disabled={busy} onClick={async () => { setBusy(true); await boot(); setBusy(false) }}>
-          {busy ? t('正在连…') : t('再连一次')}
-        </button>
+        {mobile ? (
+          <>
+            <button
+              type="button"
+              className="btn primary big"
+              disabled={busy}
+              onClick={() => { setMobileMode('standalone'); void boot() }}
+            >
+              {t('切回手机单机模式')}
+            </button>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={async () => { setBusy(true); await boot(); setBusy(false) }}
+              >
+                {busy ? t('正在连…') : t('再试一次')}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => openModeSwitcher()}
+              >
+                {t('切换连接设置')}
+              </button>
+            </div>
+          </>
+        ) : (
+          <button type="button" className="btn primary big" disabled={busy} onClick={async () => { setBusy(true); await boot(); setBusy(false) }}>
+            {busy ? t('正在连…') : t('再连一次')}
+          </button>
+        )}
       </div>
     </main>
   )

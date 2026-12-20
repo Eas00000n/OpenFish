@@ -4,7 +4,10 @@
 import { useSyncExternalStore } from 'react'
 import { addArea, type AreaDict } from '../../../src/i18n/index.ts'
 import { t } from '../i18n.ts'
-import { createStandaloneEventSource, resolveStandaloneFileUrl, standaloneFetch } from './standalone.ts'
+import {
+  createStandaloneEventSource, findStandalonePetSlotForBackup, importStandaloneBackup,
+  resolveStandaloneFileUrl, standaloneFetch,
+} from './standalone.ts'
 
 export type MobileMode = 'unset' | 'standalone' | 'lan'
 
@@ -92,6 +95,12 @@ const MOBILE_I18N: AreaDict = {
     '当前：已连接电脑版（{url}）': 'Current: Synced with PC ({url})',
     '已识别配对码 {pin}，点下面按钮即可配对': 'Detected pairing code {pin} — tap below to pair',
     '人设内容不能是空的': 'Persona text cannot be empty',
+    '切回手机单机模式': 'Switch to phone standalone mode',
+    '切换连接设置': 'Connection settings',
+    '当前角色还没有孵化，暂时无法导出存档': 'This companion has not hatched yet and cannot be exported',
+    '存档格式不对，请选择有效的 OpenFish 存档文件': 'Invalid backup format — please select a valid OpenFish save file',
+    '电脑版 OpenFish 版本过旧，请升级后再同步存档': 'Your PC OpenFish version is too old — please update it before syncing saves',
+    '电脑端返回的存档格式不对，请先升级电脑版 OpenFish': 'Unexpected backup format from PC — please update your PC OpenFish',
   },
   'zh-TW': {
     '阶跃星辰（按量付费）': '階躍星辰（按量付費）',
@@ -151,6 +160,12 @@ const MOBILE_I18N: AreaDict = {
     '当前：已连接电脑版（{url}）': '目前：已連接電腦版（{url}）',
     '已识别配对码 {pin}，点下面按钮即可配对': '已識別配對碼 {pin}，點下方按鈕即可配對',
     '人设内容不能是空的': '人設內容不能是空的',
+    '切回手机单机模式': '切回手機單機模式',
+    '切换连接设置': '切換連線設定',
+    '当前角色还没有孵化，暂时无法导出存档': '目前角色還沒有孵化，暫時無法匯出存檔',
+    '存档格式不对，请选择有效的 OpenFish 存档文件': '存檔格式不對，請選擇有效的 OpenFish 存檔檔案',
+    '电脑版 OpenFish 版本过旧，请升级后再同步存档': '電腦版 OpenFish 版本過舊，請升級後再同步存檔',
+    '电脑端返回的存档格式不对，请先升级电脑版 OpenFish': '電腦端回傳的存檔格式不對，請先升級電腦版 OpenFish',
   },
   ja: {
     '阶跃星辰（按量付费）': 'StepFun（従量課金）',
@@ -209,6 +224,12 @@ const MOBILE_I18N: AreaDict = {
     '当前：已连接电脑版（{url}）': '現在：パソコン版と同期中（{url}）',
     '已识别配对码 {pin}，点下面按钮即可配对': 'コード {pin} を読み取りました。下のボタンでペアリングできます',
     '人设内容不能是空的': 'キャラクター設定を入力してください',
+    '切回手机单机模式': 'スマホ単体モードに切替',
+    '切换连接设置': '接続設定を切替',
+    '当前角色还没有孵化，暂时无法导出存档': 'このパートナーはまだ孵化していないため、セーブデータを書き出せません',
+    '存档格式不对，请选择有效的 OpenFish 存档文件': 'セーブデータの形式が正しくありません。有効な OpenFish のバックアップファイルを選んでください',
+    '电脑版 OpenFish 版本过旧，请升级后再同步存档': 'パソコン版 OpenFish のバージョンが古いため、アップデートしてから同期してください',
+    '电脑端返回的存档格式不对，请先升级电脑版 OpenFish': 'パソコン側から無効なセーブデータが返されました。パソコン版 OpenFish をアップデートしてください',
   },
 }
 addArea('mobile', MOBILE_I18N)
@@ -689,6 +710,45 @@ export async function mobileFetch(input: RequestInfo | URL, init?: RequestInit):
     JSON.stringify({ error: t('选一种方式开始，以后随时可以在「设置」里切换'), needMode: true }),
     { status: 401, headers: { 'content-type': 'application/json; charset=utf-8' } },
   )
+}
+
+export async function pullLanBackupToStandalone(
+  petId?: string,
+): Promise<{ name: string; importedMemories: number; importedMessages: number }> {
+  const lan = getLanConfig()
+  if (getMobileMode() !== 'lan' || !lan?.serverUrl) {
+    throw new Error(t('还没有连接电脑上的 OpenFish，请先配对或切换到手机独立模式'))
+  }
+  const path = petId && petId !== 'main' ? `/api/backup?pet=${encodeURIComponent(petId)}` : '/api/backup'
+  const res = await mobileFetch(path, { method: 'GET', headers: { accept: 'application/json' } })
+  const text = await res.text()
+  let data: any = null
+  try {
+    data = text ? JSON.parse(text) : null
+  } catch { /* invalid JSON */ }
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error(t('电脑版 OpenFish 版本过旧，请升级后再同步存档'))
+    }
+    throw new Error(data?.error || t('出错了（{status}）', { status: res.status }))
+  }
+  if (
+    !data
+    || typeof data !== 'object'
+    || data.format !== 'openfish-save-v1'
+    || typeof data.pet?.profile?.name !== 'string'
+    || !data.pet.profile.name.trim()
+    || typeof data.pet?.persona !== 'string'
+  ) {
+    throw new Error(t('电脑端返回的存档格式不对，请先升级电脑版 OpenFish'))
+  }
+  const slot = findStandalonePetSlotForBackup(data.pet.profile.name)
+  const imported = await importStandaloneBackup(data, slot)
+  return {
+    name: imported.profile.name,
+    importedMemories: imported.importedMemories,
+    importedMessages: imported.importedMessages,
+  }
 }
 
 export function createMobileEventSource(path = '/api/events'): EventSource {

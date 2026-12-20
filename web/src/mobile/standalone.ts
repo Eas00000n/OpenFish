@@ -1,12 +1,12 @@
 // Standalone mobile engine: runs OpenFish 100% locally on the phone using localStorage + direct LLM API calls.
 // Uses externalFetch from bridge.ts (CapacitorHttp when native on Android to bypass CORS, falling back to fetch).
 import type {
-  Activity, Approval, ArchiveHit, Body, BodyBand, CareEvent, CareItem, CareKind, CareOutcome, CareRef, CareRequest,
-  ChannelInfo, ChannelKind, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, KnowledgeLevel, Lang,
-  LifeEvent, MemoryItem, MemoryKind, ModelInfo, OnboardingQuestion, Outfit, OutfitNow, PetProfile, PetProvider,
-  PetStatus, PetSummary, Place, PokeReport, ProviderPreset, ProviderProfile, Room, RoomMessage, SkillInfo,
-  SleepPatch, SleepSettings, ThinkingLevel, TokenCounts, TokenDay, TokenKind, TokenPetStats, TokenStats,
-  WardrobeState, WeatherCond, WeatherInfo, WeatherNow, WireEvent,
+  Activity, Approval, ArchiveHit, BackupImportResult, Body, BodyBand, CareEvent, CareItem, CareKind, CareOutcome,
+  CareRef, CareRequest, ChannelInfo, ChannelKind, ChatMessage, Config, ContextStats, DeepPartial, ImageRef,
+  KnowledgeLevel, Lang, LifeEvent, MemoryItem, MemoryKind, ModelInfo, OnboardingQuestion, OpenFishPetBackup, Outfit,
+  OutfitNow, PetProfile, PetProvider, PetStatus, PetSummary, Place, PokeReport, ProviderPreset, ProviderProfile, Room,
+  RoomMessage, SkillInfo, SleepPatch, SleepSettings, ThinkingLevel, TokenCounts, TokenDay, TokenKind, TokenPetStats,
+  TokenStats, WardrobeState, WeatherCond, WeatherInfo, WeatherNow, WireEvent,
 } from '../../../src/types.ts'
 import type { AvatarOption, Boot, ComputerStatus } from '../api.ts'
 import { resolveLang } from '../../../src/i18n/index.ts'
@@ -17,7 +17,7 @@ const STATE_KEY = 'openfish:sa:state:v1'
 const FILES_KEY = 'openfish:sa:files:v1'
 const MAX_STORED_FILES = 24
 const MAX_PETS = 12
-const SERVER_VERSION = '0.5.0-mobile'
+const SERVER_VERSION = '0.5.1-mobile'
 
 // ---------- IDs, dates & small pure helpers ----------
 const uid = (prefix = '') =>
@@ -2400,6 +2400,225 @@ async function handleStandaloneOnboardingImport(p: StoredPet, b: any): Promise<{
   return { profile: p.profile, intro, importedMemories }
 }
 
+// ---------- Save Backup Export & Import (openfish-save-v1) ----------
+function exportStandaloneBackup(p: StoredPet): OpenFishPetBackup {
+  if (!p.onboarded || !p.profile) {
+    throw httpErr(400, t('当前角色还没有孵化，暂时无法导出存档'))
+  }
+  return {
+    format: 'openfish-save-v1',
+    exportedAt: Date.now(),
+    appVersion: SERVER_VERSION,
+    pet: {
+      profile: { ...p.profile },
+      persona: p.persona,
+      lang: p.lang,
+      knowledge: p.knowledge,
+    },
+    memories: p.memories
+      .filter(m => !m.supersededBy)
+      .map(m => ({
+        kind: m.kind,
+        text: m.text,
+        importance: m.importance,
+        confidence: m.confidence,
+        pinned: m.pinned,
+        ...(typeof m.eventAt === 'number' ? { eventAt: m.eventAt } : {}),
+        createdAt: m.createdAt,
+        updatedAt: m.updatedAt,
+      })),
+    messages: p.messages
+      .filter(m => (m.role === 'user' || m.role === 'pet') && (m.text || m.sticker))
+      .slice(-500)
+      .map(m => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        text: m.text,
+        ts: m.ts,
+        ...(m.sticker ? { sticker: m.sticker } : {}),
+      })),
+  }
+}
+
+export function findStandalonePetSlotForBackup(name: string): { petId?: string; createNew: boolean } {
+  const s = getState()
+  const clean = name.trim()
+  const pets = Object.values(s.pets).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt - b.createdAt)
+  const sameName = pets.find(p => p.onboarded && p.profile?.name.trim() === clean)
+  if (sameName) return { petId: sameName.id, createNew: false }
+  const hasOtherOnboarded = pets.some(p => p.onboarded && p.profile)
+  if (hasOtherOnboarded) return { createNew: true }
+  return { petId: s.pets.main ? 'main' : defaultPetId(), createNew: false }
+}
+
+export async function importStandaloneBackup(
+  backup: unknown,
+  opts?: { createNew?: boolean; petId?: string },
+): Promise<BackupImportResult> {
+  const rawObj = (
+    backup
+    && typeof backup === 'object'
+    && 'backup' in (backup as Record<string, unknown>)
+    && !('format' in (backup as Record<string, unknown>))
+  )
+    ? (backup as Record<string, unknown>).backup
+    : backup
+
+  if (!rawObj || typeof rawObj !== 'object') {
+    throw httpErr(400, t('存档格式不对，请选择有效的 OpenFish 存档文件'))
+  }
+  const raw = rawObj as Record<string, unknown>
+  const rawPet = raw.pet && typeof raw.pet === 'object' ? (raw.pet as Record<string, unknown>) : null
+  const rawProfile = rawPet?.profile && typeof rawPet.profile === 'object' ? (rawPet.profile as Record<string, unknown>) : null
+
+  if (
+    raw.format !== 'openfish-save-v1'
+    || !rawPet
+    || !rawProfile
+    || typeof rawProfile.name !== 'string'
+    || !rawProfile.name.trim()
+    || typeof rawPet.persona !== 'string'
+  ) {
+    throw httpErr(400, t('存档格式不对，请选择有效的 OpenFish 存档文件'))
+  }
+
+  const s = getState()
+  let target: StoredPet
+  if (opts?.createNew) {
+    if (Object.keys(s.pets).length >= MAX_PETS) {
+      throw httpErr(400, t('最多同时养 {n} 条，先送走一条再来吧', { n: MAX_PETS }))
+    }
+    const id = uid('pet-')
+    const maxOrder = Math.max(-1, ...Object.values(s.pets).map(x => Number.isFinite(x.order) ? x.order : 0))
+    const lang: Lang = typeof rawPet.lang === 'string' && rawPet.lang ? resolveLang(rawPet.lang) : uiLang()
+    const created = createEmptyPet(id, maxOrder + 1, lang)
+    if (typeof rawPet.lang === 'string' && rawPet.lang) created.langChosen = true
+    created.human = { ...s.config.human }
+    created.contextCfg = { ...s.config.context }
+    s.pets[id] = created
+    target = created
+  } else {
+    target = getPet(opts?.petId)
+  }
+
+  const name = rawProfile.name.trim().slice(0, 24)
+  const species = typeof rawProfile.species === 'string' && rawProfile.species.trim()
+    ? rawProfile.species.trim().slice(0, 24)
+    : 'dafeifish'
+  const isWhale = species === 'dafeifish' || /大肥鱼|大肥魚|鲸鱼女孩|鯨魚女孩|dafeifish|whale\s*girl/i.test(`${species}\n${rawPet.persona}`)
+  const avatar = typeof rawProfile.avatar === 'string' && rawProfile.avatar.trim()
+    ? rawProfile.avatar.trim()
+    : (isWhale ? '/art/avatar.webp' : '✨')
+  const tagline = typeof rawProfile.tagline === 'string' ? rawProfile.tagline.trim().slice(0, 80) : ''
+  const userName = typeof rawProfile.userName === 'string' ? rawProfile.userName.trim().slice(0, 24) : ''
+  const bornAt = typeof rawProfile.bornAt === 'number' && Number.isFinite(rawProfile.bornAt) ? rawProfile.bornAt : Date.now()
+
+  target.profile = { name, species, avatar, tagline, userName, bornAt }
+  target.isWhale = isWhale
+  target.persona = rawPet.persona
+  if (typeof rawPet.lang === 'string' && rawPet.lang) {
+    target.lang = resolveLang(rawPet.lang)
+    target.langChosen = true
+  }
+  if (typeof rawPet.knowledge === 'string' && (rawPet.knowledge === 'kid' || rawPet.knowledge === 'normal' || rawPet.knowledge === 'ai')) {
+    target.knowledge = rawPet.knowledge
+  }
+  target.onboarded = true
+  target.lastBodyTick = Date.now()
+  ensureTodayTimeline(target)
+  if (target.id === 'main') s.config.onboarded = true
+
+  const existingMemTexts = new Set(target.memories.filter(m => !m.supersededBy).map(m => m.text.trim()))
+  const addedMemories: MemoryItem[] = []
+  const rawMemories = Array.isArray(raw.memories) ? raw.memories : []
+  for (const entry of rawMemories) {
+    if (!entry || typeof entry !== 'object') continue
+    const m = entry as Record<string, unknown>
+    const text = typeof m.text === 'string' ? m.text.trim().slice(0, 500) : ''
+    if (!text || existingMemTexts.has(text)) continue
+    existingMemTexts.add(text)
+    const kind: MemoryKind = typeof m.kind === 'string' && VALID_MEMORY_KINDS.has(m.kind as MemoryKind)
+      ? (m.kind as MemoryKind)
+      : 'event'
+    const impRaw = Number(m.importance)
+    const importance = Number.isFinite(impRaw) ? Math.max(1, Math.min(10, Math.round(impRaw))) : 6
+    const confRaw = Number(m.confidence)
+    const confidence = Number.isFinite(confRaw) ? Math.max(0, Math.min(1, confRaw)) : 0.95
+    const now = Date.now()
+    const createdAt = typeof m.createdAt === 'number' && Number.isFinite(m.createdAt) ? m.createdAt : now
+    const updatedAt = typeof m.updatedAt === 'number' && Number.isFinite(m.updatedAt) ? m.updatedAt : createdAt
+    const memItem: MemoryItem = {
+      id: uid('mem-'),
+      kind,
+      text,
+      importance,
+      confidence,
+      createdAt,
+      updatedAt,
+      ...(typeof m.eventAt === 'number' && Number.isFinite(m.eventAt) ? { eventAt: m.eventAt } : {}),
+      pinned: Boolean(m.pinned),
+      source: [],
+    }
+    target.memories.push(memItem)
+    addedMemories.push(memItem)
+  }
+
+  const existingMsgKeys = new Set(target.messages.map(m => `${m.role}|${m.ts}|${m.text}|${m.sticker ?? ''}`))
+  const addedMessages: ChatMessage[] = []
+  const rawMessages = Array.isArray(raw.messages) ? raw.messages.slice(-500) : []
+  for (const entry of rawMessages) {
+    if (!entry || typeof entry !== 'object') continue
+    const m = entry as Record<string, unknown>
+    const role: ChatMessage['role'] | '' = m.role === 'user' ? 'user' : (m.role === 'assistant' || m.role === 'pet') ? 'pet' : ''
+    if (!role) continue
+    const text = typeof m.text === 'string' ? m.text : ''
+    const sticker = typeof m.sticker === 'string' && STICKER_LABELS[m.sticker] ? m.sticker : undefined
+    if (!text.trim() && !sticker) continue
+    const ts = typeof m.ts === 'number' && Number.isFinite(m.ts) ? m.ts : Date.now()
+    const key = `${role}|${ts}|${text}|${sticker ?? ''}`
+    if (existingMsgKeys.has(key)) continue
+    existingMsgKeys.add(key)
+    const chatMsg: ChatMessage = {
+      id: uid('m-'),
+      role,
+      text,
+      images: [],
+      ...(sticker ? { sticker } : {}),
+      ts,
+      turnId: uid('turn-'),
+    }
+    target.messages.push(chatMsg)
+    addedMessages.push(chatMsg)
+  }
+  if (addedMessages.length > 0) {
+    target.messages.sort((a, b) => a.ts - b.ts)
+  }
+
+  saveState()
+
+  const st = statusOfPet(target)
+  const ctx = contextOfPet(target)
+  const petsList = listPetSummaries()
+  const lastMsg = addedMessages[addedMessages.length - 1]
+  queueMicrotask(() => {
+    for (const memItem of addedMemories) {
+      emitStandaloneEvent({ type: 'memory', petId: target.id, op: 'add', memory: memItem })
+    }
+    if (lastMsg) {
+      emitStandaloneEvent({ type: 'message', petId: target.id, message: lastMsg })
+    }
+    emitStandaloneEvent({ type: 'status', petId: target.id, status: st })
+    emitStandaloneEvent({ type: 'context', petId: target.id, context: ctx })
+    emitStandaloneEvent({ type: 'pets', pets: petsList })
+  })
+
+  return {
+    petId: target.id,
+    profile: target.profile,
+    importedMemories: addedMemories.length,
+    importedMessages: addedMessages.length,
+  }
+}
+
 // ---------- Group Room Turn Runner ----------
 const activeRoomTurns = new Map<string, AbortController>()
 
@@ -3255,6 +3474,17 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       const p = pet()
       const b = await parseJsonBody(init)
       return jsonResponse(await handleStandaloneOnboardingImport(p, b))
+    }
+
+    // ---- Save Backup Export & Import ----
+    if (path === '/api/backup' && method === 'GET') {
+      return jsonResponse(exportStandaloneBackup(pet()))
+    }
+    if (path === '/api/backup/import' && method === 'POST') {
+      const b = await parseJsonBody(init)
+      const rawBackup = b && typeof b === 'object' && 'backup' in b ? b.backup : b
+      const createNew = Boolean(b && typeof b === 'object' && 'createNew' in b && b.createNew)
+      return jsonResponse(await importStandaloneBackup(rawBackup, { createNew, petId: q.get('pet') ?? undefined }))
     }
 
     // ---- Persona & Knowledge ----

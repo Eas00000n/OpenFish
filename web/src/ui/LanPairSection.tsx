@@ -168,6 +168,11 @@ export function LanPairSection() {
             </div>
           )}
 
+          <p className="hint set-note" style={{ marginTop: 12, marginBottom: 0 }}>
+            <Icon name="alert" size={16} />
+            <span>{t('提示：局域网同步使用明文 HTTP，请仅在自己信任的家庭或个人 Wi-Fi 下开启，不要在公共网络使用。')}</span>
+          </p>
+
           <details className="adv" style={{ marginTop: 14 }}>
             <summary>{t('手机打不开？排查步骤')}</summary>
             <p className="hint">{t('1. 确认手机和电脑连在同一个 Wi-Fi（路由器开启「AP 隔离 / 访客网络」时设备之间无法互通）。')}</p>
@@ -184,6 +189,7 @@ export function LanPairSection() {
           <button type="button" className="btn" data-autofocus onClick={() => setLanAsk(false)}>{t('先不了')}</button>
         </>}>
           <p>{t('同一个 Wi-Fi 里的设备都能看到这个页面，但没有配对码进不来。')}</p>
+          <p className="hint">{t('提示：局域网同步使用明文 HTTP，请仅在自己信任的家庭或个人 Wi-Fi 下开启，不要在公共网络使用。')}</p>
         </Dialog>
       )}
     </section>

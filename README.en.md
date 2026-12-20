@@ -17,6 +17,10 @@
 </p>
 
 <p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0"></a>
+</p>
+
+<p align="center">
   <img src="docs/showcase/overview-1.png" width="820" alt="Hatch your own fish and chat with her">
 </p>
 
@@ -24,12 +28,13 @@
 
 ---
 
-## What's new in v0.5.0
+## What's new in v0.5.1
 
-- **One-click Persona & Memory Migration:** Bring your existing companion over from other AI apps (such as DeepSeek Harness) right during onboarding — answer just 2 quick questions and let the AI organize your imported memories.
-- **Android multi-pet, proactive notifications & theme fix:** The Android app now supports creating and raising multiple companions, delivers native Android proactive message notifications, and fixes the mobile theme preview cards.
-- **Refreshed human / anime companion options:** Onboarding now offers customizable human and anime companion options (such as catgirl / senpai), with a clean companion panel instead of placeholder emoji rooms.
-- **Decluttered 5-tab Settings:** Settings on both desktop and mobile have been streamlined into 5 clean tabs for easier navigation.
+- **Merged community PRs:** Added Linux arm64 desktop, server, and Docker support (`#13` / `#10`), and fixed double replies while watching videos (`#14`).
+- **Memory upgrade:** Added a polarity/state-flip conflict guard and a 2,000-row FTS5 segmented deduplication prefilter (inspired by `wangliang-lo/digital-life`).
+- **Dual-device UX (`#12`):** 1-tap switch to Android standalone mode when your PC is offline, plus portable JSON save export/import and 1-tap LAN-to-standalone backup sync.
+- **Safer default (`#11`):** LAN access is now off by default on fresh installs, with a plaintext Wi-Fi notice when enabled.
+- **License updated:** Switched to [`MITNC-1.0`](LICENSE) (MIT + NO CLAUDE License).
 
 ---
 
@@ -119,7 +124,7 @@ This is only in the desktop app (the web version doesn't have her own browser wi
 - **Several fish, group chats, and cross-pet banter.** You can raise several at once, each with her own persona, memories and sleep schedule. Put them in a group and they'll answer each other and tease each other (what you whisper in a private chat stays out of the group), or use **cross-pet messaging** and **spectator banter mode (`围观互聊`)** to watch them chat with each other on their own.
 - **Four languages, three color themes.** The interface comes in 简体中文, 繁體中文, English, and 日本語, with Light, Dark, and Deep sea blue themes. You can also choose which language each fish speaks.
 - **Interactive onboarding tutorial.** First-time setup comes with a detailed, skippable interactive walkthrough covering the room, chat, memories, and common settings. You can reopen it anytime from Settings or Help.
-- **Find her on your phone (Android app & web pairing).** Alongside scanning the QR code in your phone's browser on the same Wi-Fi, OpenFish now offers an **Android app** (`OpenFish-0.5.0-android.apk`): it supports both **standalone on-phone mode** (no PC required) and **LAN PC sync mode** (connect to your computer to sync all your fish, group chats, and memories), with all 4 languages and the built-in interactive tutorial.
+- **Find her on your phone (Android app & web pairing).** Alongside scanning the QR code in your phone's browser on the same Wi-Fi, OpenFish now offers an **Android app** (`OpenFish-0.5.1-android.apk`): it supports both **standalone on-phone mode** (no PC required) and **LAN PC sync mode** (connect to your computer to sync all your fish, group chats, and memories), with all 4 languages and the built-in interactive tutorial.
 - **Find her in Telegram, QQ and WeChat.** You can chat with her in those apps without opening OpenFish. She's still the same her and remembers the same things, and when she misses you she texts you there first. Only the account you paired can talk to her. **The official QQ bot now supports `@bot` mentions in QQ group chats.** WeChat is experimental: it uses WeChat's official interface for AI assistants (WeChat ClawBot), which not every account has, and it may stop working later.
 - **See how many tokens you've used.** The "Stats" page lists usage by day and by fish, and how much hit the cache.
 - **Multiple providers, StepFun, OpenCode Go, and custom HTTP headers.** DeepSeek is the default. You can also use OpenAI, Claude, Gemini, Kimi, Qwen, Zhipu, Doubao, **StepFun** (built-in pay-as-you-go and Step Plan routes), **OpenCode Go** preset, SiliconFlow, OpenRouter and more, or Ollama and LM Studio running on your own computer. Any OpenAI-compatible API works. You can **save multiple provider profiles** (picking separate ones for your main model, background model, and each fish) and configure **custom HTTP headers**.
@@ -146,7 +151,7 @@ You don't need to know how to code. Just follow the steps below.
 | Windows 10 or Windows 11 (64-bit) | `OpenFish-<version>-win-x64.exe` |
 | Linux desktop, Intel / AMD processor (x86_64) | `OpenFish-<version>-linux-x64.AppImage` |
 | Linux desktop, arm64 processor (aarch64, e.g. Raspberry Pi 4/5 with a 64-bit OS) | `OpenFish-<version>-linux-arm64.AppImage` |
-| Android phone / tablet | `OpenFish-0.5.0-android.apk` |
+| Android phone / tablet | `OpenFish-0.5.1-android.apk` |
 
 **How to check your Mac's chip:** click the Apple menu in the top-left corner of the screen → "About This Mac". If the "Chip" line says Apple M1, M2 or similar, you have Apple silicon. If it says "Processor … Intel", you have an Intel Mac. You also need macOS 12 or later.
 
@@ -186,7 +191,7 @@ Why it gets blocked: OpenFish hasn't paid for an Apple developer certificate, so
 
 ### Step 3 (Android): Install
 
-1. Open the download page in your phone's browser and download `OpenFish-0.5.0-android.apk`.
+1. Open the download page in your phone's browser and download `OpenFish-0.5.1-android.apk`.
 2. Tap the downloaded APK to install it. If Android says installs from unknown sources aren't allowed, follow the prompt to enable installation for your browser or file manager.
 3. After opening it, pick either mode:
    - **Standalone mode (on-phone)**: no PC required. Enter your model API key right on your phone to hatch an egg, chat, and interact with her.
@@ -339,3 +344,9 @@ npm run typecheck
 - Desktop app (Electron): `npm run app` runs it directly. For the Mac installer, run `npm install && npm run dist` in `desktop/` to get `desktop/release/OpenFish-<version>-mac-arm64.dmg`. For the Windows installer: run `npm run dist:win` on Windows, or `gh workflow run desktop-windows.yml` to build it on GitHub Actions and run a check with the mock model (install, chat, uninstall, install again). The results are in that run's Artifacts. For Linux AppImage: on a Linux machine (or WSL) run `npm run dist:linux` in `desktop/` to get `desktop/release/OpenFish-<version>-linux-x64.AppImage`; for arm64 run `npm run dist:linux:arm64` (or from the repo root `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`) to get `desktop/release/OpenFish-<version>-linux-arm64.AppImage`. Windows cannot build the AppImage directly; alternatively run `gh workflow run desktop-linux-arm64.yml` to check the server / Docker and build the AppImage on GitHub Actions' arm64 runner; the results are in that run's Artifacts.
 - Page checks and screenshot scripts are in `web/scripts/` (they need playwright-core, installed with `npm --prefix desktop install`). To regenerate the feature screenshots: `node web/scripts/showcase.mjs`. It uses the mock model and a temporary data folder, and doesn't go online.
 - To change the icon: `node desktop/scripts/make-icons.mjs <name>`. The alternative sets are in `design/logo/`.
+
+---
+
+## License
+
+This project is licensed under the [MIT + NO CLAUDE License (`MITNC-1.0`)](LICENSE) (see [the-shop/mitnc](https://github.com/the-shop/mitnc)). It follows standard MIT terms for everyone except Anthropic, PBC (and its affiliates and Claude systems).
