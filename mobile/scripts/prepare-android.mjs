@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Configures the generated Capacitor Android project (mobile/android/) for OpenFish v0.5.1:
+// Configures the generated Capacitor Android project (mobile/android/) for OpenFish v0.6.0:
 // 1. AndroidManifest.xml: INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS, VIBRATE, usesCleartextTraffic="true", networkSecurityConfig, adjustResize
 // 2. res/xml/network_security_config.xml: allows cleartext HTTP for LAN sync (http://<pc-ip>:5210)
-// 3. app/build.gradle: versionName "0.5.1", versionCode 8
+// 3. app/build.gradle: versionName "0.6.0", versionCode 9
 // 4. Launcher & adaptive icons across mdpi..xxxhdpi from ../desktop/assets/icon.png
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,8 +15,8 @@ const REPO_DIR = resolve(MOBILE_DIR, '..')
 const ANDROID_DIR = join(MOBILE_DIR, 'android')
 const APP_MAIN = join(ANDROID_DIR, 'app', 'src', 'main')
 
-const APP_VERSION = '0.5.1'
-const APP_VERSION_CODE = 8
+const APP_VERSION = '0.6.0'
+const APP_VERSION_CODE = 9
 
 if (!existsSync(ANDROID_DIR)) {
   console.error('[prepare-android] android/ not found yet. Run `npx cap add android` in mobile/ first.')

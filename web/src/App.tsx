@@ -18,7 +18,9 @@ import { PetStrip, Sheets } from './ui/Manage.tsx'
 import { Hatch } from './ui/Hatch.tsx'
 import { Stats } from './ui/Stats.tsx'
 import { Contact, ContactEntry } from './ui/Contact.tsx'
+import { Feed } from './ui/Feed.tsx'
 import { Tutorial, TutorialTrigger } from './ui/Tutorial.tsx'
+import { UpdateBanner } from './ui/UpdateBanner.tsx'
 import { ConnectScreen, MobileConnectGate } from './mobile/ConnectScreen.tsx'
 import { initMobileNotifications, isMobileApp, isMobileNotifySupported, sendMobileNotification, useMobileMode } from './mobile/bridge.ts'
 
@@ -125,7 +127,20 @@ function useAlerts() {
   }, [])
 }
 
-const TABS: [Tab, string, IconName][] = [['chat', tk('聊天'), 'chat'], ['live', tk('房间'), 'whale'], ['memory', tk('记忆'), 'shell'], ['stats', tk('统计'), 'chart'], ['settings', tk('设置'), 'gear']]
+const DESKTOP_TABS: [Tab, string, IconName][] = [
+  ['chat', tk('聊天'), 'chat'],
+  ['feed', tk('动态'), 'heart'],
+  ['memory', tk('记忆'), 'shell'],
+  ['stats', tk('统计'), 'chart'],
+  ['settings', tk('设置'), 'gear'],
+]
+const PHONE_TABS: [Tab, string, IconName][] = [
+  ['chat', tk('聊天'), 'chat'],
+  ['live', tk('房间'), 'whale'],
+  ['feed', tk('动态'), 'heart'],
+  ['memory', tk('记忆'), 'shell'],
+  ['settings', tk('设置'), 'gear'],
+]
 
 function Toasts() {
   const toasts = useStore(s => s.toasts)
@@ -172,7 +187,7 @@ function Shell() {
   }, [desktop, many, view?.kind, view?.id, hatching])
 
   const shown: Tab = desktop && tab === 'live' ? 'chat' : tab
-  const tabs = desktop ? TABS.filter(x => x[0] !== 'live') : TABS
+  const tabs = desktop ? DESKTOP_TABS : PHONE_TABS
   const whale = isWhale(profile)
   const phoneList = !desktop && many && shown === 'chat' && !view
   const inChat = !desktop && many && shown === 'chat' && !!view
@@ -188,7 +203,7 @@ function Shell() {
           </button>
         )}
         {tabs.map(([id, label, icon]) => (
-          <button key={id} type="button" className={'nav-btn' + (shown === id || (!desktop && id === 'settings' && shown === 'contact') ? ' on' : '')} aria-current={shown === id ? 'page' : undefined}
+          <button key={id} type="button" className={'nav-btn' + (shown === id || (!desktop && id === 'settings' && (shown === 'contact' || shown === 'stats')) ? ' on' : '')} aria-current={shown === id ? 'page' : undefined}
             onClick={() => { if (id === 'chat' && shown === 'chat' && !desktop && many && view) closeView(); else set({ tab: id }) }}>
             <span className="nav-ic"><Icon name={icon} size={22} />{id === 'chat' && shown !== 'chat' && (unread > 0 || asking) && <i className="badge" aria-label={t('有新消息')} />}</span>
             <span>{id === 'live' && !whale ? t('状态') : t(label)}</span>
@@ -217,6 +232,7 @@ function Shell() {
           : <Chat key={'p' + petId} showHeader={!desktop || many || !liveOpen} showActivity={!desktop || !liveOpen} />)}
         {shown === 'chat' && !phoneList && desktop && liveOpen && (room ? <RoomSide key={'rs-' + room} id={room} side /> : <Live key={'live-' + petId} side />)}
         {shown === 'live' && <><PetStrip what="live" /><Live key={'live-full-' + petId} side={false} /></>}
+        {shown === 'feed' && <Feed />}
         {shown === 'memory' && <><PetStrip what="memory" /><Memory /></>}
         {shown === 'settings' && <><PetStrip what="settings" /><Settings />{!desktop && <ContactEntry />}</>}
         {shown === 'stats' && <Stats />}
@@ -228,6 +244,7 @@ function Shell() {
       <AvatarDialog />
       <Tutorial />
       <MobileConnectGate onConnected={() => void boot()} />
+      <UpdateBanner />
       <Toasts />
     </div>
   )

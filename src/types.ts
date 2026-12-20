@@ -269,6 +269,57 @@ export interface BackupImportResult {
   importedMemories: number
   importedMessages: number
 }
+
+// ---------- update check ----------
+export interface UpdateInfo {
+  currentVersion: string
+  latestVersion: string | null
+  hasUpdate: boolean
+  dismissed?: boolean
+  status: 'up_to_date' | 'update_available' | 'offline' | 'error'
+  releaseUrl: string
+  releaseNotes?: string
+  publishedAt?: string
+  checkedAt: number
+}
+
+// ---------- social: moments & daily secret diary ----------
+export interface MomentComment {
+  id: string
+  momentId: string
+  authorId: string // 'user' | petId
+  authorName?: string
+  replyToId?: string
+  text: string
+  createdAt: number
+}
+export interface MomentPost {
+  id: string
+  petId: string
+  petName?: string
+  petAvatar?: string
+  text: string
+  mood?: string
+  moodEmoji?: string
+  weather?: string
+  outfit?: string
+  imageUrl?: string
+  likes: string[]
+  comments: MomentComment[]
+  createdAt: number
+}
+export interface DiaryEntry {
+  day: string // YYYY-MM-DD
+  petId: string
+  title: string
+  mood?: string
+  moodEmoji?: string
+  weather?: string
+  body: string
+  highlights?: string[]
+  createdAt: number
+  updatedAt: number
+}
 export interface PetStatus {
   activity: string // machine id of the scene: 'sleep' | 'eat' | 'knit' | 'read' | 'game' | 'daydream' | 'chat' | 'work' | 'browse' | 'walk' ...
   text: string // what she is doing right now, in Chinese, e.g. 「抱着海苔发呆」

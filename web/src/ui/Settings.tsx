@@ -14,6 +14,7 @@ import { McpSection } from './McpSettings.tsx'
 import { LanPairSection } from './LanPairSection.tsx'
 import { BackupSection } from './BackupSection.tsx'
 import { TutorialTrigger } from './Tutorial.tsx'
+import { UpdateSettingsCard } from './UpdateBanner.tsx'
 import { MobileConnectionSection } from '../mobile/ConnectScreen.tsx'
 import { isMobileApp, isMobileNotifySupported, requestMobileNotifyPermission, useMobileMode } from '../mobile/bridge.ts'
 import { SleepSection, WeatherSection } from './SettingsR4.tsx'
@@ -25,6 +26,7 @@ export type SettingsCat = 'general' | 'pet' | 'ai' | 'computer' | 'connect'
 export const SECTION_TO_CAT: Record<string, SettingsCat> = {
   's-look': 'general',
   's-weather': 'general',
+  's-update': 'general',
   's-app': 'general',
   's-pet': 'pet',
   's-persona': 'pet',
@@ -115,6 +117,13 @@ export function Settings() {
   const mobileApp = isMobileApp()
   const mobileMode = useMobileMode()
   const hideComputer = mobileApp && mobileMode === 'standalone'
+  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && !matchMedia('(min-width: 900px)').matches)
+  useEffect(() => {
+    const mq = matchMedia('(min-width: 900px)')
+    const onChange = () => setPhone(!mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
 
   const [cat, setCat] = useState<SettingsCat>(() => {
     if (pendingSection && SECTION_TO_CAT[pendingSection]) {
@@ -253,6 +262,16 @@ export function Settings() {
             <WeatherSection name={name} />
             {mobileApp && <MobileConnectionSection />}
             <TutorialTrigger variant="card" />
+            <UpdateSettingsCard />
+            {phone && (
+              <section className="set-section set-mobile-stats" aria-label={t('统计')}>
+                <button type="button" className="set-mobile-stats-btn" onClick={() => set({ tab: 'stats' })}>
+                  <span className="set-mobile-stats-ic" aria-hidden="true"><Icon name="chart" size={20} /></span>
+                  <span className="set-mobile-stats-text">{t('查看 Token 用量统计')}</span>
+                  <Icon name="chevron" size={18} />
+                </button>
+              </section>
+            )}
             {desktopApp && <AppSection />}
           </>
         )}

@@ -68,7 +68,7 @@ const q = (o: Record<string, string | number | undefined>) => {
 }
 
 // Endpoints shared by all pets (no ?pet=).
-const SHARED = /^\/api\/(pets|rooms|events|pair|providers|models|avatars|skills)(\/|\?|$)/
+const SHARED = /^\/api\/(pets|rooms|events|pair|providers|models|avatars|skills|update|moments)(\/|\?|$)/
 const r = <T>(method: string, url: string, body?: unknown, headers?: Record<string, string>, pet?: string) =>
   req<T>(method, SHARED.test(url) ? url : pq(url, pet), body, headers)
 
@@ -129,6 +129,20 @@ export const api = {
   roomStop: (id: string) => r<unknown>('POST', `/api/rooms/${enc(id)}/stop`, {}),
   roomTyping: (id: string, active: boolean) => r<unknown>('POST', `/api/rooms/${enc(id)}/typing`, { active }),
   roomRead: (id: string) => r<unknown>('POST', `/api/rooms/${enc(id)}/read`, {}),
+
+  // ---------- v0.6.0: update check, moments & daily secret diary ----------
+  checkUpdate: (force = false) => r<import('../../src/types.ts').UpdateInfo>('GET', '/api/update' + (force ? '?force=1' : '')),
+  dismissUpdate: (version: string) => r<{ ok: boolean }>('POST', '/api/update/dismiss', { version }),
+  moments: (limit = 30) => r<import('../../src/types.ts').MomentPost[]>('GET', '/api/moments' + q({ limit })),
+  createMoment: (opts: { petId?: string; prompt?: string } = {}) => r<import('../../src/types.ts').MomentPost>('POST', '/api/moments', opts),
+  likeMoment: (id: string) => r<import('../../src/types.ts').MomentPost>('POST', `/api/moments/${enc(id)}/like`, {}),
+  commentMoment: (id: string, text: string, replyToId?: string) =>
+    r<import('../../src/types.ts').MomentPost>('POST', `/api/moments/${enc(id)}/comment`, { text, ...(replyToId ? { replyToId } : {}) }),
+  deleteMoment: (id: string) => r<{ ok: boolean }>('DELETE', `/api/moments/${enc(id)}`),
+  diaryList: (pet?: string, limit = 30) => r<import('../../src/types.ts').DiaryEntry[]>('GET', '/api/diary' + q({ limit }), undefined, undefined, pet),
+  generateDiary: (opts: { day?: string; force?: boolean } = {}, pet?: string) =>
+    r<import('../../src/types.ts').DiaryEntry>('POST', '/api/diary/generate', opts, undefined, pet),
+  deleteDiary: (day: string, pet?: string) => r<{ ok: boolean }>('DELETE', `/api/diary/${enc(day)}`, undefined, undefined, pet),
 }
 /** What may change about a pet from the list. name and lang are asked of the hub on top of the contract's muted/order. */
 export interface PetPatch { muted?: boolean; order?: number; name?: string; lang?: Lang; provider?: PetProvider | null }

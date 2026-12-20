@@ -53,6 +53,9 @@ const P: Record<string, ReactNode> = {
   wave: <path d="M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />,
   mail: <><rect x="3.5" y="5.5" width="17" height="13" rx="2.5" /><path d="m4.5 7.5 7.5 5.6 7.5-5.6" /></>,
   copy: <><rect x="8.5" y="8.5" width="11" height="11" rx="2.2" /><path d="M15.5 8.5V6.2a1.7 1.7 0 0 0-1.7-1.7H6.2a1.7 1.7 0 0 0-1.7 1.7v7.6a1.7 1.7 0 0 0 1.7 1.7h2.3" /></>,
+  heart: <path d="M12 20s-7-4.4-8.8-8.6C1.9 8.2 4 5 7.3 5c1.9 0 3.5 1 4.7 2.5C13.2 6 14.8 5 16.7 5 20 5 22.1 8.2 20.8 11.4 19 15.6 12 20 12 20z" />,
+  book: <><path d="M4.5 5.5A2.5 2.5 0 0 1 7 3h11.5v16.5H7a2.5 2.5 0 0 0-2.5 2.5z" /><path d="M4.5 19.5A2.5 2.5 0 0 1 7 17h11.5" /></>,
+  download: <><path d="M12 4.5v11M7.5 11.5 12 16l4.5-4.5" /><path d="M4.5 15.5V18a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2.5" /></>,
   bug: <><path d="M8.5 9.5a3.5 3.5 0 0 1 7 0v4.5a3.5 3.5 0 0 1-7 0z" /><path d="M9.5 6.8 8 5M14.5 6.8 16 5M8.5 11.5h-4M19.5 11.5h-4M8.6 15.2l-3.3 2M15.4 15.2l3.3 2M12 11v6" /></>,
   // brand marks (X, GitHub) for the 联系作者 page, filled and a little smaller so they sit with the line icons
   x: <path transform="translate(3.2 3.2) scale(.733)" fill="currentColor" stroke="none" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z" />,

@@ -2,11 +2,12 @@
 // Uses externalFetch from bridge.ts (CapacitorHttp when native on Android to bypass CORS, falling back to fetch).
 import type {
   Activity, Approval, ArchiveHit, BackupImportResult, Body, BodyBand, CareEvent, CareItem, CareKind, CareOutcome,
-  CareRef, CareRequest, ChannelInfo, ChannelKind, ChatMessage, Config, ContextStats, DeepPartial, ImageRef,
-  KnowledgeLevel, Lang, LifeEvent, MemoryItem, MemoryKind, ModelInfo, OnboardingQuestion, OpenFishPetBackup, Outfit,
-  OutfitNow, PetProfile, PetProvider, PetStatus, PetSummary, Place, PokeReport, ProviderPreset, ProviderProfile, Room,
-  RoomMessage, SkillInfo, SleepPatch, SleepSettings, ThinkingLevel, TokenCounts, TokenDay, TokenKind, TokenPetStats,
-  TokenStats, WardrobeState, WeatherCond, WeatherInfo, WeatherNow, WireEvent,
+  CareRef, CareRequest, ChannelInfo, ChannelKind, ChatMessage, Config, ContextStats, DeepPartial, DiaryEntry, ImageRef,
+  KnowledgeLevel, Lang, LifeEvent, MemoryItem, MemoryKind, ModelInfo, MomentComment, MomentPost, OnboardingQuestion,
+  OpenFishPetBackup, Outfit, OutfitNow, PetProfile, PetProvider, PetStatus, PetSummary, Place, PokeReport,
+  ProviderPreset, ProviderProfile, Room, RoomMessage, SkillInfo, SleepPatch, SleepSettings, ThinkingLevel, TokenCounts,
+  TokenDay, TokenKind, TokenPetStats, TokenStats, UpdateInfo, WardrobeState, WeatherCond, WeatherInfo, WeatherNow,
+  WireEvent,
 } from '../../../src/types.ts'
 import type { AvatarOption, Boot, ComputerStatus } from '../api.ts'
 import { resolveLang } from '../../../src/i18n/index.ts'
@@ -15,9 +16,20 @@ import { externalFetch, getMobileMode, isMobileApp, sendMobileNotification } fro
 
 const STATE_KEY = 'openfish:sa:state:v1'
 const FILES_KEY = 'openfish:sa:files:v1'
+const UPDATE_CACHE_KEY = 'openfish_update_cache_v1'
+const UPDATE_DISMISSED_KEY = 'openfish_update_dismissed_v1'
+const MOMENTS_KEY = 'openfish_standalone_moments_v1'
+const DIARY_KEY = 'openfish_standalone_diary_v1'
 const MAX_STORED_FILES = 24
 const MAX_PETS = 12
-const SERVER_VERSION = '0.5.1-mobile'
+const MAX_MOMENTS = 80
+const MAX_DIARIES_PER_PET = 90
+const APP_VERSION = '0.6.0'
+const SERVER_VERSION = '0.6.0-mobile'
+const UPDATE_TTL_MS = 6 * 60 * 60 * 1000
+const UPDATE_TIMEOUT_MS = 4_000
+const UPDATE_API_URL = 'https://api.github.com/repos/Eas00000n/OpenFish/releases/latest'
+const UPDATE_RELEASE_URL = 'https://github.com/Eas00000n/OpenFish/releases/latest'
 
 // ---------- IDs, dates & small pure helpers ----------
 const uid = (prefix = '') =>
@@ -3125,6 +3137,777 @@ function patchStandaloneSettings(pet: StoredPet, patch: DeepPartial<Config>): Co
   return { ...maskConfig(effectiveConfigForPet(pet)), knowledge: pet.knowledge }
 }
 
+// ---------- v0.6.0: Offline-Safe Update Check, Moments & Daily Secret Diary ----------
+interface CachedUpdateEntry {
+  latestVersion: string | null
+  releaseUrl: string
+  releaseNotes?: string
+  publishedAt?: string
+  checkedAt: number
+  ok?: boolean
+}
+
+function normalizeVersion(v: string): string {
+  return String(v || '').trim().replace(/^v/i, '')
+}
+
+function compareSemver(a: string, b: string): number {
+  const parse = (raw: string) => {
+    const clean = normalizeVersion(raw).split('+')[0]
+    const [core, pre = ''] = clean.split('-', 2)
+    const parts = core.split('.').map(n => {
+      const x = parseInt(n, 10)
+      return Number.isFinite(x) ? x : 0
+    })
+    return { major: parts[0] ?? 0, minor: parts[1] ?? 0, patch: parts[2] ?? 0, pre }
+  }
+  const pa = parse(a)
+  const pb = parse(b)
+  if (pa.major !== pb.major) return pa.major > pb.major ? 1 : -1
+  if (pa.minor !== pb.minor) return pa.minor > pb.minor ? 1 : -1
+  if (pa.patch !== pb.patch) return pa.patch > pb.patch ? 1 : -1
+  if (!pa.pre && pb.pre) return 1
+  if (pa.pre && !pb.pre) return -1
+  if (pa.pre !== pb.pre) return pa.pre > pb.pre ? 1 : -1
+  return 0
+}
+
+function readUpdateCache(): CachedUpdateEntry | null {
+  try {
+    const raw = localStorage.getItem(UPDATE_CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    return {
+      latestVersion: typeof parsed.latestVersion === 'string' && parsed.latestVersion.trim() ? normalizeVersion(parsed.latestVersion) : null,
+      releaseUrl: typeof parsed.releaseUrl === 'string' && parsed.releaseUrl ? parsed.releaseUrl : UPDATE_RELEASE_URL,
+      ...(typeof parsed.releaseNotes === 'string' && parsed.releaseNotes ? { releaseNotes: parsed.releaseNotes } : {}),
+      ...(typeof parsed.publishedAt === 'string' && parsed.publishedAt ? { publishedAt: parsed.publishedAt } : {}),
+      checkedAt: typeof parsed.checkedAt === 'number' && Number.isFinite(parsed.checkedAt) ? parsed.checkedAt : 0,
+      ok: Boolean(parsed.ok),
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeUpdateCache(entry: CachedUpdateEntry): void {
+  try {
+    localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify(entry))
+  } catch { /* ignore storage quota/private mode */ }
+}
+
+function readDismissedUpdateVersion(): string {
+  try {
+    const raw = localStorage.getItem(UPDATE_DISMISSED_KEY)
+    return raw ? normalizeVersion(raw) : ''
+  } catch {
+    return ''
+  }
+}
+
+function writeDismissedUpdateVersion(version: string): void {
+  try {
+    const clean = normalizeVersion(version)
+    if (clean) localStorage.setItem(UPDATE_DISMISSED_KEY, clean)
+  } catch { /* ignore */ }
+}
+
+async function checkStandaloneUpdate(force = false): Promise<UpdateInfo> {
+  const cached = readUpdateCache()
+  const dismissedVer = readDismissedUpdateVersion()
+  const isDismissed = (ver: string | null) =>
+    Boolean(ver && dismissedVer && normalizeVersion(ver) === dismissedVer)
+
+  if (!force && cached && cached.ok && cached.latestVersion && Date.now() - cached.checkedAt < UPDATE_TTL_MS) {
+    const hasUpdate = compareSemver(cached.latestVersion, APP_VERSION) > 0
+    return {
+      currentVersion: APP_VERSION,
+      latestVersion: cached.latestVersion,
+      hasUpdate,
+      dismissed: hasUpdate ? isDismissed(cached.latestVersion) : false,
+      status: hasUpdate ? 'update_available' : 'up_to_date',
+      releaseUrl: cached.releaseUrl || UPDATE_RELEASE_URL,
+      ...(cached.releaseNotes ? { releaseNotes: cached.releaseNotes } : {}),
+      ...(cached.publishedAt ? { publishedAt: cached.publishedAt } : {}),
+      checkedAt: cached.checkedAt,
+    }
+  }
+
+  const offlineFallback = (): UpdateInfo => ({
+    currentVersion: APP_VERSION,
+    latestVersion: cached?.latestVersion ?? null,
+    hasUpdate: false,
+    dismissed: false,
+    status: 'offline',
+    releaseUrl: UPDATE_RELEASE_URL,
+    checkedAt: Date.now(),
+  })
+
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort('timeout'), UPDATE_TIMEOUT_MS)
+  try {
+    const res = await externalFetch(
+      UPDATE_API_URL,
+      {
+        method: 'GET',
+        headers: { accept: 'application/vnd.github+json' },
+        signal: ctl.signal,
+      },
+      UPDATE_TIMEOUT_MS,
+    )
+    if (!res.ok) return offlineFallback()
+    const raw = await res.text()
+    const data = raw ? JSON.parse(raw) : null
+    const tag = typeof data?.tag_name === 'string' ? normalizeVersion(data.tag_name) : ''
+    if (!tag) return offlineFallback()
+
+    const releaseUrl = typeof data?.html_url === 'string' && /^https?:\/\//i.test(data.html_url)
+      ? data.html_url
+      : UPDATE_RELEASE_URL
+    const releaseNotes = typeof data?.body === 'string' && data.body.trim()
+      ? data.body.trim().slice(0, 4000)
+      : undefined
+    const publishedAt = typeof data?.published_at === 'string' && data.published_at
+      ? data.published_at
+      : undefined
+    const checkedAt = Date.now()
+
+    writeUpdateCache({
+      latestVersion: tag,
+      releaseUrl,
+      ...(releaseNotes ? { releaseNotes } : {}),
+      ...(publishedAt ? { publishedAt } : {}),
+      checkedAt,
+      ok: true,
+    })
+
+    const hasUpdate = compareSemver(tag, APP_VERSION) > 0
+    return {
+      currentVersion: APP_VERSION,
+      latestVersion: tag,
+      hasUpdate,
+      dismissed: hasUpdate ? isDismissed(tag) : false,
+      status: hasUpdate ? 'update_available' : 'up_to_date',
+      releaseUrl,
+      ...(releaseNotes ? { releaseNotes } : {}),
+      ...(publishedAt ? { publishedAt } : {}),
+      checkedAt,
+    }
+  } catch {
+    return offlineFallback()
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// ---------- Moments (朋友圈) ----------
+const WEATHER_COND_LABELS: Record<WeatherCond, L4> = {
+  clear: L('晴', '晴', 'Clear', '晴れ'),
+  cloudy: L('多云', '多雲', 'Cloudy', 'くもり'),
+  fog: L('雾', '霧', 'Foggy', '霧'),
+  drizzle: L('小雨', '毛毛雨', 'Drizzle', '小雨'),
+  rain: L('下雨', '下雨', 'Rainy', '雨'),
+  snow: L('下雪', '下雪', 'Snowy', '雪'),
+  storm: L('雷阵雨', '雷陣雨', 'Stormy', '雷雨'),
+}
+
+function formatWeatherSummary(lang: Lang): string | undefined {
+  const w = getState().weather
+  if (!w.now) return undefined
+  const condLabel = WEATHER_COND_LABELS[w.now.cond]?.[lang] ?? w.now.cond
+  const place = w.place?.name ? `${w.place.name} ` : ''
+  return `${place}${Math.round(w.now.tempC)}°C ${condLabel}`.trim()
+}
+
+let memMoments: MomentPost[] | null = null
+
+function loadMoments(): MomentPost[] {
+  if (memMoments) return memMoments
+  try {
+    const raw = localStorage.getItem(MOMENTS_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        memMoments = parsed
+          .filter((x): x is MomentPost => Boolean(x && typeof x === 'object' && typeof x.id === 'string' && typeof x.petId === 'string'))
+          .map(x => ({
+            ...x,
+            likes: Array.isArray(x.likes) ? x.likes.filter((l: unknown): l is string => typeof l === 'string') : [],
+            comments: Array.isArray(x.comments) ? x.comments : [],
+          }))
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .slice(0, MAX_MOMENTS)
+        return memMoments
+      }
+    }
+  } catch { /* ignore corrupt moments */ }
+  memMoments = []
+  return memMoments
+}
+
+function saveMoments(): void {
+  if (!memMoments) return
+  memMoments = [...memMoments].sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_MOMENTS)
+  try {
+    localStorage.setItem(MOMENTS_KEY, JSON.stringify(memMoments))
+  } catch { /* ignore quota full */ }
+}
+
+function userDisplayNameFor(pet?: StoredPet): string {
+  const s = getState()
+  const fallback = L('我', '我', 'Me', 'わたし')[uiLang()]
+  return pet?.profile?.userName?.trim()
+    || s.pets[defaultPetId()]?.profile?.userName?.trim()
+    || fallback
+}
+
+function hydrateMoment(post: MomentPost): MomentPost {
+  const s = getState()
+  const owner = s.pets[post.petId]
+  const deleted = s.tokenStats.deletedPets[post.petId]
+  const petName = owner?.profile?.name || post.petName || deleted?.name || t('大肥鱼')
+  const petAvatar = owner?.profile?.avatar || post.petAvatar || deleted?.avatar || ''
+  const comments: MomentComment[] = (post.comments ?? []).map(c => {
+    let authorName = c.authorName
+    if (c.authorId === 'user') {
+      authorName = userDisplayNameFor(owner)
+    } else {
+      const cp = s.pets[c.authorId]
+      const cd = s.tokenStats.deletedPets[c.authorId]
+      authorName = cp?.profile?.name || c.authorName || cd?.name || c.authorId
+    }
+    return { ...c, authorName }
+  })
+  return {
+    ...post,
+    petName,
+    petAvatar,
+    likes: [...(post.likes ?? [])],
+    comments,
+  }
+}
+
+function cleanSocialText(raw: string, maxLen = 280): string {
+  return (raw ?? '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(MOOD_RE, '')
+    .replace(STICKER_RE, '')
+    .replace(/^[ \t]*(?:\/\/|／／)[ \t]*$/gm, '')
+    .replace(/\s*\/\/\s*/g, ' ')
+    .replace(/^["'「『“”]+|["'」』“”]+$/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, maxLen)
+}
+
+function fastTargetForPet(pet: StoredPet): LlmTarget {
+  const tg = resolveTargetForPet(pet)
+  const preset = presetOf(tg.providerId)
+  return {
+    ...tg,
+    thinking: preset?.thinking?.includes('off') ? 'off' : tg.thinking,
+  }
+}
+
+function fallbackMomentText(pet: StoredPet, st: PetStatus, weatherStr?: string, promptHint?: string): string {
+  const lang = pet.lang
+  const fav = pet.favFood || L('好吃的', '好吃的', 'good food', 'おいしいもの')[lang]
+  const act = st.text
+  const outfit = st.outfit?.name
+  const templates: Record<Lang, string[]> = {
+    'zh-CN': [
+      `今天一直在${act}，感觉整个人都慢下来了${st.moodEmoji}${weatherStr ? ` 外面${weatherStr}，适合窝在屋里。` : ''}`,
+      `刚才突然好想吃${fav}……${outfit ? `穿着${outfit}在家溜达，` : ''}今天也算是${st.mood}的一天吧${st.moodEmoji}`,
+      `${act}中～${promptHint ? `顺便惦记着「${promptHint.slice(0, 30)}」，` : ''}希望今晚也能睡个好觉！`,
+    ],
+    'zh-TW': [
+      `今天一直在${act}，感覺整個人都慢下來了${st.moodEmoji}${weatherStr ? ` 外面${weatherStr}，適合窩在屋裡。` : ''}`,
+      `剛才突然好想吃${fav}……${outfit ? `穿著${outfit}在家晃悠，` : ''}今天也算是${st.mood}的一天吧${st.moodEmoji}`,
+      `${act}中～${promptHint ? `順便惦記著「${promptHint.slice(0, 30)}」，` : ''}希望今晚也能睡個好覺！`,
+    ],
+    en: [
+      `Spent the day ${act.toLowerCase()} and taking it slow ${st.moodEmoji}${weatherStr ? ` (${weatherStr} outside, peak cozy weather.)` : ''}`,
+      `Suddenly craving ${fav} right now...${outfit ? ` Wearing my ${outfit} and` : ''} feeling ${st.mood.toLowerCase()} today ${st.moodEmoji}`,
+      `Currently ${act.toLowerCase()}~${promptHint ? ` Thinking about "${promptHint.slice(0, 40)}".` : ''} Wishing everyone a cozy evening!`,
+    ],
+    ja: [
+      `今日はずっと${act}、のんびり過ごしてる${st.moodEmoji}${weatherStr ? ` 外は${weatherStr}だからおうち日和かも。` : ''}`,
+      `急に${fav}が食べたくなってきた……${outfit ? `${outfit}を着てゴロゴロ、` : ''}今日も${st.mood}な一日${st.moodEmoji}`,
+      `${act}〜${promptHint ? `「${promptHint.slice(0, 30)}」のこともちょっと考え中。` : ''}今夜もぐっすり眠れますように！`,
+    ],
+  }
+  const pool = templates[lang]
+  return pool[Math.floor(Math.random() * pool.length)]
+}
+
+function fallbackPeerComment(peer: StoredPet, ownerName: string): string {
+  const templates: Record<Lang, string[]> = {
+    'zh-CN': [
+      `${ownerName}这小日子过得也太舒服了吧～`,
+      `路过点个赞！下次记得叫我一起玩`,
+      `哈哈哈我也正想干这个呢，好巧！`,
+      `看起来心情不错嘛，分我一点好运～`,
+    ],
+    'zh-TW': [
+      `${ownerName}這小日子過得也太舒服了吧～`,
+      `路過按個讚！下次記得叫我一起玩`,
+      `哈哈哈我也正想做這個呢，好巧！`,
+      `看起來心情不錯嘛，分我一點好運～`,
+    ],
+    en: [
+      `Looks super cozy, ${ownerName}!`,
+      `Dropping a like~ save a spot for me next time!`,
+      `Haha same vibe over here today!`,
+      `Love this mood, sending good vibes~`,
+    ],
+    ja: [
+      `${ownerName}、めちゃくちゃのんびりしてていいなぁ〜`,
+      `通りすがりのいいね！今度わたしも混ぜてね`,
+      `わかる〜！わたしも今そんな気分だった`,
+      `楽しそうでなにより！こっちまでほっこりした〜`,
+    ],
+  }
+  const pool = templates[peer.lang]
+  return pool[Math.floor(Math.random() * pool.length)]
+}
+
+function fallbackOwnerReply(owner: StoredPet): string {
+  const u = owner.profile?.userName || L('你', '你', 'you', 'きみ')[owner.lang]
+  const templates: Record<Lang, string[]> = {
+    'zh-CN': [
+      `嘿嘿被${u}刷到啦～`,
+      `就知道${u}会来评论！下次一起呀`,
+      `谢谢${u}捧场，今天心情更好了～`,
+    ],
+    'zh-TW': [
+      `嘿嘿被${u}滑到啦～`,
+      `就知道${u}會來留言！下次一起呀`,
+      `謝謝${u}捧場，今天心情更好了～`,
+    ],
+    en: [
+      `Hehe caught me posting, ${u}~`,
+      `Knew you'd drop by! Let's hang out later~`,
+      `Thanks for stopping by, made my day even better!`,
+    ],
+    ja: [
+      `えへへ、${u}に見つかっちゃった〜`,
+      `コメントありがとう！またあとでお話しよ〜`,
+      `わーい、反応くれてうれしいな！`,
+    ],
+  }
+  const pool = templates[owner.lang]
+  return pool[Math.floor(Math.random() * pool.length)]
+}
+
+async function generateMomentPost(pet: StoredPet, promptHint?: string): Promise<MomentPost> {
+  const st = statusOfPet(pet)
+  ensureTodayTimeline(pet)
+  const lang = pet.lang
+  const weatherStr = formatWeatherSummary(lang)
+  const outfitStr = st.outfit ? `${st.outfit.emoji} ${st.outfit.name}` : undefined
+
+  let text = ''
+  if (hasApiKey(effectiveConfigForPet(pet))) {
+    try {
+      const events = pet.todayEvents.slice(-6).map(e => `- ${e.text}`).join('\n')
+      const mems = [...pet.memories]
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.importance - a.importance || b.updatedAt - a.updatedAt)
+        .slice(0, 6)
+        .map(m => `- ${m.text}`)
+        .join('\n')
+      const recentChat = pet.messages
+        .slice(-6)
+        .filter(m => m.text)
+        .map(m => `${m.role === 'user' ? (pet.profile?.userName || 'User') : (pet.profile?.name || 'Me')}: ${m.text.slice(0, 80)}`)
+        .join('\n')
+
+      const sysRule = L(
+        '\n\n【发朋友圈】请你以自己的口吻写一条简短、自然、有生活气的朋友圈动态（1到3句话，30~120字）。不要用标题、列表、引号、//分隔符或[表情包]/[心情]标记，不要像AI总结，直接输出动态正文即可。',
+        '\n\n【發朋友圈】請你以自己的口吻寫一條簡短、自然、有生活氣的朋友圈動態（1到3句話，30~120字）。不要用標題、列表、引號、//分隔符號或[表情包]/[心情]標記，直接輸出動態正文即可。',
+        '\n\n[Moments Post] Write a short, vivid, casual social feed post in your own voice (1-3 sentences, under 220 chars). No titles, bullet lists, quotes, // separators, or [sticker]/[mood] tags. Output ONLY the post text.',
+        '\n\n【モーメンツ投稿】あなたの普段の口調で、短くて自然なSNS投稿を1〜3文で書いてください。見出し・箇条書き・引用符・//区切り・[表情包]/[心情]タグは使わず、本文だけを出力してください。',
+      )[lang]
+
+      const userPrompt = [
+        `Current activity: ${st.text}`,
+        `Mood: ${st.mood} ${st.moodEmoji}`,
+        outfitStr ? `Outfit: ${outfitStr}` : '',
+        weatherStr ? `Weather: ${weatherStr}` : '',
+        events ? `Today's events:\n${events}` : '',
+        mems ? `Recent memories:\n${mems}` : '',
+        recentChat ? `Recent chat:\n${recentChat}` : '',
+        promptHint ? `Topic hint: ${promptHint}` : '',
+      ].filter(Boolean).join('\n\n')
+
+      const res = await callLlm(fastTargetForPet(pet), (pet.persona || '') + sysRule, [{ role: 'user', text: userPrompt }], undefined, 260)
+      recordTokens(pet, 'other', res.usage)
+      saveState()
+      text = cleanSocialText(res.text, 280)
+    } catch {
+      text = ''
+    }
+  }
+
+  if (!text) {
+    text = fallbackMomentText(pet, st, weatherStr, promptHint)
+  }
+
+  const post: MomentPost = {
+    id: uid('mom-'),
+    petId: pet.id,
+    petName: pet.profile?.name || t('大肥鱼'),
+    petAvatar: pet.profile?.avatar || '',
+    text,
+    mood: st.mood,
+    moodEmoji: st.moodEmoji,
+    ...(weatherStr ? { weather: weatherStr } : {}),
+    ...(outfitStr ? { outfit: outfitStr } : {}),
+    likes: [],
+    comments: [],
+    createdAt: Date.now(),
+  }
+
+  const list = loadMoments()
+  list.unshift(post)
+  saveMoments()
+
+  void schedulePeerMomentReactions(post.id)
+  return hydrateMoment(post)
+}
+
+async function schedulePeerMomentReactions(momentId: string): Promise<void> {
+  try {
+    const s = getState()
+    const initial = loadMoments().find(m => m.id === momentId)
+    if (!initial) return
+    const ownerName = s.pets[initial.petId]?.profile?.name || initial.petName || ''
+    const others = Object.values(s.pets).filter(p => p.id !== initial.petId && p.onboarded && p.profile)
+    if (!others.length) return
+
+    const count = Math.min(others.length, others.length >= 2 && Math.random() < 0.7 ? 2 : 1)
+    const r = rng((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0)
+    const pickedPeers = sample(r, others, count)
+
+    for (let i = 0; i < pickedPeers.length; i++) {
+      const peerId = pickedPeers[i].id
+      await new Promise(resolve => setTimeout(resolve, 1100 + Math.floor(Math.random() * 1600)))
+
+      const livePost = loadMoments().find(m => m.id === momentId)
+      const peer = getState().pets[peerId]
+      if (!livePost || !peer || !peer.onboarded || !peer.profile) continue
+
+      if (!livePost.likes.includes(peer.id)) {
+        livePost.likes.push(peer.id)
+        saveMoments()
+      }
+
+      const shouldComment = i === 0 || Math.random() < 0.55
+      if (!shouldComment) continue
+
+      let commentText = ''
+      if (hasApiKey(effectiveConfigForPet(peer))) {
+        try {
+          const rule = L(
+            `\n\n【朋友圈评论】好友「${ownerName}」发了一条朋友圈，请你用自己的口吻写一条简短俏皮的评论（1句话，30字以内）。不要带引号或表情包标记，直接输出评论。`,
+            `\n\n【朋友圈留言】好友「${ownerName}」發了一條朋友圈，請你用自己的口吻寫一條簡短俏皮的留言（1句話，30字以內）。不要帶引號或表情包標記，直接輸出留言。`,
+            `\n\n[Moments Comment] Your friend "${ownerName}" posted on Moments. Write 1 short playful comment in your own voice (under 80 chars, no quotes/tags). Output ONLY the comment.`,
+            `\n\n【モーメンツコメント】友だちの「${ownerName}」の投稿に、あなたらしい短い一言コメントを返してください（1文・35文字以内、引用符なし）。コメント本文のみ出力してください。`,
+          )[peer.lang]
+          const res = await callLlm(fastTargetForPet(peer), (peer.persona || '') + rule, [{ role: 'user', text: livePost.text }], undefined, 120)
+          recordTokens(peer, 'other', res.usage)
+          saveState()
+          commentText = cleanSocialText(res.text, 120)
+        } catch {
+          commentText = ''
+        }
+      }
+      if (!commentText) commentText = fallbackPeerComment(peer, ownerName || peer.profile.name)
+
+      // Re-verify post wasn't deleted while awaiting LLM
+      const stillThere = loadMoments().find(m => m.id === momentId)
+      if (!stillThere) return
+      stillThere.comments.push({
+        id: uid('mc-'),
+        momentId,
+        authorId: peer.id,
+        authorName: peer.profile.name,
+        text: commentText,
+        createdAt: Date.now(),
+      })
+      saveMoments()
+    }
+  } catch { /* non-blocking background reactions never fail requests */ }
+}
+
+async function scheduleOwnerCommentReply(momentId: string, userComment: MomentComment): Promise<void> {
+  try {
+    await new Promise(resolve => setTimeout(resolve, 900 + Math.floor(Math.random() * 1200)))
+    const livePost = loadMoments().find(m => m.id === momentId)
+    if (!livePost) return
+    const owner = getState().pets[livePost.petId]
+    if (!owner || !owner.onboarded || !owner.profile) return
+
+    const userName = userComment.authorName || userDisplayNameFor(owner)
+    let replyText = ''
+    if (hasApiKey(effectiveConfigForPet(owner))) {
+      try {
+        const rule = L(
+          `\n\n【回复朋友圈评论】你在自己发的朋友圈下面回复「${userName}」的评论。保持你平时说话的口吻，简短自然（1到2句话，50字以内），不要带引号、//分隔符或系统标记，直接输出回复正文。`,
+          `\n\n【回覆朋友圈留言】你在自己發的朋友圈下面回覆「${userName}」的留言。保持你平時說話的口吻，簡短自然（1到2句話，50字以內），不要帶引號、//分隔符號或系統標記，直接輸出回覆正文。`,
+          `\n\n[Reply to Moments Comment] Reply to ${userName}'s comment under your Moments post in your own casual voice (1-2 short sentences, under 120 chars). No quotes, // separators, or tags. Output ONLY the reply.`,
+          `\n\n【コメント返信】自分の投稿についた「${userName}」からのコメントに、普段の口調で短く自然に返信してください（1〜2文、引用符やタグ不要）。本文のみ出力してください。`,
+        )[owner.lang]
+        const contextText = `My post: ${livePost.text}\n${userName}'s comment: ${userComment.text}`
+        const res = await callLlm(fastTargetForPet(owner), (owner.persona || '') + rule, [{ role: 'user', text: contextText }], undefined, 140)
+        recordTokens(owner, 'other', res.usage)
+        saveState()
+        replyText = cleanSocialText(res.text, 160)
+      } catch {
+        replyText = ''
+      }
+    }
+    if (!replyText) replyText = fallbackOwnerReply(owner)
+
+    const stillThere = loadMoments().find(m => m.id === momentId)
+    if (!stillThere) return
+    stillThere.comments.push({
+      id: uid('mc-'),
+      momentId,
+      authorId: owner.id,
+      authorName: owner.profile.name,
+      replyToId: userComment.id,
+      text: replyText,
+      createdAt: Date.now(),
+    })
+    saveMoments()
+  } catch { /* non-blocking background reply never fails requests */ }
+}
+
+// ---------- Daily Secret Diary (每日日记) ----------
+let memDiaries: Record<string, DiaryEntry[]> | null = null
+
+function loadDiaries(): Record<string, DiaryEntry[]> {
+  if (memDiaries) return memDiaries
+  try {
+    const raw = localStorage.getItem(DIARY_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const out: Record<string, DiaryEntry[]> = {}
+        for (const [pid, arr] of Object.entries(parsed)) {
+          if (!Array.isArray(arr)) continue
+          out[pid] = arr
+            .filter((e): e is DiaryEntry => Boolean(e && typeof e === 'object' && typeof e.day === 'string' && typeof e.body === 'string'))
+            .sort((a, b) => b.day.localeCompare(a.day))
+            .slice(0, MAX_DIARIES_PER_PET)
+        }
+        memDiaries = out
+        return memDiaries
+      }
+    }
+  } catch { /* ignore corrupt diary */ }
+  memDiaries = {}
+  return memDiaries
+}
+
+function saveDiaries(): void {
+  if (!memDiaries) return
+  for (const pid of Object.keys(memDiaries)) {
+    memDiaries[pid] = [...memDiaries[pid]]
+      .sort((a, b) => b.day.localeCompare(a.day))
+      .slice(0, MAX_DIARIES_PER_PET)
+  }
+  try {
+    localStorage.setItem(DIARY_KEY, JSON.stringify(memDiaries))
+  } catch { /* ignore quota full */ }
+}
+
+function fallbackDiaryEntry(
+  pet: StoredPet,
+  day: string,
+  st: PetStatus,
+  dayMsgs: ChatMessage[],
+  weatherStr?: string,
+): { title: string; body: string; highlights: string[] } {
+  const lang = pet.lang
+  const u = pet.profile?.userName || L('你', '你', 'you', 'きみ')[lang]
+  const talked = dayMsgs.length > 0
+  const lastUserMsg = [...dayMsgs].reverse().find(m => m.role === 'user' && m.text.trim())
+  const snippet = lastUserMsg ? lastUserMsg.text.trim().slice(0, 36) : ''
+
+  if (lang === 'en') {
+    const title = talked ? `A cozy day with ${u}` : `Quiet little day (${day.slice(5)})`
+    const p1 = weatherStr
+      ? `The weather was ${weatherStr} today. I spent a good chunk of time ${st.text.toLowerCase()}, feeling ${st.mood.toLowerCase()}.`
+      : `Today went by at its own gentle pace. I spent a good chunk of time ${st.text.toLowerCase()}, feeling ${st.mood.toLowerCase()}.`
+    const p2 = talked
+      ? `Chatted with ${u} (${dayMsgs.length} messages!)${snippet ? ` — still thinking about "${snippet}".` : '.'} Somehow even ordinary days feel warmer when we talk.`
+      : `It was a quiet day with my own thoughts, daydreaming a little and wishing for ${pet.favFood}. Hope tomorrow we'll have lots to catch up on.`
+    const highlights = [
+      st.text,
+      ...(talked ? [`Chatted with ${u} (${dayMsgs.length} msgs)`] : [`Thought about ${pet.favFood}`]),
+    ]
+    return { title, body: `${p1}\n\n${p2}`, highlights }
+  }
+
+  if (lang === 'ja') {
+    const title = talked ? `${u}と話した日` : `静かな一日（${day.slice(5)}）`
+    const p1 = weatherStr
+      ? `今日は${weatherStr}。ほとんど${st.text}、気分は${st.mood}だった。`
+      : `今日はのんびりした一日。ほとんど${st.text}、気分は${st.mood}だった。`
+    const p2 = talked
+      ? `${u}とたくさん話せてうれしかった${snippet ? `。「${snippet}」って話、なんだか心に残ってる` : ''}。何気ない毎日も、話せる相手がいるとあったかいな。`
+      : `静かにひとりの時間を過ごして、ちょっとだけ${pet.favFood}のことを考えていた。明日はもっといろんな話ができたらいいな。`
+    const highlights = [
+      st.text,
+      ...(talked ? [`${u}とおしゃべりした`] : [`${pet.favFood}を思い浮かべた`]),
+    ]
+    return { title, body: `${p1}\n\n${p2}`, highlights }
+  }
+
+  if (lang === 'zh-TW') {
+    const title = talked ? `和${u}聊天的一天` : `安靜的小日子（${day.slice(5)}）`
+    const p1 = weatherStr
+      ? `今天外面${weatherStr}，我大多時間都在${st.text}，整個人感覺${st.mood}。`
+      : `今天過得慢悠悠的，我大多時間都在${st.text}，整個人感覺${st.mood}。`
+    const p2 = talked
+      ? `今天和${u}聊了 ${dayMsgs.length} 句${snippet ? `，還記得聊到「${snippet}」的時候心裡暖暖的` : ''}。就算只是隨口閒聊，有伴的感覺也真好。`
+      : `今天比較安靜，自己待著發了會兒呆，又偷偷饞${pet.favFood}了。希望明天能和${u}多說說話。`
+    const highlights = [
+      st.text,
+      ...(talked ? [`和${u}聊了天`] : [`偷偷想吃${pet.favFood}`]),
+    ]
+    return { title, body: `${p1}\n\n${p2}`, highlights }
+  }
+
+  const title = talked ? `和${u}聊天的一天` : `安静的小日子（${day.slice(5)}）`
+  const p1 = weatherStr
+    ? `今天外面${weatherStr}，我大多时间都在${st.text}，整个人感觉${st.mood}。`
+    : `今天过得慢悠悠的，我大多时间都在${st.text}，整个人感觉${st.mood}。`
+  const p2 = talked
+    ? `今天和${u}聊了 ${dayMsgs.length} 句${snippet ? `，还记得聊到「${snippet}」的时候心里暖暖的` : ''}。就算只是随口闲聊，有伴的感觉也真好。`
+    : `今天比较安静，自己待着发了会儿呆，又偷偷馋${pet.favFood}了。希望明天能和${u}多说说话。`
+  const highlights = [
+    st.text,
+    ...(talked ? [`和${u}聊了天`] : [`偷偷想吃${pet.favFood}`]),
+  ]
+  return { title, body: `${p1}\n\n${p2}`, highlights }
+}
+
+async function generateStandaloneDiary(pet: StoredPet, day: string, force: boolean): Promise<DiaryEntry> {
+  if (!pet.onboarded || !pet.profile) throw httpErr(400, t('还没有孵出来'))
+  const allDiaries = loadDiaries()
+  const petList = (allDiaries[pet.id] ??= [])
+  const existingIdx = petList.findIndex(e => e.day === day)
+  const existing = existingIdx >= 0 ? petList[existingIdx] : undefined
+  if (existing && !force) return existing
+
+  const st = statusOfPet(pet)
+  const isToday = day === dayKey()
+  if (isToday) ensureTodayTimeline(pet)
+
+  const lang = pet.lang
+  const weatherStr = isToday ? formatWeatherSummary(lang) : undefined
+  const dayMsgs = pet.messages.filter(m => dayKey(m.ts) === day && (m.text || m.sticker))
+  const dayMems = pet.memories.filter(m => dayKey(m.createdAt) === day || dayKey(m.updatedAt) === day)
+  const topMems = [...pet.memories]
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.importance - a.importance || b.updatedAt - a.updatedAt)
+    .slice(0, 6)
+
+  let title = ''
+  let body = ''
+  let highlights: string[] = []
+
+  if (hasApiKey(effectiveConfigForPet(pet))) {
+    try {
+      const chatText = dayMsgs
+        .slice(-24)
+        .map(m => `${m.role === 'user' ? (pet.profile?.userName || 'User') : (pet.profile?.name || 'Me')}: ${m.text || (m.sticker ? `[${m.sticker}]` : '')}`)
+        .join('\n')
+      const memText = [...new Set([...dayMems, ...topMems].map(m => m.text))].slice(0, 8).map(x => `- ${x}`).join('\n')
+      const eventText = isToday ? pet.todayEvents.slice(-8).map(e => `- ${e.text}`).join('\n') : ''
+
+      const sysRule = [
+        pet.persona || '',
+        '',
+        'You are writing your private first-person Daily Secret Diary entry for the end of the day.',
+        `Write in ${lang}, staying completely true to your personality and warm personal voice.`,
+        'Return STRICT JSON ONLY (no markdown fences or extra commentary) with this exact shape:',
+        '{',
+        '  "title": "short warm diary title (<=20 chars)",',
+        '  "body": "warm, sincere, first-person diary entry (2-3 short paragraphs, 120-280 chars; no // splitters, no [mood]/[sticker] tags)",',
+        '  "highlights": ["short highlight 1", "short highlight 2"]',
+        '}',
+      ].join('\n')
+
+      const userPrompt = [
+        `Date: ${day}`,
+        `Current mood: ${st.mood} ${st.moodEmoji}`,
+        `Current activity: ${st.text}`,
+        st.outfit ? `Outfit: ${st.outfit.name}` : '',
+        weatherStr ? `Weather: ${weatherStr}` : '',
+        eventText ? `Today's events:\n${eventText}` : '',
+        chatText ? `Messages from ${day}:\n${chatText}` : `No chat messages recorded on ${day}.`,
+        memText ? `Memories:\n${memText}` : '',
+      ].filter(Boolean).join('\n\n')
+
+      const res = await callLlm(fastTargetForPet(pet), sysRule, [{ role: 'user', text: userPrompt }], undefined, 600)
+      recordTokens(pet, 'other', res.usage)
+      saveState()
+
+      const parsed = extractJsonObject(res.text)
+      if (parsed) {
+        if (typeof parsed.title === 'string') title = cleanSocialText(parsed.title, 40)
+        if (typeof parsed.body === 'string') body = cleanSocialText(parsed.body, 1200)
+        if (Array.isArray(parsed.highlights)) {
+          highlights = parsed.highlights
+            .filter((x): x is string => typeof x === 'string')
+            .map(x => cleanSocialText(x, 60))
+            .filter(Boolean)
+            .slice(0, 4)
+        }
+      } else {
+        const cleaned = cleanSocialText(res.text, 1200)
+        if (cleaned.length >= 20) body = cleaned
+      }
+    } catch {
+      title = ''
+      body = ''
+      highlights = []
+    }
+  }
+
+  if (!body) {
+    const fb = fallbackDiaryEntry(pet, day, st, dayMsgs, weatherStr)
+    title = title || fb.title
+    body = fb.body
+    if (!highlights.length) highlights = fb.highlights
+  } else if (!title) {
+    const fb = fallbackDiaryEntry(pet, day, st, dayMsgs, weatherStr)
+    title = fb.title
+  }
+
+  const now = Date.now()
+  const entry: DiaryEntry = {
+    day,
+    petId: pet.id,
+    title,
+    mood: st.mood,
+    moodEmoji: st.moodEmoji,
+    ...(weatherStr ? { weather: weatherStr } : {}),
+    body,
+    ...(highlights.length ? { highlights } : {}),
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+  }
+
+  if (existingIdx >= 0) petList[existingIdx] = entry
+  else petList.unshift(entry)
+  saveDiaries()
+  return entry
+}
+
 // ---------- Main Standalone Fetch Router ----------
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -4020,6 +4803,114 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
     if (path === '/api/stats/tokens' && method === 'GET') {
       const days = Number(q.get('days') ?? 7)
       return jsonResponse(buildTokenStats(Number.isFinite(days) ? days : 7))
+    }
+
+    // ---- v0.6.0: Offline-Safe Update Check ----
+    if (path === '/api/update' && method === 'GET') {
+      const force = q.get('force') === '1' || q.get('force') === 'true'
+      return jsonResponse(await checkStandaloneUpdate(force))
+    }
+    if (path === '/api/update/dismiss' && method === 'POST') {
+      let b: any = {}
+      try { b = await parseJsonBody(init) } catch { b = {} }
+      const ver = typeof b?.version === 'string' && b.version.trim()
+        ? normalizeVersion(b.version)
+        : (readUpdateCache()?.latestVersion ?? '')
+      if (ver) writeDismissedUpdateVersion(ver)
+      return jsonResponse({ ok: true })
+    }
+
+    // ---- v0.6.0: Moments (朋友圈) ----
+    if (path === '/api/moments' && method === 'GET') {
+      const limit = Math.max(1, Math.min(MAX_MOMENTS, Number(q.get('limit')) || 30))
+      const list = loadMoments().slice(0, limit).map(hydrateMoment)
+      return jsonResponse(list)
+    }
+    if (path === '/api/moments' && method === 'POST') {
+      const b = await parseJsonBody(init)
+      let target: StoredPet | undefined
+      if (typeof b?.petId === 'string' && b.petId.trim()) {
+        target = getPet(b.petId.trim())
+        if (!target.onboarded || !target.profile) throw httpErr(400, t('还没有孵出来'))
+      } else {
+        const ordered = Object.values(s.pets).sort((a, b2) => (a.order ?? 0) - (b2.order ?? 0) || a.createdAt - b2.createdAt)
+        const requested = q.get('pet') ? s.pets[q.get('pet')!] : undefined
+        target = (requested?.onboarded && requested.profile ? requested : undefined)
+          ?? (s.pets.main?.onboarded && s.pets.main.profile ? s.pets.main : undefined)
+          ?? ordered.find(x => x.onboarded && x.profile)
+        if (!target) throw httpErr(400, t('还没有孵出来'))
+      }
+      const promptHint = typeof b?.prompt === 'string' ? b.prompt.trim().slice(0, 200) : undefined
+      return jsonResponse(await generateMomentPost(target, promptHint))
+    }
+    if (seg[0] === 'api' && seg[1] === 'moments' && seg[2]) {
+      const mid = decodeURIComponent(seg[2])
+      const list = loadMoments()
+      const idx = list.findIndex(m => m.id === mid)
+      if (!seg[3] && method === 'DELETE') {
+        if (idx >= 0) {
+          list.splice(idx, 1)
+          saveMoments()
+        }
+        return jsonResponse({ ok: true })
+      }
+      if (idx < 0) throw httpErr(404, t('这条动态已经不在了'))
+      const post = list[idx]
+      if (seg[3] === 'like' && method === 'POST') {
+        const li = post.likes.indexOf('user')
+        if (li >= 0) post.likes.splice(li, 1)
+        else post.likes.push('user')
+        saveMoments()
+        return jsonResponse(hydrateMoment(post))
+      }
+      if (seg[3] === 'comment' && method === 'POST') {
+        const b = await parseJsonBody(init)
+        const cleanText = typeof b?.text === 'string' ? b.text.trim().slice(0, 300) : ''
+        if (!cleanText) throw httpErr(400, t('评论内容不能是空的'))
+        const owner = s.pets[post.petId]
+        const comment: MomentComment = {
+          id: uid('mc-'),
+          momentId: post.id,
+          authorId: 'user',
+          authorName: userDisplayNameFor(owner),
+          ...(typeof b?.replyToId === 'string' && b.replyToId.trim() ? { replyToId: b.replyToId.trim() } : {}),
+          text: cleanText,
+          createdAt: Date.now(),
+        }
+        post.comments.push(comment)
+        saveMoments()
+        void scheduleOwnerCommentReply(post.id, comment)
+        return jsonResponse(hydrateMoment(post))
+      }
+    }
+
+    // ---- v0.6.0: Daily Secret Diary (每日日记) ----
+    if (path === '/api/diary' && method === 'GET') {
+      const p = pet()
+      const limit = Math.max(1, Math.min(MAX_DIARIES_PER_PET, Number(q.get('limit')) || 30))
+      const entries = (loadDiaries()[p.id] ?? []).slice(0, limit)
+      return jsonResponse(entries)
+    }
+    if (path === '/api/diary/generate' && method === 'POST') {
+      const p = pet()
+      const b = await parseJsonBody(init)
+      const rawDay = typeof b?.day === 'string' && b.day.trim() ? b.day.trim() : dayKey()
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDay)) throw httpErr(400, t('日期格式不对'))
+      return jsonResponse(await generateStandaloneDiary(p, rawDay, Boolean(b?.force)))
+    }
+    if (seg[0] === 'api' && seg[1] === 'diary' && seg[2] && !seg[3] && method === 'DELETE') {
+      const p = pet()
+      const day = decodeURIComponent(seg[2])
+      const all = loadDiaries()
+      const list = all[p.id]
+      if (list) {
+        const idx = list.findIndex(e => e.day === day)
+        if (idx >= 0) {
+          list.splice(idx, 1)
+          saveDiaries()
+        }
+      }
+      return jsonResponse({ ok: true })
     }
 
     // ---- Skills ----

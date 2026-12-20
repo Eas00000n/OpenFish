@@ -1,0 +1,737 @@
+/* 动态页 (Feed.tsx): 朋友圈 + 秘密日记.
+   Matches OpenFish Light, Dark, and Deep Navy themes with warm tactile surfaces and zero overflow on 360px phones. */
+.main.tab-feed { overflow: hidden auto; overscroll-behavior: contain; display: block; }
+
+.page.feed-page {
+  --feed-heart: #e85d75;
+  --feed-heart-soft: rgba(232, 93, 117, .12);
+  --feed-diary-bar: linear-gradient(180deg, var(--accent) 0%, var(--lamp) 100%);
+  max-width: 760px;
+}
+[data-theme="dark"] .page.feed-page {
+  --feed-heart: #f27488;
+  --feed-heart-soft: rgba(242, 116, 136, .16);
+}
+[data-theme="navy"] .page.feed-page {
+  --feed-heart: #ff7a92;
+  --feed-heart-soft: rgba(255, 122, 146, .16);
+}
+
+/* ---------- header & dual segmented switch ---------- */
+.feed-head {
+  gap: 10px 14px;
+  margin-bottom: 16px;
+}
+.feed-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  max-width: 100%;
+}
+.feed-seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-weight: 600;
+  font-size: .9375rem;
+  white-space: nowrap;
+  transition: background .15s var(--ease), color .15s var(--ease), box-shadow .15s var(--ease);
+}
+.feed-seg button:hover { color: var(--text); }
+.feed-seg button[aria-selected="true"] {
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .14);
+}
+.feed-seg button[aria-selected="true"] .icon { color: var(--accent-text); }
+
+/* ---------- action strip ---------- */
+.feed-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 13px 16px;
+  margin-bottom: 18px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.feed-subtitle {
+  margin: 0;
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: .9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.feed-action-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.feed-pet-select {
+  min-height: 38px;
+  max-width: 160px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--field);
+  color: var(--text);
+  font-size: .875rem;
+  font-weight: 500;
+}
+.feed-pet-select:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 0;
+}
+.feed-cta {
+  min-height: 38px;
+  padding: 0 15px;
+  border-radius: 10px;
+  font-size: .9rem;
+  white-space: nowrap;
+}
+.feed-refresh-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--text-2);
+}
+.feed-refresh-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.feed-refresh-btn.spinning .icon { animation: spin .85s linear infinite; }
+
+.feed-btn-spinner {
+  width: 15px;
+  height: 15px;
+  border-width: 2px;
+  border-color: rgba(255, 255, 255, .32);
+  border-color: color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+}
+
+/* ---------- shared pills & delete button ---------- */
+.feed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: .78125rem;
+  font-weight: 550;
+  line-height: 1.35;
+  background: var(--surface-2);
+  color: var(--text-2);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.feed-pill.mood {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.feed-del-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--text-2);
+  opacity: .72;
+  transition: opacity .15s, background .15s, color .15s;
+}
+.feed-del-btn:hover, .feed-del-btn:focus-visible {
+  opacity: 1;
+  background: var(--surface-2);
+  color: var(--danger);
+}
+
+/* ---------- empty state ---------- */
+.feed-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  padding: 44px 20px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+}
+.feed-empty-ic {
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.feed-empty.moments .feed-empty-ic {
+  background: var(--feed-heart-soft);
+  color: var(--feed-heart);
+}
+.feed-empty p {
+  margin: 0;
+  max-width: 28em;
+  color: var(--text-2);
+  font-size: .95rem;
+  line-height: 1.6;
+}
+.feed-empty .btn { margin-top: 4px; }
+
+/* ---------- moments timeline ---------- */
+.moment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.moment-card {
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
+  transition: border-color .18s var(--ease), box-shadow .18s var(--ease);
+  animation: feedCardIn .26s var(--ease) both;
+}
+.moment-card:hover {
+  border-color: var(--line-strong);
+}
+.moment-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+.moment-author-wrap {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.moment-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.moment-author-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.moment-author {
+  font-size: .96875rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.moment-time {
+  font-size: .8125rem;
+  color: var(--text-2);
+  line-height: 1.3;
+}
+.moment-head-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+  max-width: 58%;
+}
+.moment-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+}
+
+.moment-body {
+  margin-top: 12px;
+}
+.moment-text {
+  margin: 0;
+  font-size: .96875rem;
+  line-height: 1.65;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.moment-photo-btn {
+  display: block;
+  margin-top: 10px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface-2);
+  max-width: 100%;
+  transition: transform .15s var(--ease), border-color .15s var(--ease);
+}
+.moment-photo-btn:hover { border-color: var(--line-strong); }
+.moment-photo-btn:active { transform: scale(.99); }
+.moment-photo {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  width: auto;
+  height: auto;
+  object-fit: cover;
+}
+
+/* ---------- moments interaction bar ---------- */
+.moment-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.moment-act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: .84375rem;
+  font-weight: 600;
+  transition: background .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease), transform .12s var(--ease);
+}
+.moment-act-btn:hover {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.moment-act-btn:active { transform: scale(.96); }
+.moment-act-btn.like.liked {
+  background: var(--feed-heart-soft);
+  border-color: rgba(232, 93, 117, .35);
+  color: var(--feed-heart);
+}
+.moment-act-btn.like.liked .icon path {
+  fill: currentColor;
+}
+.moment-act-btn.like.liked .icon {
+  animation: feedHeartPop .28s var(--ease);
+}
+.moment-act-btn.comment.open {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+/* ---------- WeChat-style likes & comments inset box ---------- */
+.moment-social {
+  margin-top: 11px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.moment-likes {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 9px 12px;
+  font-size: .84375rem;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.moment-likes + .moment-comments,
+.moment-likes + .moment-composer {
+  border-top: 1px solid var(--line);
+}
+.moment-likes-heart {
+  flex: none;
+  margin-top: 3px;
+  color: var(--feed-heart);
+  display: inline-flex;
+}
+.moment-likes-heart .icon path { fill: currentColor; }
+.moment-likes-names {
+  min-width: 0;
+  flex: 1;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.moment-comments {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.moment-comments + .moment-composer {
+  border-top: 1px solid var(--line);
+}
+.moment-comment-item {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: .875rem;
+  line-height: 1.5;
+  transition: background .12s;
+}
+.moment-comment-item:hover { background: var(--surface-2); }
+.moment-comment-main {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.moment-c-author {
+  font-weight: 700;
+  color: var(--text);
+}
+.moment-c-reply-label {
+  color: var(--text-2);
+  font-weight: 400;
+  margin: 0 3px;
+}
+.moment-c-sep {
+  color: var(--text-2);
+  margin-right: 4px;
+}
+.moment-c-text {
+  color: var(--text);
+}
+.moment-c-time {
+  flex: none;
+  font-size: .75rem;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.moment-composer {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.moment-reply-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px;
+  font-size: .8125rem;
+  color: var(--accent-text);
+}
+.moment-reply-clear {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+}
+.moment-reply-clear:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.moment-composer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.moment-composer-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--field);
+  color: var(--text);
+  font-size: .9rem;
+}
+.moment-composer-input::placeholder { color: var(--text-2); }
+.moment-composer-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.moment-send-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-ink);
+  display: grid;
+  place-items: center;
+  transition: background .15s, transform .1s, opacity .15s;
+}
+.moment-send-btn:hover:not(:disabled) { background: var(--accent-hover); }
+.moment-send-btn:active:not(:disabled) { transform: translateY(1px); }
+.moment-send-btn:disabled { opacity: .45; }
+
+/* ---------- diary pet selector strip ---------- */
+.diary-pet-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 10px;
+  margin: 0 -2px 8px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.diary-pet-strip::-webkit-scrollbar { display: none; }
+.diary-pet-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 13px 4px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--raised);
+  color: var(--text);
+  font-size: .875rem;
+  font-weight: 600;
+  max-width: 200px;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.diary-pet-pill:hover { background: var(--surface-2); }
+.diary-pet-pill.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.diary-pet-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.diary-pet-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- diary notebook cards ---------- */
+.diary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.diary-card {
+  position: relative;
+  padding: 18px 20px 18px 24px;
+  border-radius: 18px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
+  overflow: hidden;
+  transition: border-color .18s var(--ease);
+  animation: feedCardIn .26s var(--ease) both;
+}
+.diary-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--feed-diary-bar);
+  opacity: .88;
+}
+.diary-card:hover { border-color: var(--line-strong); }
+
+.diary-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+}
+.diary-meta-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.diary-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: .84375rem;
+  font-weight: 600;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.diary-weekday {
+  font-family: var(--font);
+  font-weight: 500;
+  opacity: .85;
+}
+.diary-today-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.diary-title {
+  margin: 12px 0 10px;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text);
+  letter-spacing: -.01em;
+  overflow-wrap: anywhere;
+}
+.diary-body {
+  margin: 0;
+  font-size: .96875rem;
+  line-height: 1.8;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.diary-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+.diary-highlight {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: .8125rem;
+  line-height: 1.4;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- animations ---------- */
+@keyframes feedCardIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes feedHeartPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.26); }
+  100% { transform: scale(1); }
+}
+
+/* ---------- 360px phone & narrow screens ---------- */
+@media (max-width: 600px) {
+  .page.feed-page {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .feed-head {
+    gap: 10px;
+  }
+  .feed-seg {
+    width: 100%;
+  }
+  .feed-seg button {
+    flex: 1;
+    padding: 0 10px;
+    font-size: .875rem;
+  }
+  .feed-action-bar {
+    padding: 12px 13px;
+    border-radius: 14px;
+  }
+  .feed-action-controls {
+    width: 100%;
+  }
+  .feed-pet-select {
+    flex: 1 1 110px;
+    max-width: none;
+  }
+  .feed-cta {
+    flex: 1 1 auto;
+  }
+  .moment-card {
+    padding: 14px;
+    border-radius: 16px;
+  }
+  .moment-head {
+    flex-wrap: wrap;
+  }
+  .moment-head-right {
+    max-width: 100%;
+    margin-left: auto;
+  }
+  .moment-pills {
+    justify-content: flex-start;
+  }
+  .diary-card {
+    padding: 15px 15px 16px 19px;
+    border-radius: 16px;
+  }
+  .diary-title {
+    font-size: 1.0625rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moment-card, .diary-card, .moment-act-btn.like.liked .icon, .feed-refresh-btn.spinning .icon {
+    animation: none !important;
+  }
+  .moment-card, .diary-card, .moment-act-btn, .moment-photo-btn, .feed-seg button, .diary-pet-pill {
+    transition: none !important;
+  }
+}

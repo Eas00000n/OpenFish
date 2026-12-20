@@ -28,13 +28,17 @@
 
 ---
 
-## What's new in v0.5.1
+## What's new in v0.6.0
 
-- **Merged community PRs:** Added Linux arm64 desktop, server, and Docker support (`#13` / `#10`), and fixed double replies while watching videos (`#14`).
-- **Memory upgrade:** Added a polarity/state-flip conflict guard and a 2,000-row FTS5 segmented deduplication prefilter (inspired by `wangliang-lo/digital-life`).
-- **Dual-device UX (`#12`):** 1-tap switch to Android standalone mode when your PC is offline, plus portable JSON save export/import and 1-tap LAN-to-standalone backup sync.
-- **Safer default (`#11`):** LAN access is now off by default on fresh installs, with a plaintext Wi-Fi notice when enabled.
-- **License updated:** Switched to [`MITNC-1.0`](LICENSE) (MIT + NO CLAUDE License).
+- **Moments & multi-pet interaction:** Your fish post casual updates tagged with mood and weather, like and banter with each other, and reply in real time when you like or comment (supported on desktop, web, and Android standalone mode).
+- **Daily Diary:** Let your fish keep a first-person diary of the day's chats, moods, and little moments before bedtime or with one tap.
+- **Unobtrusive update check:** Lightweight background check for new releases with an in-app notice and download link; silently degrades offline or on weak networks with zero lag.
+- **Included from v0.5.1:**
+  - **Merged community PRs:** Linux arm64 desktop, server, and Docker support (`#13` / `#10`), plus a fix for double replies while watching videos (`#14`).
+  - **Memory upgrade:** Polarity/state-flip conflict guard and a 2,000-row FTS5 segmented deduplication prefilter (inspired by `wangliang-lo/digital-life`).
+  - **Dual-device UX (`#12`):** 1-tap switch to Android standalone mode when your PC is offline, portable JSON save export/import, and 1-tap LAN-to-standalone backup sync.
+  - **Safer default (`#11`):** LAN access is off by default on fresh installs, with a plaintext Wi-Fi notice when enabled.
+  - **License:** Licensed under [`MITNC-1.0`](LICENSE) (MIT + NO CLAUDE License).
 
 ---
 
@@ -124,7 +128,7 @@ This is only in the desktop app (the web version doesn't have her own browser wi
 - **Several fish, group chats, and cross-pet banter.** You can raise several at once, each with her own persona, memories and sleep schedule. Put them in a group and they'll answer each other and tease each other (what you whisper in a private chat stays out of the group), or use **cross-pet messaging** and **spectator banter mode (`围观互聊`)** to watch them chat with each other on their own.
 - **Four languages, three color themes.** The interface comes in 简体中文, 繁體中文, English, and 日本語, with Light, Dark, and Deep sea blue themes. You can also choose which language each fish speaks.
 - **Interactive onboarding tutorial.** First-time setup comes with a detailed, skippable interactive walkthrough covering the room, chat, memories, and common settings. You can reopen it anytime from Settings or Help.
-- **Find her on your phone (Android app & web pairing).** Alongside scanning the QR code in your phone's browser on the same Wi-Fi, OpenFish now offers an **Android app** (`OpenFish-0.5.1-android.apk`): it supports both **standalone on-phone mode** (no PC required) and **LAN PC sync mode** (connect to your computer to sync all your fish, group chats, and memories), with all 4 languages and the built-in interactive tutorial.
+- **Find her on your phone (Android app & web pairing).** Alongside scanning the QR code in your phone's browser on the same Wi-Fi, OpenFish now offers an **Android app** (`OpenFish-0.6.0-android.apk`): it supports both **standalone on-phone mode** (no PC required) and **LAN PC sync mode** (connect to your computer to sync all your fish, group chats, and memories), with all 4 languages and the built-in interactive tutorial.
 - **Find her in Telegram, QQ and WeChat.** You can chat with her in those apps without opening OpenFish. She's still the same her and remembers the same things, and when she misses you she texts you there first. Only the account you paired can talk to her. **The official QQ bot now supports `@bot` mentions in QQ group chats.** WeChat is experimental: it uses WeChat's official interface for AI assistants (WeChat ClawBot), which not every account has, and it may stop working later.
 - **See how many tokens you've used.** The "Stats" page lists usage by day and by fish, and how much hit the cache.
 - **Multiple providers, StepFun, OpenCode Go, and custom HTTP headers.** DeepSeek is the default. You can also use OpenAI, Claude, Gemini, Kimi, Qwen, Zhipu, Doubao, **StepFun** (built-in pay-as-you-go and Step Plan routes), **OpenCode Go** preset, SiliconFlow, OpenRouter and more, or Ollama and LM Studio running on your own computer. Any OpenAI-compatible API works. You can **save multiple provider profiles** (picking separate ones for your main model, background model, and each fish) and configure **custom HTTP headers**.
@@ -151,7 +155,7 @@ You don't need to know how to code. Just follow the steps below.
 | Windows 10 or Windows 11 (64-bit) | `OpenFish-<version>-win-x64.exe` |
 | Linux desktop, Intel / AMD processor (x86_64) | `OpenFish-<version>-linux-x64.AppImage` |
 | Linux desktop, arm64 processor (aarch64, e.g. Raspberry Pi 4/5 with a 64-bit OS) | `OpenFish-<version>-linux-arm64.AppImage` |
-| Android phone / tablet | `OpenFish-0.5.1-android.apk` |
+| Android phone / tablet | `OpenFish-0.6.0-android.apk` |
 
 **How to check your Mac's chip:** click the Apple menu in the top-left corner of the screen → "About This Mac". If the "Chip" line says Apple M1, M2 or similar, you have Apple silicon. If it says "Processor … Intel", you have an Intel Mac. You also need macOS 12 or later.
 
@@ -191,7 +195,7 @@ Why it gets blocked: OpenFish hasn't paid for an Apple developer certificate, so
 
 ### Step 3 (Android): Install
 
-1. Open the download page in your phone's browser and download `OpenFish-0.5.1-android.apk`.
+1. Open the download page in your phone's browser and download `OpenFish-0.6.0-android.apk`.
 2. Tap the downloaded APK to install it. If Android says installs from unknown sources aren't allowed, follow the prompt to enable installation for your browser or file manager.
 3. After opening it, pick either mode:
    - **Standalone mode (on-phone)**: no PC required. Enter your model API key right on your phone to hatch an egg, chat, and interact with her.

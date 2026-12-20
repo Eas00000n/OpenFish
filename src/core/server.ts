@@ -18,11 +18,23 @@ import { isProviderId, keySlot, presetList, presetOf } from './providers.ts'
 import { SettingsError, onSettingsApplied, updateSettings } from './settings.ts'
 import { userSticker } from './stickers.ts'
 import { exportPetBackup, importPetBackup } from './backup.ts'
+import { checkForUpdate, dismissUpdate } from './update.ts'
 import { handleLifeApi } from '../life/http.ts'
 import { tokenStats } from '../stats/http.ts'
 import { handleWeatherApi } from '../weather/http.ts'
 import { handleChannelsApi } from '../channels/http.ts'
 import { handleMcpApi } from '../tools/mcp.ts'
+import {
+  addMomentComment,
+  deleteDiary,
+  deleteMoment,
+  generateDiary,
+  generateMoment,
+  listDiaries,
+  listMoments,
+  startSocialScheduler,
+  toggleLikeMoment,
+} from '../social/index.ts'
 
 const WEB_DIST = resolve(fileURLToPath(new URL('../../web/dist', import.meta.url)))
 const WEB_PUBLIC = resolve(fileURLToPath(new URL('../../web/public', import.meta.url)))
@@ -110,7 +122,7 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 export interface StartedServer { server: Server; port: number; close(): Promise<void> }
 
 /** The server works on a whole hub (all pets) or, in tests, on one app (as the only pet 'main'). */
-type ServerHub = Pick<CoreHub, 'home' | 'config' | 'db' | 'pets' | 'rooms' | 'defaultPet' | 'pet' | 'windowOwner' | 'on' | 'emit'>
+type ServerHub = Pick<CoreHub, 'home' | 'config' | 'db' | 'pets' | 'rooms' | 'defaultPet' | 'pet' | 'windowOwner' | 'on' | 'emit' | 'log'>
 const isHub = (x: App | CoreHub): x is CoreHub => typeof (x as CoreHub).pet === 'function' && !!(x as CoreHub).pets
 
 function soloHub(app: App): ServerHub {
@@ -129,6 +141,7 @@ function soloHub(app: App): ServerHub {
     windowOwner: () => null,
     emit: () => {},
     on: (fn) => app.bus.on((e) => fn({ ...e, petId: 'main' })),
+    log: (scope, msg, extra) => app.log(scope, msg, extra),
   }
 }
 
@@ -344,9 +357,23 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     if (!a.ok) throw new HttpError(401, t('这台设备还没配对。在电脑上打开 OpenFish →「设置」→「手机配对」，扫码或输入配对码'), { needPair: true })
     if (m !== 'GET' && m !== 'HEAD' && !a.originOk) throw new HttpError(403, t('来源不对，拒绝了这个请求'))
     const seg = path.split('/').filter(Boolean) // ['api', ...]
-    const fixed = path === '/api/context/compact' || path === '/api/settings/test-key' || path === '/api/life/today' || path === '/api/onboarding/import' || path === '/api/backup/import'
+    const fixed =
+      path === '/api/context/compact' ||
+      path === '/api/settings/test-key' ||
+      path === '/api/life/today' ||
+      path === '/api/onboarding/import' ||
+      path === '/api/backup/import' ||
+      path === '/api/update' ||
+      path === '/api/update/dismiss' ||
+      path === '/api/diary/generate'
     const route = fixed ? `${m} ${path}` : `${m} /${seg.slice(0, 2).join('/')}${seg.length > 2 ? '/:id' : ''}`
     const id = seg[2] ? decodeURIComponent(seg[2]) : ''
+    const rethrowClient = (e: unknown): never => {
+      if (typeof (e as { status?: unknown })?.status === 'number') throw e
+      const msg = String((e as Error)?.message ?? '')
+      if (msg && (e as Error).constructor === Error) throw new HttpError(400, msg)
+      throw e
+    }
     const needActivity = () => {
       if (!pet().activity) throw new HttpError(503, t('电脑操作功能还没装好'))
       return pet().activity!
@@ -708,6 +735,82 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         owner.agent.decide(id, d === 'allow' ? 'allow' : 'deny')
         return send(res, 200, { ok: true })
       }
+      // ---- update check (src/core/update.ts) ----
+      case 'GET /api/update':
+        return send(res, 200, await checkForUpdate(hub, { force: q.get('force') === '1' }))
+      case 'POST /api/update/dismiss': {
+        const b = await json(req)
+        dismissUpdate(hub, String(b.version ?? ''))
+        return send(res, 200, { ok: true })
+      }
+      // ---- social: moments & daily secret diary (src/social/) ----
+      case 'GET /api/moments':
+        return send(res, 200, listMoments(hub as CoreHub, Math.max(1, Math.min(100, Number(q.get('limit')) || 30))))
+      case 'POST /api/moments': {
+        const b = await json(req)
+        try {
+          return send(
+            res,
+            200,
+            await generateMoment(hub as CoreHub, {
+              petId: typeof b.petId === 'string' ? b.petId : undefined,
+              prompt: typeof b.prompt === 'string' ? b.prompt.slice(0, 200) : undefined,
+            }),
+          )
+        } catch (e) {
+          rethrowClient(e)
+        }
+      }
+      case 'POST /api/moments/:id': {
+        if (seg[3] === 'like') {
+          try {
+            return send(res, 200, toggleLikeMoment(hub as CoreHub, id, 'user'))
+          } catch (e) {
+            rethrowClient(e)
+          }
+        }
+        if (seg[3] === 'comment') {
+          const b = await json(req)
+          const text = typeof b.text === 'string' ? b.text.trim() : ''
+          if (!text) throw new HttpError(400, t('评论内容不能是空的'))
+          try {
+            return send(
+              res,
+              200,
+              await addMomentComment(hub as CoreHub, id, text.slice(0, 500), {
+                authorId: 'user',
+                ...(typeof b.replyToId === 'string' ? { replyToId: b.replyToId } : {}),
+              }),
+            )
+          } catch (e) {
+            rethrowClient(e)
+          }
+        }
+        break
+      }
+      case 'DELETE /api/moments/:id':
+        deleteMoment(hub as CoreHub, id)
+        return send(res, 200, { ok: true })
+      case 'GET /api/diary':
+        return send(res, 200, listDiaries(pet(), Math.max(1, Math.min(90, Number(q.get('limit')) || 30))))
+      case 'POST /api/diary/generate': {
+        const b = await json(req)
+        try {
+          return send(
+            res,
+            200,
+            await generateDiary(pet(), {
+              day: typeof b.day === 'string' ? b.day : undefined,
+              force: !!b.force,
+            }),
+          )
+        } catch (e) {
+          rethrowClient(e)
+        }
+      }
+      case 'DELETE /api/diary/:id':
+        deleteDiary(pet(), id)
+        return send(res, 200, { ok: true })
       case 'GET /api/pair':
         if (!a.local) throw new HttpError(403, t('配对码只能在电脑本机上看'))
         return send(res, 200, pairInfo(q.get('refresh') === '1' || q.get('refresh') === 'true'))
@@ -864,6 +967,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       throw e
     }
   }
+  const stopSocial = hub.db && typeof hub.db.exec === 'function' ? startSocialScheduler(hub as CoreHub) : () => {}
   return {
     server,
     port,
@@ -871,6 +975,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       new Promise<void>((r) => {
         unsubscribe()
         offSettings()
+        stopSocial()
         clearInterval(heartbeat)
         for (const res of sse) res.end()
         sse.clear()
