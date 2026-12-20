@@ -20,7 +20,7 @@
   <img src="docs/showcase/overview-1.png" width="820" alt="孵一條自己的魚，和她聊天">
 </p>
 
-<p align="center"><sub>截圖是簡體中文介面；OpenFish 本身在 macOS、Windows 與 Android 上皆完整支援繁體中文介面。</sub></p>
+<p align="center"><sub>截圖是簡體中文介面；OpenFish 本身在 macOS、Windows、Linux 與 Android 上皆完整支援繁體中文介面。</sub></p>
 
 ---
 
@@ -144,12 +144,15 @@ OpenFish 想做的是下一步：讓她更像一個人。她有自己的一天�
 | Mac，M1 / M2 / M3 / M4 這類 Apple 晶片 | `OpenFish-版本號-mac-arm64.dmg` |
 | Mac，Intel 晶片 | 暫時還不支援，抱歉 |
 | Windows 10 或 Windows 11（64 位元） | `OpenFish-版本號-win-x64.exe` |
-| Linux 桌面版（64 位元） | `OpenFish-版本號-linux-x64.AppImage`（或自行建置 / VPS 部署） |
+| Linux 桌面版，Intel / AMD 處理器（x86_64） | `OpenFish-版本號-linux-x64.AppImage` |
+| Linux 桌面版，arm64 處理器（aarch64，例如 64 位元系統的樹莓派 4/5） | `OpenFish-版本號-linux-arm64.AppImage` |
 | Android 手機 / 平板 | `OpenFish-0.5.0-android.apk` |
 
 **Mac 怎麼看是哪一種晶片：** 點螢幕最左上角的蘋果圖示 →「關於這台 Mac」。「晶片」那一行寫著 Apple M1、M2 之類的，就是 Apple 晶片；寫著「處理器 … Intel」的就是 Intel。另外需要 macOS 12 或更新的系統。
 
 **Windows 一般都是 64 位元**，不放心的話：「開始」→「設定」→「系統」→「關於」，「系統類型」那一行寫著「64 位元作業系統」就對了。
+
+**Linux 怎麼看是哪一種架構：** 在終端機裡執行 `uname -m`：顯示 `x86_64` 就下載 x64 版，顯示 `aarch64` 就下載 arm64 版；32 位元的樹莓派系統（`armv7l`）暫時不支援。沒有螢幕、只想在樹莓派或 Oracle ARM 雲端主機上 24 小時掛著的，直接看下面的 Linux / VPS 部署即可，不需要桌面版。
 
 ### 第二步：下載
 
@@ -192,9 +195,20 @@ OpenFish 想做的是下一步：讓她更像一個人。她有自己的一天�
 
 桌面版獨有的「她自己的瀏覽器視窗」（滑抖音、逛 B 站等）目前僅在 macOS / Windows 桌面版提供。
 
+### 第三步（Linux 桌面版）：執行 AppImage
+
+1. 打開終端機，替下載好的檔案加上執行權限並執行（arm64 機器用 `linux-arm64`，x64 機器換成 `linux-x64`）：
+
+   ```bash
+   chmod +x OpenFish-…-linux-arm64.AppImage
+   ./OpenFish-…-linux-arm64.AppImage
+   ```
+
+2. 如果提示缺少 FUSE，可以安裝 `sudo apt install libfuse2`（Ubuntu 24.04 叫 `libfuse2t64`），或者直接解壓執行：`./OpenFish-…-linux-arm64.AppImage --appimage-extract-and-run`。
+
 ### Linux / VPS 雲端伺服器部署（24 小時在線）
 
-想讓你的魚 24 小時住在雲端伺服器或家用 Linux 主機上，隨時透過**網頁瀏覽器、Android 用戶端、Telegram、QQ 或微信**找她聊天？現在提供兩種一鍵方式：
+想讓你的魚 24 小時住在雲端伺服器或家用 Linux 主機上，隨時透過**網頁瀏覽器、Android 用戶端、Telegram、QQ 或微信**找她聊天？現在提供兩種一鍵方式，服務端和網頁介面同時支援 x86_64 與 arm64（64 位元樹莓派 4/5、Oracle Cloud Ampere 等 ARM 雲端主機都能跑），Docker 映像會在該機器上自動按對應架構建置：
 
 **方式一：Docker Compose 一鍵部署（推薦）**
 
@@ -206,9 +220,11 @@ docker compose up -d
 
 服務預設監聽 `5210` 連接埠，資料保存在 `./data`，檔案工作區在 `./workspace`。打開 `http://<伺服器位址>:5210` 即可初始化並配對手機或聊天軟體。
 
+> 雲端伺服器記得在安全群組 / 防火牆放行 TCP `5210` 連接埠（例如 Oracle Cloud 的 VCN Security List；Oracle Linux 可執行 `sudo firewall-cmd --permanent --add-port=5210/tcp && sudo firewall-cmd --reload`）。
+
 **方式二：Node.js 22 + systemd**
 
-在裝有 Node.js 22.18+ 的 Ubuntu / Debian 等 Linux 主機上執行：
+在裝有 Node.js 22.18+ 的 Ubuntu / Debian / Oracle Linux 等 64 位元 Linux 主機上執行（還沒裝 Node.js 22 的話，Ubuntu / Debian 含 64 位元樹莓派系統用 `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs git`；Oracle Linux / RHEL 用 `curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo -E bash - && sudo dnf install -y nodejs git`）：
 
 ```bash
 bash scripts/install-linux.sh
@@ -320,6 +336,6 @@ npm run typecheck
 - 不想花錢測試：`npm run mock` 啟動一個模擬模型（`MOCK_PORT` 換連接埠），再在另一個終端機裡
   `OPENFISH_BASE_URL=http://127.0.0.1:5299 OPENFISH_API_KEY=mock OPENFISH_HOME=/tmp/openfish-mock npm start`。
 - 只改網頁：`npm run dev -w web`，預設接的是 `web/mock/` 裡的假資料；`OPENFISH_API=http://localhost:5210 npm run dev -w web` 接真的服務。
-- 桌面版（Electron）：`npm run app` 直接跑起來。Mac 安裝檔在 `desktop/` 裡 `npm install && npm run dist`，得到 `desktop/release/OpenFish-<版本>-mac-arm64.dmg`。Windows 安裝檔：在 Windows 上 `npm run dist:win`，或者 `gh workflow run desktop-windows.yml` 在 GitHub Actions 上打包，並用模擬模型跑一遍安裝、聊天、解除安裝再裝的檢查，結果在那次執行的 Artifacts 裡。Linux AppImage：在 `desktop/` 裡執行 `npm run dist:linux`，得到 `desktop/release/OpenFish-<版本>-linux-x64.AppImage`。
+- 桌面版（Electron）：`npm run app` 直接跑起來。Mac 安裝檔在 `desktop/` 裡 `npm install && npm run dist`，得到 `desktop/release/OpenFish-<版本>-mac-arm64.dmg`。Windows 安裝檔：在 Windows 上 `npm run dist:win`，或者 `gh workflow run desktop-windows.yml` 在 GitHub Actions 上打包，並用模擬模型跑一遍安裝、聊天、解除安裝再裝的檢查，結果在那次執行的 Artifacts 裡。Linux AppImage：在 Linux 機器（或 WSL）的 `desktop/` 裡執行 `npm run dist:linux`，得到 `desktop/release/OpenFish-<版本號>-linux-x64.AppImage`；arm64 版用 `npm run dist:linux:arm64`（或在倉庫根目錄 `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`），得到 `desktop/release/OpenFish-<版本號>-linux-arm64.AppImage`。Windows 本機不能直接打 AppImage；也可以 `gh workflow run desktop-linux-arm64.yml` 在 GitHub Actions 的 arm64 執行器上同時檢查服務端 / Docker 並打包 AppImage，結果在那次執行的 Artifacts 裡。
 - 頁面檢查和截圖腳本在 `web/scripts/`（需要 `npm --prefix desktop install` 裝上 playwright-core）。重新產生功能截圖：`node web/scripts/showcase.mjs`，用模擬模型和暫存資料夾，不連網。
 - 換圖示：`node desktop/scripts/make-icons.mjs <名字>`，備選的幾套在 `design/logo/`。

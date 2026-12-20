@@ -20,7 +20,7 @@
   <img src="docs/showcase/overview-1.png" width="820" alt="自分だけの魚を孵化させておしゃべり">
 </p>
 
-<p align="center"><sub>スクリーンショットは簡体字中国語の画面です。アプリ本体は macOS・Windows・Android のすべてで日本語に完全対応しています。</sub></p>
+<p align="center"><sub>スクリーンショットは簡体字中国語の画面です。アプリ本体は macOS・Windows・Linux・Android のすべてで日本語に完全対応しています。</sub></p>
 
 ---
 
@@ -144,12 +144,15 @@ OpenFish が目指しているのは、その一歩先――もっと「ひと�
 | Mac（M1 / M2 / M3 / M4 などの Apple シリコン） | `OpenFish-バージョン-mac-arm64.dmg` |
 | Mac（Intel チップ） | 申し訳ありませんが未対応です |
 | Windows 10 または Windows 11（64 ビット） | `OpenFish-バージョン-win-x64.exe` |
-| Linux デスクトップ（64 ビット） | `OpenFish-バージョン-linux-x64.AppImage`（またはソースビルド / VPS デプロイ） |
+| Linux デスクトップ（x86_64 / Intel・AMD） | `OpenFish-バージョン-linux-x64.AppImage` |
+| Linux デスクトップ（arm64 / aarch64、64 ビット OS の Raspberry Pi 4/5 など） | `OpenFish-バージョン-linux-arm64.AppImage` |
 | Android スマホ / タブレット | `OpenFish-0.5.0-android.apk` |
 
 **Mac のチップ確認方法：** 画面左上の Apple マーク →「この Mac について」。「チップ」が Apple M1、M2 などなら Apple シリコンです。「プロセッサ … Intel」なら Intel Mac です。macOS 12 以降が必要です。
 
 **Windows はほとんどが 64 ビットです。** 念のため確認する場合は、スタート →「設定」→「システム」→「バージョン情報」で「システムの種類」が「64 ビット オペレーティング システム」になっていれば OK です。
+
+**Linux のアーキテクチャ確認方法：** ターミナルで `uname -m` を実行します。`x86_64` なら x64 版、`aarch64` なら arm64 版を選んでください。32 ビットの Raspberry Pi OS（`armv7l`）は未対応です。ディスプレイなしで Raspberry Pi や Oracle ARM クラウドサーバー上で 24 時間稼働させたいだけの場合は、デスクトップ版は不要で、下の Linux / VPS デプロイを使います。
 
 ### ステップ 2：ダウンロード
 
@@ -192,9 +195,20 @@ OpenFish が目指しているのは、その一歩先――もっと「ひと�
 
 デスクトップ版専用のブラウザウィンドウ機能（Douyin / Bilibili 視聴など）は現在 macOS / Windows 版のみ提供しています。
 
+### ステップ 3（Linux デスクトップ）：AppImage を実行
+
+1. ターミナルでダウンロードしたファイルに実行権限を付けて起動します（arm64 マシンは `linux-arm64`、x64 マシンは `linux-x64` に置き換えてください）。
+
+   ```bash
+   chmod +x OpenFish-…-linux-arm64.AppImage
+   ./OpenFish-…-linux-arm64.AppImage
+   ```
+
+2. FUSE が足りないと表示されたら `sudo apt install libfuse2`（Ubuntu 24.04 では `libfuse2t64`）を入れるか、直接展開して実行します：`./OpenFish-…-linux-arm64.AppImage --appimage-extract-and-run`。
+
 ### Linux / VPS クラウドサーバーでの運用（24 時間稼働）
 
-クラウド VPS や自宅の Linux サーバーで 24 時間動かし、**Web ブラウザ・Android アプリ・Telegram・QQ・WeChat** からいつでも話しかけたい場合は、以下の 2 つの方法が使えます。
+クラウド VPS や自宅の Linux サーバーで 24 時間動かし、**Web ブラウザ・Android アプリ・Telegram・QQ・WeChat** からいつでも話しかけたい場合は、以下の 2 つの方法が使えます。サーバーと Web UI は x86_64 と arm64 の両方に対応し（64 ビットの Raspberry Pi 4/5 や Oracle Cloud Ampere などの ARM クラウドインスタンスでも動作）、Docker イメージは実行中のアーキテクチャ向けにその場でビルドされます：
 
 **方法 1：Docker Compose でワンコマンド構築（おすすめ）**
 
@@ -206,9 +220,11 @@ docker compose up -d
 
 デフォルトでポート `5210` が開きます。データは `./data`、ワークスペースは `./workspace` に永続化されます。`http://<サーバーIP>:5210` を開いて初期設定とペアリングを行ってください。
 
+> クラウドサーバーではセキュリティグループ / ファイアウォールで TCP `5210` を許可してください（例：Oracle Cloud の VCN Security List。Oracle Linux では `sudo firewall-cmd --permanent --add-port=5210/tcp && sudo firewall-cmd --reload`）。
+
 **方法 2：Node.js 22 + systemd**
 
-Node.js 22.18 以上が入った Ubuntu / Debian などの Linux サーバーで実行します。
+Node.js 22.18 以上が入った 64 ビットの Ubuntu / Debian / Oracle Linux サーバーで実行します（Node.js 22 が未導入の場合：Ubuntu / Debian と 64 ビット Raspberry Pi OS は `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs git`、Oracle Linux / RHEL は `curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo -E bash - && sudo dnf install -y nodejs git`）：
 
 ```bash
 bash scripts/install-linux.sh
@@ -320,6 +336,6 @@ npm run typecheck
 - 課金せずにテスト：`npm run mock` でモックモデルを起動し（`MOCK_PORT` でポート変更）、別ターミナルで
   `OPENFISH_BASE_URL=http://127.0.0.1:5299 OPENFISH_API_KEY=mock OPENFISH_HOME=/tmp/openfish-mock npm start` を実行します。
 - Web のみ開発：`npm run dev -w web` はデフォルトで `web/mock/` のダミーデータに接続。`OPENFISH_API=http://localhost:5210 npm run dev -w web` で実サーバーに接続します。
-- デスクトップ版（Electron）：`npm run app` でそのまま起動。Mac パッケージは `desktop/` で `npm install && npm run dist` を実行すると `desktop/release/OpenFish-<バージョン>-mac-arm64.dmg` が生成されます。Windows パッケージは Windows 上で `npm run dist:win` を実行するか、`gh workflow run desktop-windows.yml` で GitHub Actions 上にビルド＆モックモデルによるインストール／チャット／アンインストール／再インストール検証を走らせ、Artifacts から取得できます。Linux AppImage は `desktop/` で `npm run dist:linux` を実行すると `desktop/release/OpenFish-<バージョン>-linux-x64.AppImage` が生成されます。
+- デスクトップ版（Electron）：`npm run app` でそのまま起動。Mac パッケージは `desktop/` で `npm install && npm run dist` を実行すると `desktop/release/OpenFish-<バージョン>-mac-arm64.dmg` が生成されます。Windows パッケージは Windows 上で `npm run dist:win` を実行するか、`gh workflow run desktop-windows.yml` で GitHub Actions 上にビルド＆モックモデルによるインストール／チャット／アンインストール／再インストール検証を走らせ、Artifacts から取得できます。Linux AppImage は Linux マシン（または WSL）の `desktop/` で `npm run dist:linux` を実行すると `desktop/release/OpenFish-<バージョン>-linux-x64.AppImage` が生成されます。arm64 版は `npm run dist:linux:arm64`（リポジトリルートからなら `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`）で `desktop/release/OpenFish-<バージョン>-linux-arm64.AppImage` が生成されます。Windows 上では AppImage を直接ビルドできないため、`gh workflow run desktop-linux-arm64.yml` で GitHub Actions の arm64 ランナー上にサービス / Docker のチェックと AppImage のビルドを走らせ、Artifacts から取得することもできます。
 - 画面チェックとスクショ撮影スクリプトは `web/scripts/` にあります（`npm --prefix desktop install` で playwright-core が必要）。機能スクショの再生成は `node web/scripts/showcase.mjs`（モックモデルと一時データフォルダを使い、ネットワークには接続しません）。
 - アイコン変更：`node desktop/scripts/make-icons.mjs <名前>`（候補は `design/logo/`）。

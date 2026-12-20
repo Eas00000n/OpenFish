@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# OpenFish Linux / VPS setup script (Ubuntu/Debian or any Linux with Node.js >= 22.18)
+# OpenFish Linux / VPS setup script (Ubuntu/Debian, Oracle Linux/RHEL, or any 64-bit x86_64 / arm64 Linux with Node.js >= 22.18)
 REPO_URL="https://github.com/Eas00000n/OpenFish.git"
 DEFAULT_DIR="${OPENFISH_DIR:-$HOME/OpenFish}"
 DATA_DIR="${OPENFISH_HOME:-$HOME/.openfish}"
@@ -10,12 +10,31 @@ WORKSPACE_DIR="${OPENFISH_WORKSPACE:-$HOME/OpenFish-files}"
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 err()  { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; }
 
+check_arch() {
+  local arch
+  arch="$(uname -m)"
+  case "$arch" in
+    x86_64|amd64|aarch64|arm64)
+      info "Architecture $arch (64-bit) OK"
+      ;;
+    *)
+      err "OpenFish needs a 64-bit Linux (x86_64 or aarch64/arm64); detected $arch."
+      echo "On Raspberry Pi, use the 64-bit Raspberry Pi OS (not the 32-bit one)."
+      exit 1
+      ;;
+  esac
+}
+
 check_node() {
   if ! command -v node >/dev/null 2>&1; then
-    err "Node.js is not installed. OpenFish requires Node.js >= 22.18."
-    echo "Install Node.js 22 LTS first, e.g.:"
-    echo "  curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -"
-    echo "  sudo apt-get install -y nodejs"
+    err "Node.js is not installed. OpenFish requires Node.js >= 22.18 on 64-bit x86_64 or arm64 Linux."
+    echo "Install Node.js 22 LTS and git first:"
+    echo "  Debian / Ubuntu (including 64-bit Raspberry Pi OS):"
+    echo "    curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -"
+    echo "    sudo apt-get install -y nodejs git"
+    echo "  Oracle Linux / RHEL:"
+    echo "    curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo -E bash -"
+    echo "    sudo dnf install -y nodejs git"
     exit 1
   fi
 
@@ -132,6 +151,7 @@ EOF
 }
 
 main() {
+  check_arch
   check_node
   check_npm
   prepare_repo

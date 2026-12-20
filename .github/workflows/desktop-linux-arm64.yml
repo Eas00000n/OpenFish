@@ -1,0 +1,104 @@
+# Builds the Linux arm64 AppImage of the desktop app and checks the server/Docker deployment path natively on
+# GitHub's arm64 Linux runner (Issue #10: deploying on 64-bit Raspberry Pi OS and Oracle ARM instances).
+#   gh workflow run desktop-linux-arm64.yml
+#   (or Actions -> Linux arm64 服务端检查与桌面 AppImage -> Run workflow)
+# Artifacts: OpenFish-<version>-linux-arm64.AppImage.
+# Building the AppImage locally on Windows does not work: electron-builder needs symlinks and a Linux mksquashfs.
+# On any Linux (x64 or arm64, including WSL) run from the repo root:
+#   npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop
+name: Linux arm64 服务端检查与桌面 AppImage
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-linux-arm64
+  cancel-in-progress: true
+jobs:
+  server:
+    name: 服务端与 Docker（arm64）
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: 安装网页和服务的依赖
+        run: npm ci
+      - name: 类型检查
+        run: |
+          npm run typecheck
+          npm run typecheck -w web
+      - name: 检查 Linux 安装脚本
+        run: bash -n scripts/install-linux.sh
+      - name: 在 arm64 上构建并启动 Docker 镜像
+        run: |
+          docker build -t openfish:arm64 .
+          test "$(docker image inspect -f '{{.Architecture}}' openfish:arm64)" = arm64
+          docker run -d --name openfish-arm64 -p 5210:5210 openfish:arm64
+          trap 'docker rm -f openfish-arm64' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5210/api/ping >/dev/null; then
+              echo "arm64 服务端启动成功"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs openfish-arm64
+          exit 1
+  linux-arm64:
+    name: 桌面版 Linux arm64 AppImage
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false' # no certificate: the AppImage is unsigned
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - name: 安装网页和服务的依赖
+        run: npm ci
+      - name: 安装桌面版的依赖
+        run: npm ci
+        working-directory: desktop
+      - name: 类型检查
+        run: |
+          npm run typecheck
+          npm run typecheck -w web
+          npm run typecheck --prefix desktop
+      - name: 打包 Linux arm64 AppImage
+        run: npm run dist:linux:arm64
+        working-directory: desktop
+      - name: 检查产物是 arm64 AppImage
+        run: |
+          appimage=$(ls desktop/release/OpenFish-*-linux-arm64.AppImage)
+          ls -lh "$appimage"
+          node -e '
+            const fs = require("fs");
+            for (const f of process.argv.slice(1)) {
+              const fd = fs.openSync(f, "r");
+              const b = Buffer.alloc(20);
+              fs.readSync(fd, b, 0, 20, 0);
+              fs.closeSync(fd);
+              if (b.subarray(0, 4).toString() !== "\x7fELF") throw new Error("not an ELF: " + f);
+              if (b[4] !== 2) throw new Error("not 64-bit: " + f);
+              if (b.readUInt16LE(18) !== 0xb7) throw new Error("not AArch64: " + f);
+              if (f.endsWith(".AppImage") && b.subarray(8, 11).toString("latin1") !== "AI\x02") throw new Error("not an AppImage type 2: " + f);
+              console.log("arm64 OK:", f);
+            }
+          ' "$appimage" desktop/release/linux-arm64-unpacked/openfish-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenFish-linux-arm64
+          path: desktop/release/OpenFish-*-linux-arm64.AppImage
+          if-no-files-found: error
+          retention-days: 30
