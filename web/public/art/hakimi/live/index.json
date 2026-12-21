@@ -33,10 +33,26 @@
    "happy",
    "angry"
   ],
-  "game_pc-starry": [],
-  "game_tv-starry": [],
-  "grumpy-pj": [],
-  "music-starry": [],
+  "game_pc-starry": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "game_tv-starry": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "grumpy-pj": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "music-starry": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
   "phone-starry": [
    "surprise",
    "happy",
@@ -47,8 +63,16 @@
    "happy",
    "angry"
   ],
-  "sick-pj": [],
-  "sleep-pj": [],
+  "sick-pj": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "sleep-pj": [
+   "frown",
+   "smile",
+   "peek"
+  ],
   "snack-starry": [
    "surprise",
    "happy",
