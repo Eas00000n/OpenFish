@@ -62,7 +62,14 @@ const FRESH: State = { affection: 55, mood: 0, moodAt: 0, wokeAt: 0, drowsyUntil
 const AFFECTION_START: Record<string, number> = { friend: 58, roommate: 55, childhood: 65, pet: 62, lover: 72 }
 const DEFAULT_SEED = 20261217
 const PERSONA_VERSION = 3 // 3: the help line, other pets and group chats, answering in the user's language
-const CHAT_SHOW = 3 * MIN
+const CHAT_SHOW = 30 * MIN
+const CHAT_CONTEXT_HOLD = 45 * MIN
+const RECENT_CHAT_DOING: Record<Lang, (u: string) => string> = {
+  'zh-CN': (u) => `你刚才一直在和${u}聊天（延续刚才的场景，别切回房间日程）`,
+  'zh-TW': (u) => `你剛才一直在和${u}聊天（延續剛才的場景，別切回房間日程）`,
+  en: (u) => `you were just chatting with ${u} (stay in the current scene, don't switch to a room hobby)`,
+  ja: (u) => `さっきまで${u}と話していた続き（直前の場面を続け、部屋の日課へ切り替えない）`,
+}
 const STAY_AWAKE = 40 * MIN
 
 export function createLife(app: App, opts: LifeOpts = {}): Life {
@@ -327,8 +334,11 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const from = t - S.lastUserTs < 5 * MIN ? S.gapFrom : Math.max(S.lastUserTs, S.lastPetTs)
     const gap = from ? gapPhrase(l, t - from) : tl('，你们第一次聊天')
     const woken = v.block.asleep && S.wokeAt >= v.block.start
+    const recentChat = !woken && from > 0 && t - from < CHAT_CONTEXT_HOLD
     const doing = act && act.state !== 'paused' ? N.acting(actText(act), U())
-      : woken ? (v.block.end - v.block.start < 3 * HOUR ? tl('你在睡午觉，被消息叫醒了') : tl('你本来在睡觉，被消息吵醒了')) : N.doing(v.block.text)
+      : woken ? (v.block.end - v.block.start < 3 * HOUR ? tl('你在睡午觉，被消息叫醒了') : tl('你本来在睡觉，被消息吵醒了'))
+      : recentChat ? RECENT_CHAT_DOING[l](U())
+      : N.doing(v.block.text)
     const [mood] = moodWord(v)
     const lines = [N.now(noteDate(l, t), hhmm(t), gap, doing, mood, [])]
     // her body in numbers and words, the same numbers as the panel; a hint only where it changes how she acts

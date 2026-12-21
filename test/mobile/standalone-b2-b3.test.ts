@@ -267,6 +267,60 @@ describe('Mobile Standalone B2: Explicit roomStyle & Wardrobe Sync', () => {
     assert.equal(isWhale({ ...base, species: 'hakimi', avatar: '/art/hakimi/avatar.webp', roomStyle: 'dafeifish' } as any), true)
     assert.equal(isHakimi({ ...base, species: 'hakimi', avatar: '/art/hakimi/avatar.webp', roomStyle: 'dafeifish' } as any), false)
   })
+
+  it('Issue #31: preserves chatting status & chat-scene continuity across app kill/relaunch within 45 min', async () => {
+    const mod1 = await loadFreshStandalone()
+    const recentTs = Date.now() - 8 * 60_000
+    await mod1.importStandaloneBackup(
+      {
+        ...makeBackup({
+          name: '小蓝',
+          species: 'dafeifish',
+          avatar: '/art/avatar.webp',
+          persona: '你是大肥鱼',
+          syncId: 'sync-issue-31',
+        }),
+        messages: [
+          { role: 'user', text: '我们一起洗澡吧', ts: recentTs - 10_000 },
+          { role: 'assistant', text: '好呀，水放热一点', ts: recentTs },
+        ],
+      },
+      { createNew: false, petId: 'main' },
+    )
+    // Disable sleep so test is deterministic at any local hour
+    await mod1.standaloneFetch('/api/settings', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        human: { respectSleep: false },
+        provider: { id: 'deepseek', apiKey: 'test-key-31', model: 'deepseek-chat', baseUrl: 'https://example.invalid/v1' },
+      }),
+    })
+
+    // Simulate process kill & fresh relaunch 8 minutes after chatting
+    let capturedBody = ''
+    mockFetchImpl = async (_url, init) => {
+      capturedBody = String(init?.body ?? '')
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: '回来啦！' } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )
+    }
+    const mod2 = await loadFreshStandalone()
+    const boot2 = await readJson(await mod2.standaloneFetch('/api/boot?pet=main'))
+    assert.equal(boot2.status.activity, 'phone')
+    assert.match(boot2.status.text, /聊天/)
+
+    // Send a follow-up message and verify the injected 【现在】 note keeps chat continuity instead of room hobby
+    const sendRes = await mod2.standaloneFetch('/api/messages?pet=main', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: '我回来了' }),
+    })
+    assert.equal(sendRes.status, 200)
+    await new Promise(r => setTimeout(r, 80))
+    assert.match(capturedBody, /延续刚才聊天里的场景/)
+  })
 })
 
 describe('Mobile Standalone B3: Build-Time & Runtime App Version Injection', () => {

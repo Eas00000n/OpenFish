@@ -1213,13 +1213,37 @@ function ensureTodayTimeline(pet: StoredPet, now = new Date()): void {
   }
 }
 
+const RECENT_CHAT_HOLD_MS = 45 * 60 * 1000
+
+function lastChatTsOf(pet: StoredPet): number {
+  for (let i = pet.messages.length - 1; i >= 0; i--) {
+    const m = pet.messages[i]
+    if ((m.role === 'user' || m.role === 'pet') && Number.isFinite(m.ts) && m.ts > 0) return m.ts
+  }
+  return 0
+}
+
+function prevChatTsBeforeLastUser(pet: StoredPet): number {
+  const len = pet.messages.length
+  const start = len > 0 && pet.messages[len - 1].role === 'user' ? len - 2 : len - 1
+  for (let i = start; i >= 0; i--) {
+    const m = pet.messages[i]
+    if ((m.role === 'user' || m.role === 'pet') && Number.isFinite(m.ts) && m.ts > 0) return m.ts
+  }
+  return 0
+}
+
 function statusOfPet(pet: StoredPet): PetStatus {
   const now = new Date()
-  tickBody(pet, now.getTime())
+  const nowMs = now.getTime()
+  tickBody(pet, nowMs)
   ensureTodayTimeline(pet, now)
   const asleep = isAsleepNow(pet, now)
   const latest = pet.todayEvents[pet.todayEvents.length - 1]
   const lang = pet.lang
+  const lastChatTs = lastChatTsOf(pet)
+  const recentChat = !asleep && lastChatTs > 0 && nowMs - lastChatTs < RECENT_CHAT_HOLD_MS
+  const uName = pet.profile?.userName || L('你', '你', 'you', 'あなた')[lang]
   const moods: [string, L4][] = [
     ['😔', L('有点蔫', '有點蔫', 'A bit down', 'ちょっとしょんぼり')],
     ['😐', L('平平常常', '平平常常', 'Calm', 'ふつう')],
@@ -1238,8 +1262,12 @@ function statusOfPet(pet: StoredPet): PetStatus {
   }
 
   return {
-    activity: asleep ? 'sleep' : (latest?.activity || 'window'),
-    text: latest?.text || L('在屋里待着', '在屋裡待著', 'Hanging out in her room', 'お部屋でのんびり中')[lang],
+    activity: asleep ? 'sleep' : recentChat ? 'phone' : (latest?.activity || 'window'),
+    text: asleep
+      ? (latest?.text || L('在被窝里睡觉', '在被窩裡睡覺', 'Fast asleep under the covers', 'お布団ですやすや寝ている')[lang])
+      : recentChat
+        ? L(`在跟${uName}聊天`, `在跟${uName}聊天`, `Chatting with ${uName}`, `${uName}とおしゃべり中`)[lang]
+        : (latest?.text || L('在屋里待着', '在屋裡待著', 'Hanging out in her room', 'お部屋でのんびり中')[lang]),
     mood: moodLabels[lang],
     moodEmoji,
     energy,
@@ -1247,7 +1275,7 @@ function statusOfPet(pet: StoredPet): PetStatus {
     fullness,
     affection: closeness,
     asleep,
-    since: latest?.ts || pet.createdAt,
+    since: recentChat ? lastChatTs : (latest?.ts || pet.createdAt),
     ...(!asleep ? {} : { until: undefined }),
     outfit,
   }
@@ -1935,12 +1963,24 @@ function buildNowNote(pet: StoredPet): string {
   const s = getState()
   const st = statusOfPet(pet)
   const body = makeBody(pet.energy, pet.fullness, pet.closeness)
-  const nowStr = new Date().toLocaleString(pet.lang === 'en' ? 'en-US' : pet.lang === 'ja' ? 'ja-JP' : pet.lang, {
+  const nowMs = Date.now()
+  const nowStr = new Date(nowMs).toLocaleString(pet.lang === 'en' ? 'en-US' : pet.lang === 'ja' ? 'ja-JP' : pet.lang, {
     weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   })
+  const prevChatTs = prevChatTsBeforeLastUser(pet)
+  const continueChatScene = !st.asleep && prevChatTs > 0 && nowMs - prevChatTs < RECENT_CHAT_HOLD_MS
+  const uName = pet.profile?.userName || L('你', '你', 'you', 'あなた')[pet.lang]
+  const sceneText = continueChatScene
+    ? L(
+      `刚一直在和${uName}聊天（延续刚才聊天里的场景，不要突然切回打游戏等房间日程）`,
+      `剛一直在和${uName}聊天（延續剛才聊天裡的場景，不要突然切回打遊戲等房間日程）`,
+      `continuing your recent conversation with ${uName} (stay consistent with what you were just doing in chat; do not abruptly switch back to room hobbies)`,
+      `${uName}とさっきまでの会話の続き（直前のやり取りや場面をそのまま続け、急にゲームなど部屋の日課へ切り替えない）`,
+    )[pet.lang]
+    : st.text
   const parts: string[] = [
     `${nowStr}`,
-    `${st.text}`,
+    `${sceneText}`,
     `${st.mood}`,
     `energy:${body.bands.energy}, fullness:${body.bands.fullness}, closeness:${body.bands.closeness}`,
   ]

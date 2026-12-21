@@ -189,3 +189,29 @@ test('nowNote for a message she sends first counts the gap from the last exchang
   assert.match(f.life.nowNote(), /距上次聊天5 小时/)
   assert.match(f.life.nowNote(), /这阵子/)
 })
+
+test('Issue #31: short restart preserves chatting status and chat-scene continuity in nowNote', async () => {
+  const db = new DatabaseSync(':memory:')
+  const f = fakeApp()
+  ;(f.app as any).db = db
+  const life = createLife(f.app, { now: () => f.clock.t })
+  await life.hatch({ userName: '小雨' })
+  f.clock.t = new Date(2026, 11, 16, 15, 0).getTime()
+  life.onUserMessage('我们一起去洗澡吧')
+  life.shapeReply('好呀，这就来')
+
+  // Simulate killing & reopening the app 10 minutes later
+  f.clock.t += 10 * MIN
+  const restarted = createLife(f.app, { now: () => f.clock.t })
+  assert.equal(restarted.status().activity, 'phone')
+  assert.match(restarted.status().text, /聊天/)
+
+  restarted.onUserMessage('我回来了，继续吧')
+  const note = restarted.nowNote()
+  assert.match(note, /延续刚才的场景/)
+
+  // After >= 1 hour of quiet, she naturally returns to her room schedule
+  f.clock.t += 70 * MIN
+  restarted.onUserMessage('在干嘛呢')
+  assert.doesNotMatch(restarted.nowNote(), /延续刚才的场景/)
+})
