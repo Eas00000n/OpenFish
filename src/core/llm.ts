@@ -244,10 +244,57 @@ export function createLlm(app: LlmApp): CoreLlm {
     if (state?.msg) Object.assign(o, state.msg)
     return o
   }
+  // OpenAI-compatible APIs (including Gemini's /v1beta/openai) reject image_url parts inside role:"tool" messages.
+  // Keep tool content as plain text and forward any tool-returned images in the following role:"user" message.
+  function openaiMessages(msgs: LlmMessage[], fl: Flavor, by: string, vision: boolean): Record<string, unknown>[] {
+    const out: Record<string, unknown>[] = []
+    let pendingToolImages: LlmPart[] = []
+    // i18n-ok: text for the model
+    const toolImgLabel: LlmPart = { type: 'text', text: '（以上工具返回的图片，请直接查看画面内容）' }
+    const flushIntoNewUser = () => {
+      if (!pendingToolImages.length) return
+      out.push({ role: 'user', content: [toolImgLabel, ...pendingToolImages] })
+      pendingToolImages = []
+    }
+    for (const m of msgs) {
+      if (m.role === 'tool') {
+        const msg = openaiMessage(m, fl, by, vision)
+        if (Array.isArray(msg.content)) {
+          const expanded = msg.content as LlmPart[]
+          const imgs = expanded.filter((p) => p.type === 'image_url')
+          const texts = expanded.filter((p): p is { type: 'text'; text: string } => p.type === 'text').map((p) => p.text).filter(Boolean)
+          if (imgs.length) pendingToolImages.push(...imgs)
+          // i18n-ok: text for the model
+          msg.content = texts.join('\n') || (imgs.length ? '（已返回图片）' : '')
+        }
+        out.push(msg)
+        continue
+      }
+      if (pendingToolImages.length) {
+        const imgs = pendingToolImages
+        pendingToolImages = []
+        if (m.role === 'user') {
+          const msg = openaiMessage(m, fl, by, vision)
+          const existing: LlmPart[] = Array.isArray(msg.content)
+            ? (msg.content as LlmPart[])
+            : typeof msg.content === 'string' && msg.content
+              ? [{ type: 'text', text: msg.content }]
+              : []
+          msg.content = [toolImgLabel, ...imgs, ...existing]
+          out.push(msg)
+          continue
+        }
+        out.push({ role: 'user', content: [toolImgLabel, ...imgs] })
+      }
+      out.push(openaiMessage(m, fl, by, vision))
+    }
+    flushIntoNewUser()
+    return out
+  }
   function openaiBody(r: CoreLlmRequest, p: Resolved) {
     const fl = p.flavor
     // Fixed key order: the same request must always serialize to the same bytes.
-    const b: Record<string, unknown> = { model: p.model, messages: r.messages.map((m) => openaiMessage(m, fl, p.by, p.vision)) }
+    const b: Record<string, unknown> = { model: p.model, messages: openaiMessages(r.messages, fl, p.by, p.vision) }
     if (r.tools?.length) {
       b.tools = r.tools
       if (r.toolChoice) b.tool_choice = r.toolChoice

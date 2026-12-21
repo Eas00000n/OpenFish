@@ -48,3 +48,31 @@ test('llm: chat, usage table, cache hits, errors, retries, images', async () => 
     await mock.close()
   }
 })
+
+test('llm: openaiBody hoists image_url parts out of tool messages into a following user message', () => {
+  const app = createBaseApp(mkdtempSync(join(tmpdir(), 'of-llm-toolimg-')), { quiet: true })
+  app.config.patch({ provider: { id: 'gemini', model: 'gemini-4-helium', vision: true } })
+  const img = saveFile(app, PNG, 'image/png')
+  const msgs = [
+    { role: 'user' as const, content: '看看这个链接' },
+    { role: 'assistant' as const, content: '', tool_calls: [{ id: 'c1', type: 'function' as const, function: { name: 'web_fetch', arguments: '{}' } }] },
+    { role: 'tool' as const, tool_call_id: 'c1', content: [{ type: 'text' as const, text: '推文内容' }, { type: 'image_url' as const, image_url: { url: img.url } }] },
+  ]
+  const raw1 = app.llm.body({ purpose: 'room', messages: msgs })
+  const raw2 = app.llm.body({ purpose: 'room', messages: structuredClone(msgs) })
+  assert.equal(raw1, raw2)
+  const parsed = JSON.parse(raw1)
+  assert.equal(parsed.messages.length, 4)
+  assert.equal(parsed.messages[2].role, 'tool')
+  assert.equal(typeof parsed.messages[2].content, 'string')
+  assert.equal(parsed.messages[2].content, '推文内容')
+  assert.equal(parsed.messages[3].role, 'user')
+  assert.ok(parsed.messages[3].content.some((p: any) => p.type === 'image_url' && String(p.image_url?.url).startsWith('data:image/png;base64,')))
+
+  // Non-vision models degrade image_url to text inside the tool message without inserting an extra user message.
+  app.config.patch({ provider: { vision: false } })
+  const noVision = JSON.parse(app.llm.body({ purpose: 'room', messages: msgs }))
+  assert.equal(noVision.messages.length, 3)
+  assert.equal(noVision.messages[2].role, 'tool')
+  assert.match(noVision.messages[2].content, /看不了图/)
+})
