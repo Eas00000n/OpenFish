@@ -3,7 +3,8 @@
 # The built AppImage is also launched under Xvfb to verify it really starts and serves /api/ping.
 # Triggered manually or when a GitHub release is published; on a release the arm64 AppImage is attached to it.
 #   gh workflow run desktop-linux-arm64.yml
-#   gh workflow run desktop-linux-arm64.yml -f release_tag=v0.7.0   # backfill an existing release
+#   gh workflow run desktop-linux-arm64.yml -f release_tag=v0.7.0             # backfill an existing release
+#   gh workflow run desktop-linux-arm64.yml -f release_tag=v0.7.0 -f overwrite=true
 #   (or Actions -> Linux arm64 服务端检查与桌面 AppImage -> Run workflow)
 # Artifacts: OpenFish-<version>-linux-arm64.AppImage (and the same file on release events).
 # Building the AppImage locally on Windows does not work: electron-builder needs symlinks and a Linux mksquashfs.
@@ -17,6 +18,10 @@ on:
         description: '上传到已有 GitHub Release 的 tag（可选，例如 v0.7.0；留空只上传 Actions Artifact）'
         required: false
         default: ''
+      overwrite:
+        description: '覆盖 Release 上已有的同名 arm64 AppImage（默认不覆盖；仅手动触发有效）'
+        type: boolean
+        default: false
   release:
     types: [published]
 permissions:
@@ -33,6 +38,9 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 手动回填时按目标 tag 构建，避免用当前分支代码发布到旧 Release。
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -74,6 +82,9 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false' # no certificate: the AppImage is unsigned
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 手动回填时按目标 tag 构建，避免用当前分支代码发布到旧 Release。
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -182,8 +193,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          OVERWRITE: ${{ github.event_name == 'workflow_dispatch' && inputs.overwrite == true }}
         run: |
           set -euo pipefail
           appimage=$(ls dist/OpenFish-*-linux-arm64.AppImage)
+          name=$(basename "$appimage")
+          version="${name#OpenFish-}"
+          version="${version%-linux-arm64.AppImage}"
+          wanted="${TAG#v}"
+          if [ "$version" != "$wanted" ]; then
+            echo "产物版本 $version 与目标 Release tag $TAG 不一致，拒绝上传" >&2
+            exit 1
+          fi
+          args=()
+          if [ "${OVERWRITE:-false}" = "true" ]; then
+            args+=(--clobber)
+            echo "覆盖 Release 上已有同名资产"
+          fi
           echo "Release $TAG <- $appimage"
-          gh release upload "$TAG" "$appimage" --clobber
+          gh release upload "$TAG" "$appimage" --repo "$GITHUB_REPOSITORY" "${args[@]}"
