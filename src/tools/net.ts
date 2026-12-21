@@ -54,6 +54,21 @@ export function systemProxy(): URL | null {
       if (/HTTPSEnable : 1/.test(out) && host && port) p = `http://${host}:${port}`
     } catch {}
   }
+  if (!p && process.platform === 'win32') {
+    try {
+      const out = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'], { encoding: 'utf8', timeout: 2000 })
+      if (/ProxyEnable\s+REG_DWORD\s+0x1\b/i.test(out)) {
+        const raw = /ProxyServer\s+REG_SZ\s+(\S+)/i.exec(out)?.[1]?.trim() ?? ''
+        if (raw) {
+          const entry = raw.includes('=')
+            ? raw.split(';').map((s) => s.trim()).find((s) => /^https=/i.test(s))?.replace(/^https=/i, '') ??
+              raw.split(';').map((s) => s.trim()).find((s) => /^http=/i.test(s))?.replace(/^http=/i, '') ?? ''
+            : raw
+          if (entry) p = entry.includes('://') ? entry : `http://${entry}`
+        }
+      }
+    } catch {}
+  }
   try {
     const u = p ? new URL(p.includes('://') ? p : 'http://' + p) : null
     proxyCache = u && u.protocol === 'http:' ? u : null

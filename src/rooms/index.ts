@@ -456,13 +456,18 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
         working.push(msg)
         for (const tc of msg.tool_calls) {
           const tool = allowed.has(tc.function.name) ? tools.get(tc.function.name) : undefined
-          let out = ''
+          let out: string | { text: string; images?: string[] } = ''
           try {
             out = tool ? await tool.run(JSON.parse(tc.function.arguments || '{}'), sig) : `no tool ${tc.function.name}`
           } catch (e) {
             out = `error: ${errText(e)}`
           }
-          working.push({ role: 'tool', tool_call_id: tc.id, content: out.slice(0, 8000) })
+          const text = (typeof out === 'string' ? out : out.text).slice(0, 8000)
+          const imgs = typeof out === 'string' ? [] : (out.images ?? []).slice(0, 4)
+          const content: string | LlmPart[] = imgs.length
+            ? [{ type: 'text', text }, ...imgs.map((id): LlmPart => ({ type: 'image_url', image_url: { url: `/files/${id}` } }))]
+            : text
+          working.push({ role: 'tool', tool_call_id: tc.id, content })
         }
         if (sig.aborted) return
         continue

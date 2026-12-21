@@ -7,7 +7,8 @@ import { recallForRoom } from './privacy.ts'
 
 const BORROWED = ['web_search', 'web_fetch', 'current_time', 'use_skill', 'openfish_settings']
 
-export interface RoomTool { def: LlmToolDef; run(args: any, signal: AbortSignal): Promise<string> }
+export type RoomToolOutput = string | { text: string; images?: string[] }
+export interface RoomTool { def: LlmToolDef; run(args: any, signal: AbortSignal): Promise<RoomToolOutput> }
 
 export function roomTools(o: { pet: App; store: Store; roomId: string; joinedSeq: () => number; nameOf: (from: string) => string }): Map<string, RoomTool> {
   const out = new Map<string, RoomTool>()
@@ -24,7 +25,7 @@ export function roomTools(o: { pet: App; store: Store; roomId: string; joinedSeq
       async run(args, signal) {
         if (tool.approval?.(args, o.pet)) return '这个在群里不能用。'
         const r = await tool.run(args, { app: o.pet, turnId: 'room_' + o.roomId, signal })
-        return r.text
+        return r.images?.length ? { text: r.text, images: r.images } : r.text
       },
     })
   }
