@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Activity, ActivityApi, App, Lang, ScreenDriver } from '../types.ts'
 import { LANGS, t, tFor, tk, type Vars } from '../i18n/index.ts'
-import { createDesktopDriver } from '../computer/index.ts'
+import { createDesktopDriver, desktopSupported } from '../computer/index.ts'
 import { personaBrief } from '../life/index.ts'
 import { createSession, type Session } from './session.ts'
 import { siteFor, siteName } from './sites.ts'
@@ -137,7 +137,8 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
       if (!conf.computer?.enabled) throw new Error(t('电脑操作没打开：去「设置 → 电脑操作」打开就行'))
       if (!conf.provider.vision) throw new Error(kind === 'douyin' ? t('刷抖音得用能看图的模型，现在的「{model}」看不了图。去「设置 → 模型」换一个能看图的，再叫她。', { model: conf.provider.model }) : t('看网页得用能看图的模型，现在的「{model}」看不了图。去「设置 → 模型」换一个能看图的，再叫她。', { model: conf.provider.model }))
       const screen = kind === 'desktop' ? 'desktop' : 'browser'
-      if (screen === 'desktop' && !driverFor('desktop') && process.platform === 'win32') throw new Error(t(NO_DESKTOP_WIN))
+      if (screen === 'desktop' && !driverFor('desktop') && !desktopSupported())
+        throw new Error(process.platform === 'win32' ? t(NO_DESKTOP_WIN) : t('这台电脑上还用不了屏幕操作'))
       if (screen === 'desktop' && !conf.computer.desktop) throw new Error(t('用你电脑屏幕的功能没打开：去「设置 → 电脑操作」打开「允许用整个屏幕」'))
       const driver = driverFor(screen)
       if (!driver) throw new Error(screen === 'browser' ? t('她自己的浏览器窗口只有在桌面版 OpenFish 里才有，网页版里用不了') : t('这台电脑上还用不了屏幕操作'))
@@ -218,9 +219,9 @@ export function createActivity(app: App, opts: ActivityOpts = {}): ActivityModul
         }
       }
       const browser = conf.enabled ? await check(b, t('她自己的浏览器窗口只在桌面版 OpenFish 里有')) : { ok: false, why: t('电脑操作没打开（设置 → 电脑操作）') }
-      // Windows: not there at all (src/computer/index.ts), whatever the switch says; the settings page greys it out
-      if (!d && process.platform === 'win32')
-        return { browser, desktop: { ok: false, unsupported: true, why: t(NO_DESKTOP_WIN) } }
+      // Non-macOS (Windows / Linux): no real-screen driver yet (src/computer/index.ts); the settings page greys it out
+      if (!d && !desktopSupported())
+        return { browser, desktop: { ok: false, unsupported: true, why: process.platform === 'win32' ? t(NO_DESKTOP_WIN) : t('这台电脑上还用不了屏幕操作') } }
       const desk = conf.desktop ? await check(d, t('这台电脑上还用不了屏幕操作')) : { ok: false, why: t('默认关着：要在设置里打开「允许用整个屏幕」') }
       return { browser, desktop: desk }
     },

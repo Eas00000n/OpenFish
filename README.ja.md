@@ -28,17 +28,13 @@
 
 ---
 
-## v0.6.0 の主な新機能
+## v0.7.1 の主な新機能
 
-- **モーメント（Moments）とマルチキャラ交流：** 魚たちが気分や天気つきの日常投稿をつぶやき、互いにいいねや掛け合いをします。あなたのいいねやコメントにもリアルタイムで返信（デスクトップ / Web / Android 単体モードすべてに対応）。
-- **秘密の毎日日記（Daily Diary）：** 毎晩寝る前やワンタップで、その日の会話や気分、ささやかな出来事を一人称で書き残します。
-- **さりげない新バージョン通知：** バックグラウンドで新バージョンを軽く確認し、アプリ内に案内とダウンロード先を表示します。オフラインや弱回線時は静かにスキップし、動作を重くしません。
-- **v0.5.1 からの主な変更：**
-  - **コミュニティ PR のマージ：** Linux arm64 デスクトップ版・サーバー / Docker 対応（`#13` / `#10`）、動画視聴中の二重返信の修正（`#14`）。
-  - **記憶システムの強化：** 極性・状態反転の矛盾ガードと 2,000 行 FTS5 分割重複排除プリフィルタ（`wangliang-lo/digital-life` 着想）。
-  - **デュアルデバイス UX 改善（`#12`）：** PC オフライン時にワンタップで Android 独立モードへ切り替え可能。ポータブル JSON セーブデータの書き出し / 読み込み、LAN から独立モードへのワンタップバックアップ同期に対応。
-  - **より安全なデフォルト設定（`#11`）：** 新規インストール時は LAN アクセスをデフォルトでオフにし、有効化時に平文 Wi-Fi 通信の注意書きを表示。
-  - **ライセンス：** [`MITNC-1.0`](LICENSE)（MIT + NO CLAUDE License）を採用。
+- **内蔵第 2 キャラクター「ハキミ（哈基米 / Hakimi）」猫娘：** 64 枚の部屋用ライブ立ち絵、30 種のスタンプ、11 種のアイコン、6 着の衣装とやわらかい性格設定を搭載。孵化時やキャラ追加時にすぐ選べます。
+- **海外ブラウジング対応とバックグラウンド閲覧：** 「〜に行かせる…」に **YouTube・X（Twitter）・Instagram** を追加し、X のポストや動画ストーリーボードの読み取りにも対応。前面作業を邪魔しないバックグラウンド閲覧も使えます。
+- **グループ → 個別チャットの記憶ブリッジ：** グループチャットでの共通の出来事や話題を個別チャットでも覚えていますが、**個別 → グループのプライバシーウォール**は厳密に維持されます（内緒話はグループに漏れません）。
+- **Android・Linux・デプロイの改善：** Android の画面遷移の滑らかさと入力欄の使い心地を改善、Linux ARM64 Release CI による AppImage 自動公開に対応。公式 Docker イメージと VPS デプロイで `OPENFISH_LAN=1` をデフォルト有効化し、ヘッドレス環境での初回ペアリングにも対応しました。
+- **v0.6.0 / v0.5.1 からの継続機能：** モーメント（Moments）とマルチキャラ交流、秘密の毎日日記（Daily Diary）、さりげない新バージョン通知、Linux arm64 デスクトップ版・Docker 対応、記憶の矛盾ガードと FTS5 重複排除、[`MITNC-1.0`](LICENSE) ライセンス。
 
 ---
 
@@ -104,7 +100,7 @@ OpenFish が目指しているのは、その一歩先――もっと「ひと�
 
 ### Douyin や Bilibili を一緒に見て、その場で感想をしゃべってくれる
 
-入力欄の横の「〜に行かせる…」から「Douyin を見る」や「Bilibili を巡る」（「Tieba を見る」や任意の URL 指定も OK）を選べます。チャットで「ちょっと Douyin 見てきて」と頼むだけでも大丈夫です。
+入力欄の横の「〜に行かせる…」から「Douyin を見る」「Bilibili を巡る」「Tieba を見る」「YouTube」「X（Twitter）」「Instagram」（または任意の URL 指定）を選べます。チャットで「ちょっと Douyin 見てきて」と頼むだけでも大丈夫です。
 
 - 彼女が使うのは**専用のブラウザウィンドウ**。あなたのブラウザとは分かれているので、アカウントには一切触れません。
 - 見ながらリアルタイムで感想をつぶやきます。面白いものやツッコミどころに反応し、見せたい画面があれば画像も送ってくれます。「Douyin を見ながらの発言」のように小さなラベル付きで流れます。
@@ -128,7 +124,7 @@ OpenFish が目指しているのは、その一歩先――もっと「ひと�
 - **何匹でも飼えて、グループチャットや魚同士のおしゃべりも。** それぞれ別のキャラ設定・記憶・生活リズムを持つ魚を同時に育てられます。グループチャットで掛け合う（個別チャットの内緒話は漏れません）だけでなく、**魚同士のメッセージ送信**や**見守り雑談モード（围观互聊）**にも対応し、魚たちが自分から挨拶したりおしゃべりする様子を眺められます。
 - **4 つの言語、3 つのテーマカラー。** 画面は 简体中文・繁體中文・English・日本語 に対応。カラーはライト・ダーク・深海ブルーの 3 種類。魚ごとに話す言語を変えることもできます。
 - **はじめての方向けのインタラクティブチュートリアル。** 初回起動時に、部屋・チャット・記憶・主な設定を順を追って案内する詳しいチュートリアルが表示されます（スキップ可能）。いつでも設定やヘルプから開き直せます。
-- **スマホでも会える（Android アプリ & Web ペアリング）。** 同じ Wi-Fi で QR コードを読み取って使うブラウザ連携に加えて、**Android アプリ**（`OpenFish-0.6.0-android.apk`）も用意しています。**スマホ単体での動作**（PC 不要）にも、**LAN 同期モード**（PC と接続して全部の魚・グループ・記憶を同期）にも対応。4 言語とインタラクティブチュートリアルを内蔵しています。
+- **スマホでも会える（Android アプリ & Web ペアリング）。** 同じ Wi-Fi で QR コードを読み取って使うブラウザ連携に加えて、**Android アプリ**（`OpenFish-0.7.1-android.apk`）も用意しています。**スマホ単体での動作**（PC 不要）にも、**LAN 同期モード**（PC と接続して全部の魚・グループ・記憶を同期）にも対応。4 言語とインタラクティブチュートリアルを内蔵しています。
 - **Telegram・QQ・WeChat でも話せる。** OpenFish を開いていなくてもチャットアプリで会話できます。記憶はそのまま同じ子で、会いたくなったらそちらからも声をかけてきます。話せるのはペアリングしたアカウントだけ。**公式 QQ ボットは QQ グループ内での `@ボット` 会話にも対応しました。** WeChat は試験機能で、AI アシスタント向け公式インターフェース（WeChat ClawBot）を利用しており、すべてのアカウントで使えるわけではなく、将来利用できなくなる可能性があります。
 - **トークン使用量の見える化。** 「統計」ページで日別・魚ごとの使用量とキャッシュヒット数を確認できます。
 - **マルチプロバイダー、StepFun、OpenCode Go、カスタム HTTP ヘッダー。** デフォルトは DeepSeek。そのほか OpenAI・Claude・Gemini・Kimi・Qwen・Zhipu・Doubao・**StepFun（階躍星辰：従量課金ルートと Step Plan プランルートを内蔵）**・**OpenCode Go** プリセット・SiliconFlow・OpenRouter や、自分の PC で動く Ollama・LM Studio など、OpenAI 互換 API なら何でも使えます。**複数のプロバイダー設定を保存**してメインモデル・バックグラウンドモデル・各魚ごとに使い分けたり、**カスタム HTTP ヘッダー**を指定したりできます。
@@ -153,15 +149,15 @@ OpenFish が目指しているのは、その一歩先――もっと「ひと�
 | Mac（M1 / M2 / M3 / M4 などの Apple シリコン） | `OpenFish-バージョン-mac-arm64.dmg` |
 | Mac（Intel チップ） | 申し訳ありませんが未対応です |
 | Windows 10 または Windows 11（64 ビット） | `OpenFish-バージョン-win-x64.exe` |
-| Linux デスクトップ（x86_64 / Intel・AMD） | `OpenFish-バージョン-linux-x64.AppImage` |
-| Linux デスクトップ（arm64 / aarch64、64 ビット OS の Raspberry Pi 4/5 など） | `OpenFish-バージョン-linux-arm64.AppImage` |
-| Android スマホ / タブレット | `OpenFish-0.6.0-android.apk` |
+| Linux デスクトップ（x86_64 / Intel・AMD） | `OpenFish-バージョン-linux-x86_64.AppImage`（Releases に添付されている場合は直接ダウンロード可、ローカルで `npm run dist:linux --prefix desktop` でもビルド可） |
+| Linux デスクトップ（arm64 / aarch64、64 ビット OS の Raspberry Pi 4/5 など） | `OpenFish-バージョン-linux-arm64.AppImage`（リリースごとに Releases と Actions Artifacts へ自動公開） |
+| Android スマホ / タブレット | `OpenFish-0.7.1-android.apk` |
 
 **Mac のチップ確認方法：** 画面左上の Apple マーク →「この Mac について」。「チップ」が Apple M1、M2 などなら Apple シリコンです。「プロセッサ … Intel」なら Intel Mac です。macOS 12 以降が必要です。
 
 **Windows はほとんどが 64 ビットです。** 念のため確認する場合は、スタート →「設定」→「システム」→「バージョン情報」で「システムの種類」が「64 ビット オペレーティング システム」になっていれば OK です。
 
-**Linux のアーキテクチャ確認方法：** ターミナルで `uname -m` を実行します。`x86_64` なら x64 版、`aarch64` なら arm64 版を選んでください。32 ビットの Raspberry Pi OS（`armv7l`）は未対応です。ディスプレイなしで Raspberry Pi や Oracle ARM クラウドサーバー上で 24 時間稼働させたいだけの場合は、デスクトップ版は不要で、下の Linux / VPS デプロイを使います。
+**Linux のアーキテクチャ確認方法：** ターミナルで `uname -m` を実行します。`x86_64` なら `x86_64` 版、`aarch64` なら `arm64` 版を選んでください。32 ビットの Raspberry Pi OS（`armv7l`）は未対応です。`arm64` AppImage はリリースごとに GitHub Releases へ自動公開されます（Actions Artifacts からも取得可能）。`x86_64` AppImage は Releases に添付されている場合はそのままダウンロードでき、Linux 上で `npm run dist:linux --prefix desktop` を実行してローカルビルドすることもできます。ディスプレイなしで Raspberry Pi や Oracle ARM クラウドサーバー上で 24 時間稼働させたいだけの場合は、デスクトップ版は不要で、下の Linux / VPS デプロイを使います。
 
 ### ステップ 2：ダウンロード
 
@@ -195,25 +191,35 @@ OpenFish が目指しているのは、その一歩先――もっと「ひと�
 
 ### ステップ 3（Android）：インストール
 
-1. スマホのブラウザでダウンロードページを開き、`OpenFish-0.6.0-android.apk` をダウンロードします。
+1. スマホのブラウザでダウンロードページを開き、`OpenFish-0.7.1-android.apk` をダウンロードします。
 2. ダウンロードした APK をタップしてインストールします。「不明なアプリのインストール」を許可するよう表示されたら、案内に沿ってブラウザやファイル管理アプリの許可をオンにしてください。
 3. 起動後、使い方に合わせてモードを選びます。
    - **独立モード（スマホ単体で動作）**：PC 不要。スマホ上で API キーを入力するだけで卵の孵化・チャット・お世話が完結します。
    - **LAN 同期モード（PC と接続）**：スマホと PC を同じ Wi-Fi につなぎ、QR コード読み取りまたはペアリングコード入力で PC 版 OpenFish の魚・グループ・記憶をまるごと同期します。
 4. Android 版でも 简体中文・繁體中文・English・日本語 と、スキップ可能なインタラクティブチュートリアルが使えます。
 
-デスクトップ版専用のブラウザウィンドウ機能（Douyin / Bilibili 視聴など）は現在 macOS / Windows 版のみ提供しています。
+デスクトップ版専用のブラウザウィンドウ機能（Douyin・Bilibili・YouTube・X・Instagram 閲覧など）は **macOS・Windows・Linux デスクトップ版**すべてで利用できます（実際のデスクトップ画面の操作機能は現在 macOS のみ対応）。
 
 ### ステップ 3（Linux デスクトップ）：AppImage を実行
 
-1. ターミナルでダウンロードしたファイルに実行権限を付けて起動します（arm64 マシンは `linux-arm64`、x64 マシンは `linux-x64` に置き換えてください）。
+1. ターミナルでダウンロードしたファイルに実行権限を付けて起動します（arm64 マシンは `linux-arm64`、x86_64 マシンは `linux-x86_64` に置き換えてください）。
 
    ```bash
    chmod +x OpenFish-…-linux-arm64.AppImage
    ./OpenFish-…-linux-arm64.AppImage
    ```
 
-2. FUSE が足りないと表示されたら `sudo apt install libfuse2`（Ubuntu 24.04 では `libfuse2t64`）を入れるか、直接展開して実行します：`./OpenFish-…-linux-arm64.AppImage --appimage-extract-and-run`。
+2. FUSE が足りないと表示されたら、お使いの環境に合わせてインストールしてください：
+
+   ```bash
+   # Ubuntu 24.04+
+   sudo apt install libfuse2t64
+
+   # Ubuntu 22.04 / Debian 12
+   sudo apt install libfuse2
+   ```
+
+   または FUSE なしで直接展開して実行することもできます：`./OpenFish-…-linux-arm64.AppImage --appimage-extract-and-run`。
 
 ### Linux / VPS クラウドサーバーでの運用（24 時間稼働）
 
@@ -243,19 +249,32 @@ docker run -d --name openfish --restart unless-stopped \
   ghcr.io/eas00000n/openfish:latest
 ```
 
-デフォルトでポート `5210` が開きます。データは `./data`、ワークスペースは `./workspace` に永続化されます。`http://<サーバーIP>:5210` を開いて初期設定とペアリングを行ってください。
+デフォルトでポート `5210` が開き、公式イメージでは `OPENFISH_LAN=1` がデフォルトで有効です（リモートブラウザからのアクセス可）。データは `./data`、ワークスペースは `./workspace` に永続化されます。
+
+**ヘッドレス環境での初回ペアリング（6 桁のペアリングコード取得）：** セキュリティのため、リモートブラウザで初めて `http://<サーバーIP>:5210` を開くときはペアリングコードが必要で、`/api/pair` はループバックからのみ応答します。Docker ホスト側で次のコマンドを実行してコードを取得してください：
+
+```bash
+docker exec openfish node -e "fetch('http://127.0.0.1:5210/api/pair').then(r=>r.json()).then(console.log)"
+```
 
 > クラウドサーバーではセキュリティグループ / ファイアウォールで TCP `5210` を許可してください（例：Oracle Cloud の VCN Security List。Oracle Linux では `sudo firewall-cmd --permanent --add-port=5210/tcp && sudo firewall-cmd --reload`）。
 
 **方法 2：Node.js 22 + systemd**
 
-Node.js 22.18 以上が入った 64 ビットの Ubuntu / Debian / Oracle Linux サーバーで実行します（Node.js 22 が未導入の場合：Ubuntu / Debian と 64 ビット Raspberry Pi OS は `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs git`、Oracle Linux / RHEL は `curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo -E bash - && sudo dnf install -y nodejs git`）：
+Node.js 22.18 以上（または 23.6+ / 24+、**23.0–23.5 は非対応**）が入った 64 ビットの Ubuntu / Debian / Oracle Linux サーバーで実行します（Node.js 22 が未導入の場合：Ubuntu / Debian と 64 ビット Raspberry Pi OS は `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs git`、Oracle Linux / RHEL は `curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo -E bash - && sudo dnf install -y nodejs git`）：
 
 ```bash
+git clone https://github.com/Eas00000n/OpenFish.git && cd OpenFish
 bash scripts/install-linux.sh
 ```
 
-依存関係のインストールと Web UI のビルドを行い、常駐・自動起動用の `systemd` 設定例を表示します（`systemctl enable --now openfish`）。
+依存関係のインストールと Web UI のビルドを行い、`OPENFISH_LAN=1` がデフォルト有効な `systemd` 設定を生成します（`systemctl enable --now openfish`）。
+
+**ヘッドレス環境での初回ペアリング（6 桁のペアリングコード取得）：** リモートブラウザから `http://<サーバーIP>:5210` を開く前に、サーバー上で次のコマンドを実行して 6 桁のコードを取得してください（`/api/pair` はループバックのみ応答）：
+
+```bash
+curl -s http://127.0.0.1:5210/api/pair
+```
 
 > ヒント：インターネット上に公開する場合は、ファイアウォールで必要なポートだけを許可し、Nginx / Caddy などのリバースプロキシで HTTPS 化することを推奨します。
 
@@ -293,6 +312,7 @@ OpenFish 本体は無料ですが、彼女が考えて話すための AI モデ�
 
 - Mac：新しい OpenFish を「アプリケーション」にドラッグし、「置き換える」を選択。
 - Windows：新しいインストーラーをそのまま実行。
+- Linux（AppImage）：新しい `.AppImage` をダウンロードし、`chmod +x` で実行権限を付けて旧ファイルを置き換え、起動し直す。
 
 会話・記憶・設定はアプリ本体の外に保存されているため、更新しても消えません。
 
@@ -302,6 +322,7 @@ OpenFish 本体は無料ですが、彼女が考えて話すための AI モデ�
 
 - Mac：ホームフォルダ内の `.openfish`（隠しフォルダなので、Finder で `Command + Shift + .`（ピリオド）を押すと表示されます）
 - Windows：`C:\Users\あなたのユーザー名\.openfish`
+- Linux（AppImage）：`~/.openfish`（ワークスペースのデフォルトは `~/OpenFish-files`）
 
 環境変数 `OPENFISH_HOME` を設定すると、データディレクトリとデスクトップシェルのデータディレクトリがまとめてそこへ移動します（デスクトップシェル側だけを別に分けたい場合は `OPENFISH_USER_DATA` を指定できます）。
 
@@ -311,6 +332,7 @@ OpenFish 本体は無料ですが、彼女が考えて話すための AI モデ�
 
 - Mac：OpenFish を終了し、「アプリケーション」からゴミ箱へ移動。
 - Windows：スタート →「設定」→「アプリ」→ OpenFish を選んで「アンインストール」。
+- Linux（AppImage）：OpenFish を終了し、`.AppImage` ファイルを削除してください。ログイン時自動起動を有効にしていた場合は `~/.config/autostart/openfish.desktop` もあわせて削除できます。
 
 アンインストールで消えるのはアプリ本体だけで、会話や記憶は `.openfish` に残ります（再インストールすれば続きから会えます）。完全に消したい場合は、アンインストール後にこのフォルダも削除してください（元に戻せません）。
 
@@ -319,6 +341,7 @@ OpenFish 本体は無料ですが、彼女が考えて話すための AI モデ�
 **開けないとき**
 - Mac で「開発元を検証できません」「壊れています」と出る：「システム設定 → プライバシーとセキュリティ」で「このまま開く」を押すか、「アプリケーション」で OpenFish を右クリック →「開く」→「開く」。初回のみ必要です。
 - Windows でブロックされる：青い画面で「詳細情報」→「実行」。セキュリティソフト側では「許可」。
+- Linux AppImage が起動しない・FUSE 不足と表示される：`chmod +x` を実行したか確認し、Ubuntu 24.04+ では `sudo apt install libfuse2t64`（Ubuntu 22.04 / Debian 12 では `sudo apt install libfuse2`）を入れるか、`--appimage-extract-and-run` を付けて起動してください。
 - ウィンドウが消えた：バックグラウンドで動いています。メニューバー（Mac 右上）またはタスクトレイ（Windows 右下）のクジラをクリックしてください。
 - 「別のバージョンの OpenFish で開かれています」と出る：以前ターミナルから起動していた場合は、そのターミナルを閉じる（または `Ctrl+C` で止める）してから「再試行」を押してください。記憶や会話は消えません。
 
@@ -351,7 +374,7 @@ OpenFish 本体は無料ですが、彼女が考えて話すための AI モデ�
 
 ## 開発者向け
 
-Node.js 22.18 以上が必要です。
+Node.js 22.18+（または 23.6+ / 24+、`23.0–23.5` は非対応）が必要です。
 
 ```bash
 npm install
@@ -367,7 +390,7 @@ npm run typecheck
 - 課金せずにテスト：`npm run mock` でモックモデルを起動し（`MOCK_PORT` でポート変更）、別ターミナルで
   `OPENFISH_BASE_URL=http://127.0.0.1:5299 OPENFISH_API_KEY=mock OPENFISH_HOME=/tmp/openfish-mock npm start` を実行します。
 - Web のみ開発：`npm run dev -w web` はデフォルトで `web/mock/` のダミーデータに接続。`OPENFISH_API=http://localhost:5210 npm run dev -w web` で実サーバーに接続します。
-- デスクトップ版（Electron）：`npm run app` でそのまま起動。Mac パッケージは `desktop/` で `npm install && npm run dist` を実行すると `desktop/release/OpenFish-<バージョン>-mac-arm64.dmg` が生成されます。Windows パッケージは Windows 上で `npm run dist:win` を実行するか、`gh workflow run desktop-windows.yml` で GitHub Actions 上にビルド＆モックモデルによるインストール／チャット／アンインストール／再インストール検証を走らせ、Artifacts から取得できます。Linux AppImage は Linux マシン（または WSL）の `desktop/` で `npm run dist:linux` を実行すると `desktop/release/OpenFish-<バージョン>-linux-x64.AppImage` が生成されます。arm64 版は `npm run dist:linux:arm64`（リポジトリルートからなら `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`）で `desktop/release/OpenFish-<バージョン>-linux-arm64.AppImage` が生成されます。Windows 上では AppImage を直接ビルドできないため、`gh workflow run desktop-linux-arm64.yml` で GitHub Actions の arm64 ランナー上にサービス / Docker のチェックと AppImage のビルドを走らせ、Artifacts から取得することもできます。
+- デスクトップ版（Electron）：`npm run app` でそのまま起動。Mac パッケージは `desktop/` で `npm install && npm run dist` を実行すると `desktop/release/OpenFish-<バージョン>-mac-arm64.dmg` が生成されます。Windows パッケージは Windows 上で `npm run dist:win` を実行するか、`gh workflow run desktop-windows.yml` で GitHub Actions 上にビルド＆モックモデルによるインストール／チャット／アンインストール／再インストール検証を走らせ、Artifacts から取得できます。Linux AppImage は Linux マシン（または WSL）の `desktop/` で `npm run dist:linux` を実行すると `desktop/release/OpenFish-<バージョン>-linux-x86_64.AppImage` が生成されます。arm64 版は `npm run dist:linux:arm64`（リポジトリルートからなら `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`）で `desktop/release/OpenFish-<バージョン>-linux-arm64.AppImage` が生成されます。Windows 上では AppImage を直接ビルドできないため、`gh workflow run desktop-linux-arm64.yml` で GitHub Actions の arm64 ランナー上にサービス / Docker のチェックと AppImage のビルドを走らせ、Artifacts から取得することもできます（リリースごとに `arm64` AppImage は GitHub Releases にも自動公開されます）。
 - 画面チェックとスクショ撮影スクリプトは `web/scripts/` にあります（`npm --prefix desktop install` で playwright-core が必要）。機能スクショの再生成は `node web/scripts/showcase.mjs`（モックモデルと一時データフォルダを使い、ネットワークには接続しません）。
 - アイコン変更：`node desktop/scripts/make-icons.mjs <名前>`（候補は `design/logo/`）。
 

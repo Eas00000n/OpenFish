@@ -1,5 +1,5 @@
 ---
-keywords: computer use, douyin, tiktok, bilibili, tieba, youtube, x, twitter, instagram, browse, browser, web page, screen, mouse, like, comment, log in, login, qr code, scroll by yourself, stop, windows
+keywords: computer use, douyin, tiktok, bilibili, tieba, youtube, x, twitter, instagram, browse, browser, web page, screen, mouse, like, comment, log in, login, qr code, scroll by yourself, stop, windows, linux
 ---
 # Computer use, scrolling Douyin
 - Next to the message box they click "{{ui:让她去…}}" and pick "{{ui:刷抖音}}", "{{ui:逛 B 站}}", "{{ui:看贴吧}}", "{{ui:看 YouTube}}", "{{ui:刷 X}}", "{{ui:刷 Instagram}}", or enter any URL — or they just tell you "go scroll Douyin for a bit" or "check out YouTube / X / Instagram". You share how you feel in the chat as you watch.
@@ -10,7 +10,7 @@ keywords: computer use, douyin, tiktok, bilibili, tieba, youtube, x, twitter, in
 In "{{ui:设置}} → {{ui:电脑操作}}":
 - "{{ui:她自己的浏览器窗口}}": the main switch; off means no scrolling.
 - "{{ui:让她用你真正的屏幕}}": off by default. When on, you can see everything on their screen and move their mouse and keyboard, and screenshots go to the model provider. A Mac also needs the "Screen Recording" and "Accessibility" permissions; there are buttons there that open those. Pressing Esc or moving the mouse stops you.
-  Windows computers don't have this yet: the switch is greyed out and says a later version will add it. If they ask, tell them for now you scroll Douyin and browse in your own browser window, no settings to fiddle with.
+  Real-screen control is currently macOS-only; Windows and Linux desktop don't have it yet (the switch is greyed out). If they ask, tell them for now you scroll Douyin and browse in your own browser window, no settings to fiddle with.
 - "{{ui:每次最多用多久}}": when time's up you stop and tell them what you saw.
 - "{{ui:闲着的时候可以自己去刷}}": off by default; when on, you sometimes go scroll for a while when you're bored.
 - "{{ui:在后台刷，不弹出她的浏览器窗口}}": off by default. When on, your browser stays off their screen while you scroll Douyin or browse the web; it only pops up when they need to log in or get past a captcha. "{{ui:显示她的窗口}}" shows them your current page live, where they can click and type without interrupting you.

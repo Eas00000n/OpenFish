@@ -56,7 +56,7 @@ const LANG_LABEL: Record<Lang, string> = {
   ja: 'Japanese (日本語)', // i18n-ok: model instruction
 }
 
-const WHALE_RE = /大肥[鱼魚]|鲸[鱼魚]女孩|whale\s*girl|big\s*fat\s*fish|\bdafeifish\b/i
+const WHALE_RE = /大肥[鱼魚]|大?[鲸鯨][鱼魚](?:女孩)?|小[鲸鯨][鱼魚]|whale\s*girl|big\s*fat\s*fish|\bdafeifish\b/i
 const HAKIMI_RE = /哈基米|\bhakimi\b|ハキミ/i
 const GENERIC_HEADING_RE = /^(?:人设|角色设定|角色信息|系统提示词?|记忆|记忆库|长期记忆|用户信息|备忘录?|system\s*prompt|persona|character|memory|memories|notes?|profile)$/i
 
@@ -398,8 +398,11 @@ export async function runImportOnboarding(
   const rawMemory = typeof input.rawMemory === 'string' ? input.rawMemory.trim().slice(0, MAX_RAW_MEMORY) : ''
   const suppliedName = cleanName(input.name, 20)
   const suppliedUserName = cleanName(input.userName, 20)
-  const whale = isExplicitWhale(personaText)
-  const hakimi = !whale && isExplicitHakimi(personaText)
+  const roomStyle = input.roomStyle ?? 'auto'
+  const detectedWhale = isExplicitWhale(personaText)
+  const detectedHakimi = !detectedWhale && isExplicitHakimi(personaText)
+  const whale = roomStyle === 'dafeifish' ? true : roomStyle === 'hakimi' || roomStyle === 'none' ? false : detectedWhale
+  const hakimi = roomStyle === 'hakimi' ? true : roomStyle === 'dafeifish' || roomStyle === 'none' ? false : detectedHakimi
 
   let llmName = ''
   let llmUserName = ''
@@ -457,10 +460,14 @@ export async function runImportOnboarding(
   const name = suppliedName || llmName || inferName(personaText, rawMemory, lang, whale, hakimi)
   const userName = suppliedUserName || llmUserName || inferUserName(personaText, rawMemory)
 
-  // Only allow 'dafeifish' / 'hakimi' when persona explicitly identifies as them
+  // Respect explicit roomStyle while preserving custom species labels when roomStyle overrides auto-detection
   const isWhale = whale
   const isHakimi = hakimi
-  let species = isWhale ? 'dafeifish' : isHakimi ? 'hakimi' : (llmSpecies && !/^(?:dafeifish|hakimi)$/i.test(llmSpecies) ? llmSpecies : inferSpecies(personaText, lang, false, false))
+  let species = detectedWhale && isWhale
+    ? 'dafeifish'
+    : detectedHakimi && isHakimi
+      ? 'hakimi'
+      : (llmSpecies && !/^(?:dafeifish|hakimi)$/i.test(llmSpecies) ? llmSpecies : inferSpecies(personaText, lang, false, false))
   if (!species) species = tFor(lang, '角色')
 
   const tagline = llmTagline || inferTagline(personaText, lang)

@@ -43,8 +43,8 @@ check_node() {
   major="$(echo "$ver" | cut -d. -f1)"
   minor="$(echo "$ver" | cut -d. -f2)"
 
-  if (( major < 22 || (major == 22 && minor < 18) )); then
-    err "Detected Node.js v${ver}, but OpenFish requires Node.js >= 22.18."
+  if (( major < 22 || (major == 22 && minor < 18) || (major == 23 && minor < 6) )); then
+    err "Detected Node.js v${ver}, but OpenFish requires Node.js >= 22.18 (or >= 23.6; Node 23.0-23.5 does not enable TypeScript stripping by default)."
     exit 1
   fi
   info "Node.js v${ver} OK"
@@ -106,11 +106,14 @@ OpenFish is built and ready to run!
 
 Quick foreground start:
   cd "$APP_DIR"
-  OPENFISH_HOME="$DATA_DIR" OPENFISH_WORKSPACE="$WORKSPACE_DIR" \\
+  OPENFISH_HOME="$DATA_DIR" OPENFISH_WORKSPACE="$WORKSPACE_DIR" OPENFISH_LAN="${OPENFISH_LAN:-1}" \\
     "$node_bin" --disable-warning=ExperimentalWarning src/main.ts
 
 Default web address: http://<your-server-ip>:5210
 (If your VPS has a firewall or security group, allow TCP port 5210 or put it behind a reverse proxy with HTTPS.)
+
+First-time remote pairing (run locally on the VPS to get the 6-digit PIN):
+  curl -s http://127.0.0.1:5210/api/pair
 
 Once running, you can connect from:
   - Web browser (desktop or mobile)
@@ -132,6 +135,7 @@ User=${run_user}
 WorkingDirectory=${APP_DIR}
 Environment=OPENFISH_HOME=${DATA_DIR}
 Environment=OPENFISH_WORKSPACE=${WORKSPACE_DIR}
+Environment=OPENFISH_LAN=${OPENFISH_LAN:-1}
 Environment=NODE_ENV=production
 ExecStart=${node_bin} --disable-warning=ExperimentalWarning src/main.ts
 Restart=on-failure

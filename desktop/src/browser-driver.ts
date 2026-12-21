@@ -7,7 +7,7 @@
 // (login, captcha, the owner asked to watch), her window shows a live mirror of the same page (CDP screencast) and
 // forwards what the owner clicks or types to it: the page itself is never reloaded or recreated.
 import { getLang, t } from '../../src/i18n/index.ts'
-import { BaseWindow, clipboard, ipcMain, session, WebContentsView, type WebContents, type Rectangle } from 'electron'
+import { BaseWindow, clipboard, ipcMain, screen, session, WebContentsView, type WebContents, type Rectangle } from 'electron'
 import { join } from 'node:path'
 import type { Activity, ScreenAction, ScreenDriver } from '../../src/types.ts'
 import { keyEvents, parseChord } from './keys.ts'
@@ -138,8 +138,11 @@ export function createBrowserDriver(o: BrowserDriverOptions): BrowserDriver {
 
   /** Her window around a content view, with the shared status bar on top. */
   function makeHerWindow(content: WebContentsView, titleText: string, background: string): HerWindow {
+    const wa = screen.getPrimaryDisplay().workArea
+    const width = Math.min(PAGE_W, Math.max(320, wa.width - 24))
+    const height = Math.min(PAGE_H + BAR_H, Math.max(240, wa.height - 24))
     const win = new BaseWindow({
-      width: PAGE_W, height: PAGE_H + BAR_H, useContentSize: true, minWidth: 480, minHeight: 360,
+      width, height, useContentSize: true, minWidth: Math.min(480, width), minHeight: Math.min(360, height),
       title: titleText, show: false, backgroundColor: background, icon: o.icon,
       acceptFirstMouse: true, // macOS: a click on a window shown without focus (waiting for a login) lands right away
     })

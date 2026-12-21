@@ -6,10 +6,12 @@ import {
   type MenuItemConstructorOptions, type UtilityProcess, type WebContents,
 } from 'electron'
 import { execFile } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
 import type { Activity } from '../../src/types.ts'
 import { createBrowserDriver, type BrowserDriver } from './browser-driver.ts'
+import { serveShellPages, SHELL_SCHEME, shellPageUrl } from './shell-pages.ts'
 import { SERVER_VERSION } from '../../src/core/version.ts'
 import { setLang, t } from '../../src/i18n/index.ts'
 import { migrateConfig } from '../../src/core/config.ts'
@@ -17,6 +19,8 @@ import type { ShellEvent, ShellInfo, ShellPet, ShellRoom } from './shell-types.t
 
 const mac = process.platform === 'darwin'
 const win32 = process.platform === 'win32'
+const linux = process.platform === 'linux'
+const wayland = linux && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY)
 const OUT = __dirname
 const ASSETS = join(OUT, 'assets')
 const BG: Record<string, string> = { light: '#ffffff', dark: '#171717', navy: '#071330' }
@@ -81,7 +85,21 @@ const bgNow = () => BG[themeNow()] ?? BG.light
 const captionNow = () => ({ ...(CAPTION[themeNow()] ?? CAPTION.light), height: CAPTION_H })
 /** Windows keeps 「开机时自动打开」 under the exe path plus its arguments: ask with the same ones it was set with. */
 const LOGIN_ARGS = win32 ? ['--hidden'] : undefined
-const openAtLoginNow = () => !testRun && app.getLoginItemSettings(LOGIN_ARGS ? { args: LOGIN_ARGS } : undefined).openAtLogin
+const linuxAutostartPath = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'autostart', 'openfish.desktop')
+function openAtLoginNow(): boolean {
+  if (testRun) return false
+  if (linux) {
+    if (!app.isPackaged) return false
+    const p = linuxAutostartPath()
+    if (!existsSync(p)) return false
+    try {
+      return !/^\s*Hidden\s*=\s*true\s*$/mi.test(readFileSync(p, 'utf8'))
+    } catch {
+      return false
+    }
+  }
+  return app.getLoginItemSettings(LOGIN_ARGS ? { args: LOGIN_ARGS } : undefined).openAtLogin
+}
 
 // ---------- single instance ----------
 // `OpenFish --quit` asks the running copy to quit the normal way (Windows has no SIGTERM for that; tests and scripts use it).
@@ -126,11 +144,12 @@ async function boot() {
   }
   log(`启动 ${app.getVersion()}，数据在 ${HOME}，壳数据在 ${USER_DATA}`)
   lockDownSessions()
+  serveShellPages(OUT)
   Menu.setApplicationMenu(buildMenu())
   driver = createBrowserDriver({
     assets: OUT,
     name: () => petName(windowPet),
-    icon: win32 ? join(ASSETS, 'icon.ico') : undefined,
+    icon: win32 ? join(ASSETS, 'icon.ico') : mac ? undefined : join(ASSETS, 'icon.png'),
     defaultSound: () => browserSound,
     defaultHidden: () => browserHidden,
     log: (m, e) => log(m, e),
@@ -322,7 +341,7 @@ function onEvent(e: ShellEvent) {
   } else if (e.type === 'activity') {
     windowPet = e.petId
     driver.setActivity(e.activity as Activity)
-    if (e.activity.state === 'waiting_user') driver.reveal(false, 'wait') // without the keyboard; hidden mode: only while she waits
+    if (e.activity.state === 'waiting_user' && !wayland) driver.reveal(false, 'wait') // without the keyboard; hidden mode: only while she waits (skip on Wayland where showInactive steals focus)
   } else if (e.type === 'message') {
     const p = petOf(e.petId)
     if (p?.muted) return
@@ -415,12 +434,12 @@ function openChat(hash: string) {
 // ---------- window ----------
 function createWindow() {
   const s = validBounds(state.bounds)
-  // first start: 1120x780, but never bigger than the screen (small Windows laptops at 125-150 % have ~1100x650 to show)
+  // first start: 1120x780, but never bigger than the screen (small Windows laptops at 125-150 % or 800x480 Linux displays)
   const wa = screen.getPrimaryDisplay().workArea
-  const first = { width: Math.min(1120, wa.width - 24), height: Math.min(780, wa.height - 24) }
+  const first = { width: Math.max(320, Math.min(1120, wa.width - 24)), height: Math.max(240, Math.min(780, wa.height - 24)) }
   win = new BrowserWindow({
     ...(s ?? first),
-    minWidth: 360, minHeight: 520, show: false, title: 'OpenFish', backgroundColor: bgNow(),
+    minWidth: Math.min(360, first.width), minHeight: Math.min(520, first.height), show: false, title: 'OpenFish', backgroundColor: bgNow(),
     // macOS: traffic lights over the page. Windows: no grey system title bar; the page's own strip with the window buttons on it.
     ...(mac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 12 } } : win32 ? { titleBarStyle: 'hidden' as const, titleBarOverlay: captionNow() } : {}),
     autoHideMenuBar: !mac, icon: win32 ? join(ASSETS, 'icon.ico') : mac ? undefined : join(ASSETS, 'icon.png'),
@@ -486,7 +505,7 @@ let loadingWanted = true
 function showLoading(error?: string) {
   if (!win || win.isDestroyed()) return
   loadingWanted = true
-  void win.loadFile(join(OUT, 'loading.html'), { query: { theme: themeNow(), ...(error ? { error } : {}) } })
+  void win.loadURL(shellPageUrl('loading.html', { theme: themeNow(), ...(error ? { error } : {}) }))
 }
 function showApp() {
   if (!win || win.isDestroyed() || !serverUrl) return
@@ -495,7 +514,7 @@ function showApp() {
 }
 function guardHistory(wc: WebContents) {
   wc.on('did-navigate', (_e, url) => {
-    if (url.startsWith('file:')) {
+    if (isLoadingUrl(url)) {
       if (!loadingWanted && serverUrl) {
         log('窗口退回了加载页，回到她的页面')
         showApp()
@@ -513,10 +532,11 @@ function showWindow() {
 }
 
 function validBounds(b?: ShellState['bounds']) {
-  if (!b || b.width < 360 || b.height < 400) return undefined
+  if (!b || b.width < 320 || b.height < 240) return undefined
   const d = screen.getDisplayMatching(b).workArea
+  const clamped = { width: Math.min(b.width, d.width), height: Math.min(b.height, d.height) }
   const visible = b.x < d.x + d.width - 80 && b.x + b.width > d.x + 80 && b.y >= d.y - 10 && b.y < d.y + d.height - 80
-  return visible ? b : { width: Math.min(b.width, d.width), height: Math.min(b.height, d.height) }
+  return visible ? { ...b, ...clamped } : clamped
 }
 
 function showError(text: string) {
@@ -526,9 +546,19 @@ function showError(text: string) {
 }
 
 // ---------- security ----------
+const isLoadingUrl = (url: string) => {
+  try {
+    const u = new URL(url)
+    if (u.protocol === `${SHELL_SCHEME}:` && u.host === 'shell' && u.pathname === '/loading.html') return true
+    return u.protocol === 'file:' && u.pathname.endsWith('/loading.html')
+  } catch {
+    return false
+  }
+}
 const isOurPage = (url: string) => {
   try {
     const u = new URL(url)
+    if (u.protocol === `${SHELL_SCHEME}:` && u.host === 'shell') return true
     if (u.protocol === 'file:') return u.pathname.endsWith('/loading.html')
     return !!serverUrl && u.origin === new URL(serverUrl).origin
   } catch {
@@ -637,11 +667,66 @@ ipcMain.handle('shell:her-browser', (e) => {
   if (!fromUs(e)) return false
   return driver.reveal(true)
 })
+const MAX_SAVE_BYTES = 50 * 1024 * 1024
+ipcMain.handle('shell:save-file', async (e, filename: unknown, content: unknown) => {
+  if (!fromUs(e)) return { saved: false }
+  if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > MAX_SAVE_BYTES) return { saved: false }
+  if (!win || win.isDestroyed()) return { saved: false }
+  const raw = typeof filename === 'string' ? filename.trim() : ''
+  const cleaned = raw.split(/[/\\]/).pop()?.replace(/[<>:"|?*\x00-\x1f]/g, '_').replace(/^\.+/, '').trim().slice(0, 80) ?? ''
+  const safeName = cleaned
+    ? (cleaned.toLowerCase().endsWith('.json') ? cleaned : `${cleaned.slice(0, 75)}.json`)
+    : 'openfish-save.json'
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    defaultPath: join(app.getPath('downloads'), safeName),
+    filters: [{ name: 'OpenFish Backup (JSON)', extensions: ['json'] }],
+  })
+  if (canceled || !filePath) return { saved: false, canceled: true }
+  try {
+    writeFileSync(filePath, content, { encoding: 'utf8', mode: 0o600 })
+    return { saved: true, path: filePath }
+  } catch (err) {
+    log('保存导出文件失败', err)
+    return { saved: false }
+  }
+})
 
 function setOpenAtLogin(on: boolean) {
   // a test run never writes the login items (Windows: the Run key of this user, shared with a real OpenFish)
-  if (testRun) log('开机时自动打开（测试运行，没改系统设置）：' + on)
-  else app.setLoginItemSettings({ openAtLogin: !!on, args: LOGIN_ARGS })
+  if (testRun) {
+    log('开机时自动打开（测试运行，没改系统设置）：' + on)
+  } else if (linux) {
+    if (!app.isPackaged) {
+      log('开机时自动打开（Linux 开发运行，跳过写入 autostart）：' + on)
+    } else {
+      const p = linuxAutostartPath()
+      try {
+        if (on) {
+          const execTarget = (process.env.APPIMAGE || process.execPath).replace(/["\\$`]/g, '\\$&')
+          mkdirSync(dirname(p), { recursive: true, mode: 0o700 })
+          writeFileSync(
+            p,
+            [
+              '[Desktop Entry]',
+              'Type=Application',
+              'Name=OpenFish',
+              `Exec="${execTarget}" --hidden`,
+              'X-GNOME-Autostart-enabled=true',
+              'Terminal=false',
+              '',
+            ].join('\n'),
+            { encoding: 'utf8', mode: 0o600 },
+          )
+        } else {
+          rmSync(p, { force: true })
+        }
+      } catch (e) {
+        log('写入 Linux 开机启动项失败', e)
+      }
+    }
+  } else {
+    app.setLoginItemSettings({ openAtLogin: !!on, args: LOGIN_ARGS })
+  }
   updateTray()
   Menu.setApplicationMenu(buildMenu())
 }
@@ -788,8 +873,57 @@ function buildMenu() {
 }
 
 // ---------- another OpenFish on the same data? ----------
-function run(cmd: string, args: string[]): Promise<string> {
-  return new Promise((ok) => execFile(cmd, args, { timeout: 4000 }, (_e, out) => ok(String(out ?? ''))))
+function run(cmd: string, args: string[]): Promise<{ out: string; code?: string }> {
+  return new Promise((ok) => execFile(cmd, args, { timeout: 4000 }, (e, out) => ok({ out: String(out ?? ''), code: (e as NodeJS.ErrnoException | null)?.code })))
+}
+function findOtherInstanceLinuxProc(dbs: string[]): { pid?: number; port?: number } | null {
+  const targets = new Set(dbs)
+  const matched: { pid: number; inodes: Set<string> }[] = []
+  let entries: string[]
+  try {
+    entries = readdirSync('/proc')
+  } catch {
+    return null
+  }
+  for (const name of entries) {
+    if (!/^\d+$/.test(name)) continue
+    const pid = Number(name)
+    if (!pid || pid === process.pid) continue
+    let fds: string[]
+    try {
+      fds = readdirSync(`/proc/${pid}/fd`)
+    } catch {
+      continue
+    }
+    let hasDb = false
+    const inodes = new Set<string>()
+    for (const fd of fds) {
+      try {
+        const target = readlinkSync(`/proc/${pid}/fd/${fd}`)
+        if (targets.has(target)) hasDb = true
+        const m = /^socket:\[(\d+)\]$/.exec(target)
+        if (m) inodes.add(m[1])
+      } catch {}
+    }
+    if (hasDb) matched.push({ pid, inodes })
+  }
+  if (!matched.length) return null
+  for (const { pid, inodes } of matched) {
+    if (!inodes.size) continue
+    for (const table of [`/proc/${pid}/net/tcp`, `/proc/${pid}/net/tcp6`]) {
+      try {
+        const lines = readFileSync(table, 'utf8').split('\n').slice(1)
+        for (const line of lines) {
+          const cols = line.trim().split(/\s+/)
+          if (cols.length < 10 || cols[3] !== '0A' || !inodes.has(cols[9])) continue
+          const portHex = cols[1].split(':')[1]
+          const port = portHex ? parseInt(portHex, 16) : 0
+          if (port > 0) return { pid, port }
+        }
+      } catch {}
+    }
+  }
+  return { pid: matched[0].pid }
 }
 async function serverVersion(port: number): Promise<number | undefined> {
   try {
@@ -806,13 +940,14 @@ async function findOtherInstance(home: string): Promise<{ pid?: number; port?: n
   // round 3 keeps the list of pets in hub.db; an older version only opens the first pet's openfish.db
   const dbs = [join(home, 'hub.db'), join(home, 'openfish.db')].filter((f) => existsSync(f))
   if (!dbs.length) return null
-  const db = dbs[dbs.length - 1]
   if (!win32) {
     const lsof = existsSync('/usr/sbin/lsof') ? '/usr/sbin/lsof' : 'lsof'
-    const pids = (await run(lsof, ['-t', '--', ...dbs])).split(/\s+/).map(Number).filter((p) => p && p !== process.pid)
-    if (!pids.length) return null
+    const res = await run(lsof, ['-t', '--', ...dbs])
+    if (linux && res.code === 'ENOENT') return findOtherInstanceLinuxProc(dbs)
+    const pids = res.out.split(/\s+/).map(Number).filter((p) => p && p !== process.pid)
+    if (!pids.length) return linux && res.code ? findOtherInstanceLinuxProc(dbs) : null
     for (const pid of pids) {
-      const out = await run(lsof, ['-a', '-p', String(pid), '-iTCP', '-sTCP:LISTEN', '-n', '-P', '-Fn'])
+      const { out } = await run(lsof, ['-a', '-p', String(pid), '-iTCP', '-sTCP:LISTEN', '-n', '-P', '-Fn'])
       const m = out.match(/^n.*:(\d+)$/m)
       if (m) return { pid, port: Number(m[1]) }
     }

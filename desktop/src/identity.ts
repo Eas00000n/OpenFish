@@ -23,6 +23,8 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 
+if (process.platform !== 'win32') process.umask(0o077)
+
 const builtAs = app.getName() // productName from package.json, before setName
 const testBuild = app.isPackaged && builtAs !== 'OpenFish'
 const shellData = process.env.OPENFISH_SHELL_DATA?.trim() || ''
@@ -77,7 +79,7 @@ const userDataDir = shellData || (envUserData ? expandPath(envUserData) : custom
 app.setName('OpenFish')
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID)
 if (userDataDir) {
-  for (const d of ['logs', 'Crashpad']) mkdirSync(join(userDataDir, d), { recursive: true }) // setPath wants folders that exist
+  for (const d of ['logs', 'Crashpad']) mkdirSync(join(userDataDir, d), { recursive: true, mode: 0o700 }) // setPath wants folders that exist
   app.setPath('userData', userDataDir)
   app.setPath('sessionData', userDataDir)
   app.setPath('logs', join(userDataDir, 'logs'))

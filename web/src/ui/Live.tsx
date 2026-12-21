@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { set, setLiveOpen, useStore, loadCareMenu, refreshToday, refreshWardrobe, refreshWeather } from '../store.ts'
+import { api } from '../api.ts'
+import { errText, set, setLiveOpen, setProfile, toast, useStore, loadCareMenu, refreshToday, refreshWardrobe, refreshWeather } from '../store.ts'
 import { ActivityCard } from './Activity.tsx'
 import { Icon } from '../icons.tsx'
 import { ago, hm, isHakimi, isWhale, petName } from '../util.ts'
@@ -52,6 +53,21 @@ export function Live({ side }: { side: boolean }) {
   const hasRoom = isWhale(profile) || isHakimi(profile)
   const stage = useRef<StageHandle>(null)
   const [closet, setCloset] = useState(false)
+  const [enablingRoom, setEnablingRoom] = useState<null | 'whale' | 'hakimi'>(null)
+  const enableRoom = async (character: 'whale' | 'hakimi') => {
+    if (enablingRoom) return
+    setEnablingRoom(character)
+    try {
+      const next = await api.setAvatar({ id: 'classic', character }, petId)
+      setProfile(next)
+      void refreshWardrobe(petId)
+      toast(t('房间已开启'))
+    } catch (e) {
+      toast(errText(e), 'error')
+    } finally {
+      setEnablingRoom(null)
+    }
+  }
   useEffect(() => {
     setCloset(false)
     void loadCareMenu(petId)
@@ -92,6 +108,15 @@ export function Live({ side }: { side: boolean }) {
                 )}
               </div>
               {profile?.tagline && <p className="companion-tagline">{profile.tagline}</p>}
+              <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                <span className="muted" style={{ fontSize: '0.82rem' }}>{t('想给 TA 配一个房间？')}</span>
+                <button type="button" className="btn small" disabled={!!enablingRoom} onClick={() => void enableRoom('whale')}>
+                  {t('大肥鱼房间')}
+                </button>
+                <button type="button" className="btn small" disabled={!!enablingRoom} onClick={() => void enableRoom('hakimi')}>
+                  {t('哈基米房间')}
+                </button>
+              </div>
             </div>
           </div>
         )}

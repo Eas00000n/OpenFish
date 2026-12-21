@@ -10,7 +10,11 @@ services:
     environment:
       OPENFISH_HOME: /data
       OPENFISH_WORKSPACE: /workspace
+      OPENFISH_LAN: "1"
+      XDG_DATA_HOME: /data/.local/share
       # TZ: Asia/Shanghai
+    # 首次从其他设备访问时，在宿主机执行下面命令查看 6 位配对码：
+    # docker exec openfish node -e "fetch('http://127.0.0.1:5210/api/pair').then(r=>r.json()).then(console.log)"
     volumes:
       - ./data:/data
       - ./workspace:/workspace

@@ -40,6 +40,7 @@ export interface Life extends LifeApi {
   proactiveLog(limit?: number): ProRecord[]
   setAvatar(urlOrEmoji: string): PetProfile
   setName(name: string): PetProfile
+  reloadSheet(): void
   knowledge(): KnowledgeLevel
   setKnowledge(level: KnowledgeLevel): string
   lang(): Lang
@@ -531,7 +532,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     S = { ...FRESH, affection: 72, bornAt: t0, nextProAt: t0 + 3 * HOUR }
     const profile: PetProfile = {
       name: extracted.name,
-      species: extracted.isWhale ? localName(l, '大肥鱼') : extracted.isHakimi ? localName(l, '哈基米') : extracted.species, // i18n-ok: preset key
+      species: extracted.species === 'dafeifish' ? localName(l, '大肥鱼') : extracted.species === 'hakimi' ? localName(l, '哈基米') : extracted.species, // i18n-ok: preset key
       avatar: extracted.isWhale ? '/art/avatar.webp' : extracted.isHakimi ? '/art/hakimi/avatar.webp' : '✨',
       tagline: extracted.tagline,
       userName: extracted.userName,
@@ -616,7 +617,35 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       if (!ok) throw new Error(t('这个头像用不了，换一张试试'))
       const next = { ...p, avatar: v }
       setKv('profile', next)
+      let presetChanged = false
+      if (v.startsWith('/art/hakimi/')) {
+        if (sheet.presetKey !== 'hakimi') {
+          sheet = { ...sheet, presetKey: 'hakimi', emoji: '🐱' }
+          presetChanged = true
+        }
+      } else if (v === '/art/avatar.webp' || v.startsWith('/art/avatars/')) {
+        if (sheet.presetKey !== 'dafeifish') {
+          sheet = { ...sheet, presetKey: 'dafeifish', emoji: '🐳' }
+          presetChanged = true
+        }
+      } else if (!v.startsWith('/')) {
+        if (sheet.presetKey !== 'custom') {
+          sheet = { ...sheet, presetKey: 'custom', emoji: v }
+          presetChanged = true
+        }
+      }
+      if (presetChanged) {
+        setKv('sheet', sheet)
+        try { db.prepare("DELETE FROM wardrobe_kv WHERE k IN ('applied', 'avatarSet', 'choice', 'pin')").run() } catch {}
+        emitStatus(true)
+      }
       return next
+    },
+    reloadSheet() {
+      const saved = getKv<Sheet | null>('sheet', null)
+      if (saved) sheet = { ...saved, knowledge: knowledgeLevel(saved.knowledge) }
+      plans.clear()
+      emitStatus(true)
     },
     status,
     body: () => body(),

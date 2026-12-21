@@ -57,16 +57,10 @@ jobs:
         run: |
           docker build -t openfish:arm64 .
           test "$(docker image inspect -f '{{.Architecture}}' openfish:arm64)" = arm64
-          # NOTE: temporary workaround while #21 is open: the image currently defaults to server.lan=false
-          # (loopback only), so a plain `docker run -p 5210:5210` is unreachable from the host. This
-          # arm64 job only verifies the image builds and serves under arm64, not the default deploy path.
-          # The smoke needs the server to listen beyond container loopback so the published port works.
-          mkdir -p /tmp/openfish-arm64-data
-          printf '{"server":{"lan":true}}\n' > /tmp/openfish-arm64-data/config.json
-          docker run -d --name openfish-arm64 -p 5210:5210 -v /tmp/openfish-arm64-data:/data openfish:arm64
+          docker run -d --name openfish-arm64 -p 5210:5210 openfish:arm64
           trap 'docker rm -f openfish-arm64' EXIT
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:5210/api/ping >/dev/null; then
+            if curl -fsS http://127.0.0.1:5210/api/ping | grep -q '"lan":true'; then
               echo "arm64 服务端启动成功"
               exit 0
             fi
@@ -169,6 +163,11 @@ jobs:
           test "$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:5210/art/hakimi/live/anime-starry.base.webp)" = 200 || { echo "Hakimi 立绘打不开"; exit 1; }
           curl -fsS 'http://127.0.0.1:5210/api/avatars?character=hakimi' | grep -q '"id":"classic"' || { echo "Hakimi 头像列表不对"; exit 1; }
           curl -fsS http://127.0.0.1:5210/api/computer | grep -q '"browser":{"ok":true}' || { echo "主进程浏览器驱动不可用"; exit 1; }
+          if grep -Eq 'Failed to load URL|ERR_FILE_NOT_FOUND' "$smoke/app.log"; then
+            echo "AppImage 日志出现页面加载错误："
+            cat "$smoke/app.log"
+            exit 1
+          fi
           echo "arm64 AppImage 在 Xvfb 下启动成功"
       - uses: actions/upload-artifact@v4
         with:

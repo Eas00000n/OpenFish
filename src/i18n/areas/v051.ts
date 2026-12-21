@@ -31,6 +31,16 @@ export default {
     '存档格式不对，请选择有效的 OpenFish 存档文件': 'Invalid save format. Please choose a valid OpenFish save file',
     '电脑版 OpenFish 版本过旧，请升级后再同步存档': 'Your desktop OpenFish is too old. Please update it before syncing saves',
     '电脑端返回的存档格式不对，请先升级电脑版 OpenFish': 'The save format returned by your computer is invalid. Please update desktop OpenFish first',
+
+    // Room style & migrated companion room
+    '房间已开启': 'Room enabled',
+    '想给 TA 配一个房间？': 'Want to give them a room?',
+    '大肥鱼房间': 'Whale Room',
+    '哈基米房间': 'Hakimi Room',
+    '不显示房间': 'No Room',
+    '房间形象': 'Room Style',
+    '给搬过来的她配一个房间形象，之后随时都能换': 'Pick a room style for your imported companion — you can change it anytime',
+    '可以随时为她开启或切换房间形象，不影响原有人设和记忆。': 'Enable or switch room styles anytime without affecting her persona or memories.',
   },
   'zh-TW': {
     // Save export & import
@@ -61,6 +71,16 @@ export default {
     '存档格式不对，请选择有效的 OpenFish 存档文件': '存檔格式不對，請選擇有效的 OpenFish 存檔檔案',
     '电脑版 OpenFish 版本过旧，请升级后再同步存档': '電腦版 OpenFish 版本過舊，請升級後再同步存檔',
     '电脑端返回的存档格式不对，请先升级电脑版 OpenFish': '電腦端回傳的存檔格式不對，請先升級電腦版 OpenFish',
+
+    // Room style & migrated companion room
+    '房间已开启': '房間已開啟',
+    '想给 TA 配一个房间？': '想給 TA 配一個房間？',
+    '大肥鱼房间': '大肥魚房間',
+    '哈基米房间': '哈基米房間',
+    '不显示房间': '不顯示房間',
+    '房间形象': '房間形象',
+    '给搬过来的她配一个房间形象，之后随时都能换': '給搬過來的她配一個房間形象，之後隨時都能換',
+    '可以随时为她开启或切换房间形象，不影响原有人设和记忆。': '可以隨時為她開啟或切換房間形象，不影響原有人設和記憶。',
   },
   ja: {
     // Save export & import
@@ -91,5 +111,15 @@ export default {
     '存档格式不对，请选择有效的 OpenFish 存档文件': 'セーブデータの形式が正しくありません。有効な OpenFish セーブデータファイルを選択してください',
     '电脑版 OpenFish 版本过旧，请升级后再同步存档': 'PC 版 OpenFish のバージョンが古すぎます。アップデートしてからセーブデータを同期してください',
     '电脑端返回的存档格式不对，请先升级电脑版 OpenFish': 'PC から返されたセーブデータの形式が正しくありません。先に PC 版 OpenFish をアップデートしてください',
+
+    // Room style & migrated companion room
+    '房间已开启': 'ルームを有効にしました',
+    '想给 TA 配一个房间？': 'ルームを用意しますか？',
+    '大肥鱼房间': 'クジラルーム',
+    '哈基米房间': 'ハキミルーム',
+    '不显示房间': 'ルームなし',
+    '房间形象': 'ルームスタイル',
+    '给搬过来的她配一个房间形象，之后随时都能换': 'お引っ越しした子のルームスタイルを選べます（いつでも変更可能）',
+    '可以随时为她开启或切换房间形象，不影响原有人设和记忆。': '設定や記憶を保ったまま、いつでもルームのオン・オフやスタイルを切り替えられます。',
   },
 } satisfies AreaDict

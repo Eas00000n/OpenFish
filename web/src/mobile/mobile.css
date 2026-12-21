@@ -62,10 +62,8 @@
   gap: 4px;
   padding: 4px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  background: var(--surface-2);
   border: 1px solid var(--line);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .mc-lang-pill {
@@ -179,11 +177,9 @@
   gap: 12px;
   padding: 18px;
   border-radius: 20px;
-  background: color-mix(in srgb, var(--raised) 86%, transparent);
+  background: var(--raised);
   border: 1.5px solid var(--line);
   box-shadow: var(--shadow);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   transition: border-color .18s, transform .15s, box-shadow .18s;
 }
 
@@ -191,7 +187,7 @@
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
   background:
     linear-gradient(160deg, color-mix(in srgb, var(--accent-soft) 55%, transparent) 0%, transparent 56%),
-    color-mix(in srgb, var(--raised) 90%, transparent);
+    var(--raised);
 }
 
 .mc-card.active {
@@ -477,12 +473,31 @@ html[data-shell="mobile"] body {
   overflow-x: clip;
 }
 
-/* Frosted-glass bottom tab bar with tactile active pill */
+/* Fast, zero-backdrop-filter mobile surfaces & GPU-composited transitions */
+.app.phone button {
+  touch-action: manipulation;
+}
+
+@keyframes phone-view-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.app.phone .main > * {
+  animation: phone-view-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app.phone .main > * {
+    animation: none !important;
+  }
+}
+
+/* Crisp opaque bottom tab bar with tactile active pill */
 .app.phone .nav {
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  backdrop-filter: blur(20px) saturate(1.35);
-  -webkit-backdrop-filter: blur(20px) saturate(1.35);
-  border-top: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  contain: layout style;
   padding:
     6px
     calc(8px + env(safe-area-inset-right, 0px))
@@ -520,15 +535,19 @@ html[data-shell="mobile"] body {
   color: var(--accent-text);
 }
 
-/* Frosted chat header & composer with safe areas */
+/* Opaque chat header & composer with safe areas (no backdrop-filter GPU readback stall) */
 .app.phone .chat-head {
-  background: color-mix(in srgb, var(--surface) 85%, transparent);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  contain: layout style;
   padding-top: calc(6px + env(safe-area-inset-top, 0px));
   padding-left: calc(8px + env(safe-area-inset-left, 0px));
   padding-right: calc(8px + env(safe-area-inset-right, 0px));
   min-height: calc(52px + env(safe-area-inset-top, 0px));
+}
+
+.app.phone .scroller {
+  contain: layout style;
 }
 
 .app.phone .icon-btn {
@@ -557,9 +576,9 @@ html[data-shell="mobile"] body {
 }
 
 .app.phone .composer-wrap {
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  contain: layout style;
   padding-left: calc(8px + env(safe-area-inset-left, 0px));
   padding-right: calc(8px + env(safe-area-inset-right, 0px));
 }

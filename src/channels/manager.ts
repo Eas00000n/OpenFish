@@ -17,6 +17,8 @@ import { readFileRef, saveFile, sniffImage } from '../core/files.ts'
 import { STICKERS } from '../life/presets/index.ts'
 
 const STICKER_DIR = resolve(fileURLToPath(new URL('../../web/public/art/stickers', import.meta.url)))
+const HAKIMI_STICKER_DIR = resolve(fileURLToPath(new URL('../../web/public/art/hakimi/stickers', import.meta.url)))
+const HAKIMI_SPECIES_RE = /^(hakimi|哈基米|ハキミ)$/i
 export const PAIR_MS = 10 * 60_000
 export const APP_ACTIVE_MS = 10 * 60_000 // the user wrote in the app this recently: her proactive messages stay in the app
 const STRANGER_EVERY_MS = 24 * 3600_000
@@ -492,12 +494,19 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
 
   function stickerOut(app: App, id: string, L: Lang): Out {
     const label = STICKERS[id]
-    const avatar = app.life.profile()?.avatar ?? ''
-    const file = resolve(STICKER_DIR, `${id}.webp`)
-    if (label && /^(\/|https?:)/.test(avatar) && file.startsWith(STICKER_DIR) && existsSync(file)) {
-      try {
-        return { image: { data: readFileSync(file), mime: 'image/webp', name: `${id}.webp`, sticker: true } }
-      } catch {}
+    const profile = app.life.profile()
+    const avatar = profile?.avatar ?? ''
+    if (label && /^(\/|https?:)/.test(avatar)) {
+      const isHakimiPet = HAKIMI_SPECIES_RE.test((profile?.species ?? '').trim()) || avatar.startsWith('/art/hakimi/')
+      const dirs = isHakimiPet ? [HAKIMI_STICKER_DIR, STICKER_DIR] : [STICKER_DIR]
+      for (const dir of dirs) {
+        const file = resolve(dir, `${id}.webp`)
+        if (file.startsWith(dir) && existsSync(file)) {
+          try {
+            return { image: { data: readFileSync(file), mime: 'image/webp', name: `${id}.webp`, sticker: true } }
+          } catch {}
+        }
+      }
     }
     return { text: label ? `[${tFor(L, label)}]` : '' }
   }

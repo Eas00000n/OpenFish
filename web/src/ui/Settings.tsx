@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { api, type ComputerStatus, type Knowledge } from '../api.ts'
 import type { Config, ContextStats, Lang, OnboardingQuestion, SkillInfo } from '../api.ts'
-import { errText, focusPet, patchPet, profileOf, removePet, saveSettings as save, set, setPet, toast, useStore } from '../store.ts'
+import { errText, focusPet, patchPet, profileOf, refreshWardrobe, removePet, saveSettings as save, set, setPet, setProfile, toast, useStore } from '../store.ts'
 import { Icon, type IconName } from '../icons.tsx'
-import { petName } from '../util.ts'
+import { isHakimi, isWhale, petName } from '../util.ts'
 import { shell } from '../shell.ts'
 import { t, num, fmtCompact, useLang, LANGS, LANG_NAMES } from '../i18n.ts'
 import { Dialog } from './Viewer.tsx'
@@ -398,6 +398,7 @@ function PetSection({ name, config }: { name: string; config: Config }) {
   const [note, setNote] = useState('')
   const [petNameInput, setPetNameInput] = useState(profile?.name ?? '')
   const [renaming, setRenaming] = useState(false)
+  const [roomBusy, setRoomBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [typed, setTyped] = useState('')
   const [removing, setRemoving] = useState(false)
@@ -428,6 +429,26 @@ function PetSection({ name, config }: { name: string; config: Config }) {
     setRenaming(false)
   }
 
+  const roomStyle: 'dafeifish' | 'hakimi' | 'none' = isHakimi(profile) ? 'hakimi' : isWhale(profile) ? 'dafeifish' : 'none'
+  const pickRoomStyle = async (nextStyle: 'dafeifish' | 'hakimi' | 'none') => {
+    if (nextStyle === roomStyle || roomBusy) return
+    setRoomBusy(true)
+    try {
+      const next = nextStyle === 'dafeifish'
+        ? await api.setAvatar({ id: 'classic', character: 'whale' }, petId)
+        : nextStyle === 'hakimi'
+          ? await api.setAvatar({ id: 'classic', character: 'hakimi' }, petId)
+          : await api.setAvatar({ emoji: '✨' }, petId)
+      setProfile(next)
+      if (nextStyle !== 'none') void refreshWardrobe(petId)
+      toast(t('改好了'))
+    } catch (e) {
+      toast(errText(e), 'error')
+    } finally {
+      setRoomBusy(false)
+    }
+  }
+
   const deleteOk = typed.trim() === name
 
   return (
@@ -436,6 +457,29 @@ function PetSection({ name, config }: { name: string; config: Config }) {
         <Avatar profile={profile} size={64} />
         <button type="button" className="btn" onClick={() => set({ avatarPicker: true })}>{t('换头像')}</button>
       </div>
+      <fieldset className="field">
+        <legend className="field-label">{t('房间形象')}</legend>
+        <div className="presets" role="radiogroup">
+          {([
+            ['dafeifish', t('大肥鱼房间')],
+            ['hakimi', t('哈基米房间')],
+            ['none', t('不显示房间')],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={roomStyle === id}
+              disabled={roomBusy}
+              className={'preset' + (roomStyle === id ? ' on' : '')}
+              onClick={() => void pickRoomStyle(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <small className="hint">{t('可以随时为她开启或切换房间形象，不影响原有人设和记忆。')}</small>
+      </fieldset>
       <form className="field" onSubmit={e => { e.preventDefault(); void rename() }}>
         <label className="field-label" htmlFor="set-pet-name">{t('名字')}</label>
         <div className="inline-input">

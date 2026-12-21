@@ -195,6 +195,14 @@ export function sanitizeConfig(c: Config, def: Config): Config {
   return out
 }
 
+export function parseBoolEnv(v?: string): boolean | undefined {
+  if (v === undefined) return undefined
+  const s = v.trim().toLowerCase()
+  if (s === '1' || s === 'true' || s === 'yes' || s === 'on') return true
+  if (s === '0' || s === 'false' || s === 'no' || s === 'off') return false
+  return undefined
+}
+
 export function createConfig(home: string): ConfigStore {
   const file = join(home, 'config.json')
   let stored: Config = defaultConfig(home)
@@ -216,7 +224,11 @@ export function createConfig(home: string): ConfigStore {
     if (e.OPENFISH_API_KEY) p.apiKey = e.OPENFISH_API_KEY
     if (e.OPENFISH_MODEL) p.model = p.utilityModel = e.OPENFISH_MODEL
     const out: DeepPartial<Config> = { provider: p }
-    if (e.OPENFISH_PORT) out.server = { port: Number(e.OPENFISH_PORT) }
+    const srv: DeepPartial<Config['server']> = {}
+    if (e.OPENFISH_PORT) srv.port = Number(e.OPENFISH_PORT)
+    const lanEnv = parseBoolEnv(e.OPENFISH_LAN)
+    if (lanEnv !== undefined) srv.lan = lanEnv
+    if (Object.keys(srv).length) out.server = srv
     return out
   }
   return {

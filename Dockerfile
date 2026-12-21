@@ -22,12 +22,14 @@ COPY web/src ./web/src
 # Build the web UI
 RUN npm run build -w web
 
-# Keep persistent data and workspace outside the container layer
+# Keep persistent data, workspace, and Linux Trash outside the container layer
 ENV OPENFISH_HOME=/data \
     OPENFISH_WORKSPACE=/workspace \
+    OPENFISH_LAN=1 \
+    XDG_DATA_HOME=/data/.local/share \
     NODE_ENV=production
 
-RUN mkdir -p /data /workspace
+RUN mkdir -p /data/.local/share /workspace
 
 VOLUME ["/data", "/workspace"]
 EXPOSE 5210

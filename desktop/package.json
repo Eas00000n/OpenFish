@@ -1,7 +1,8 @@
 {
   "name": "openfish-desktop",
+  "desktopName": "openfish-desktop.desktop",
   "productName": "OpenFish",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "description": "OpenFish 桌面版",
@@ -151,6 +152,7 @@
       ],
       "icon": "assets/icon.png",
       "category": "Utility",
+      "syncDesktopName": true,
       "artifactName": "OpenFish-${version}-linux-${arch}.${ext}"
     },
     "toolsets": {

@@ -75,4 +75,7 @@ contextBridge.exposeInMainWorld('openfishShell', {
   openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke('shell:external', String(url)),
   /** Shows her own browser window (if she has one open). */
   showHerBrowser: (): Promise<boolean> => ipcRenderer.invoke('shell:her-browser'),
+  /** Saves a backup JSON file via the native save dialog. */
+  saveFile: (filename: string, content: string): Promise<{ saved: boolean; canceled?: boolean; path?: string }> =>
+    ipcRenderer.invoke('shell:save-file', String(filename), String(content)),
 })

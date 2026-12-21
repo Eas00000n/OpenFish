@@ -38,18 +38,106 @@ function useMedia(q: string) {
 // The phone keyboard shrinks the visual viewport; size the app to it so the composer stays above the keyboard.
 function useViewport() {
   const [kb, setKb] = useState(false)
+  const baseRef = useRef({ h: 0, w: 0 })
+
   useEffect(() => {
     const vv = window.visualViewport
-    if (!vv) return
-    const f = () => {
-      document.documentElement.style.setProperty('--app-h', vv.height + 'px')
-      document.documentElement.style.setProperty('--app-top', vv.offsetTop + 'px')
-      setKb(vv.height < window.innerHeight * 0.78)
+    const cap = (window as unknown as {
+      Capacitor?: {
+        isNativePlatform?: () => boolean
+        Plugins?: {
+          Keyboard?: {
+            addListener?: (event: string, cb: () => void) => Promise<{ remove: () => Promise<void> }> | { remove: () => void }
+          }
+        }
+      }
+    }).Capacitor
+    const isNative = !!cap?.isNativePlatform?.()
+    const kbPlugin = isNative ? cap?.Plugins?.Keyboard : undefined
+    const hasNativeKb = typeof kbPlugin?.addListener === 'function'
+
+    const handles: Array<Promise<{ remove: () => Promise<void> }> | { remove: () => void }> = []
+    if (hasNativeKb && kbPlugin?.addListener) {
+      try {
+        handles.push(kbPlugin.addListener('keyboardWillShow', () => setKb(true)))
+        handles.push(kbPlugin.addListener('keyboardDidShow', () => setKb(true)))
+        handles.push(kbPlugin.addListener('keyboardWillHide', () => setKb(false)))
+        handles.push(kbPlugin.addListener('keyboardDidHide', () => setKb(false)))
+      } catch { /* fall back to visualViewport */ }
     }
-    f()
-    vv.addEventListener('resize', f)
-    vv.addEventListener('scroll', f)
-    return () => { vv.removeEventListener('resize', f); vv.removeEventListener('scroll', f) }
+
+    if (!vv) {
+      return () => {
+        for (const h of handles) void Promise.resolve(h).then(x => x?.remove?.()).catch(() => {})
+      }
+    }
+
+    let raf = 0
+    let lastH = -1
+    let lastTop = -1
+    let usingNativeResize = false
+
+    const apply = () => {
+      raf = 0
+      const w = vv.width || window.innerWidth
+      const h = vv.height
+      const top = vv.offsetTop
+      const base = baseRef.current
+      if (!base.h || Math.abs(w - base.w) > 40) {
+        base.w = w
+        base.h = Math.max(h, window.innerHeight)
+      } else if (h > base.h) {
+        base.h = h
+      }
+
+      const root = document.documentElement.style
+      // On Android adjustResize, vv.height tracks window.innerHeight natively with offsetTop === 0;
+      // avoid fighting native resize with JS inline CSS variables.
+      if (isNative && Math.abs(h - window.innerHeight) < 2 && Math.abs(top) < 1) {
+        if (!usingNativeResize) {
+          root.removeProperty('--app-h')
+          root.removeProperty('--app-top')
+          lastH = -1
+          lastTop = -1
+          usingNativeResize = true
+        }
+      } else {
+        usingNativeResize = false
+        if (Math.abs(h - lastH) >= 1) {
+          lastH = h
+          root.setProperty('--app-h', Math.round(h) + 'px')
+        }
+        if (Math.abs(top - lastTop) >= 1) {
+          lastTop = top
+          root.setProperty('--app-top', Math.round(top) + 'px')
+        }
+      }
+
+      if (!hasNativeKb) {
+        setKb(h < base.h * 0.84)
+      }
+    }
+
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(apply)
+    }
+
+    const onOrient = () => {
+      baseRef.current = { h: 0, w: 0 }
+      schedule()
+    }
+
+    apply()
+    vv.addEventListener('resize', schedule)
+    vv.addEventListener('scroll', schedule)
+    window.addEventListener('orientationchange', onOrient)
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      vv.removeEventListener('resize', schedule)
+      vv.removeEventListener('scroll', schedule)
+      window.removeEventListener('orientationchange', onOrient)
+      for (const h of handles) void Promise.resolve(h).then(x => x?.remove?.()).catch(() => {})
+    }
   }, [])
   return kb
 }

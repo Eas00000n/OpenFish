@@ -15,8 +15,8 @@ const REPO_DIR = resolve(MOBILE_DIR, '..')
 const ANDROID_DIR = join(MOBILE_DIR, 'android')
 const APP_MAIN = join(ANDROID_DIR, 'app', 'src', 'main')
 
-const APP_VERSION = '0.7.0'
-const APP_VERSION_CODE = 10
+const APP_VERSION = '0.7.1'
+const APP_VERSION_CODE = 11
 
 if (!existsSync(ANDROID_DIR)) {
   console.error('[prepare-android] android/ not found yet. Run `npx cap add android` in mobile/ first.')
@@ -217,8 +217,18 @@ function installAppIcons() {
   console.log(`[prepare-android] Generated OpenFish whale adaptive icons across mdpi..xxxhdpi (fg: ${existsSync(adaptiveFg) ? 'padded-432' : 'fallback'}, resizer: ${useSips ? 'sips' : 'copy'})`)
 }
 
+function installMainActivity() {
+  const src = join(MOBILE_DIR, 'android-src', 'MainActivity.java')
+  if (!existsSync(src)) return
+  const dest = join(APP_MAIN, 'java', 'app', 'openfish', 'android', 'MainActivity.java')
+  mkdirSync(dirname(dest), { recursive: true })
+  copyFileSync(src, dest)
+  console.log('[prepare-android] Installed MainActivity.java (OpenFishNative backup export/share bridge)')
+}
+
 patchNetworkSecurityConfig()
 patchAndroidManifest()
 patchBuildGradle()
 installAppIcons()
+installMainActivity()
 console.log('[prepare-android] Android project ready for ./gradlew assembleDebug!')

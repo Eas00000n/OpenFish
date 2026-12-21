@@ -1,8 +1,11 @@
+import { chmodSync, existsSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createBaseApp, defaultHome } from './core/app.ts'
 import { createAgent } from './core/agent.ts'
 import { recallHistoryTool } from './core/context.ts'
 import { startServer, lanAddresses } from './core/server.ts'
+import { validateStartupWorkspace } from './core/settings.ts'
 import { createMemory } from './memory/index.ts'
 import { createTools } from './tools/index.ts'
 import { createLife } from './life/index.ts'
@@ -89,15 +92,47 @@ function startPet(o: { dir: string; petId: string; config: ConfigStore; hub: Cor
   }
 }
 
+/** Restricts data directory (0700) and existing sensitive state files (0600) on POSIX systems. */
+export function hardenDataDir(home: string): void {
+  if (process.platform === 'win32') return
+  try {
+    mkdirSync(home, { recursive: true, mode: 0o700 })
+    chmodSync(home, 0o700)
+  } catch {}
+  for (const d of ['logs', 'pets']) {
+    try {
+      const p = join(home, d)
+      if (existsSync(p)) chmodSync(p, 0o700)
+    } catch {}
+  }
+  const files = [
+    'config.json', 'pet.json', 'channels.json', 'weather.json',
+    'openfish.db', 'openfish.db-wal', 'openfish.db-shm',
+    'hub.db', 'hub.db-wal', 'hub.db-shm',
+    'rooms.db', 'rooms.db-wal', 'rooms.db-shm',
+    'stats.db', 'stats.db-wal', 'stats.db-shm',
+    join('logs', 'openfish.log'), join('logs', 'openfish.log.1'),
+  ]
+  for (const f of files) {
+    try {
+      const p = join(home, f)
+      if (existsSync(p)) chmodSync(p, 0o600)
+    } catch {}
+  }
+}
+
 /**
  * Starts everything (used by the CLI and by the desktop shell): the hub with all pets, group chats and the server.
  * Never exits the process and does not depend on the working directory; throws with a Chinese message if it cannot start.
  */
 export async function startOpenFish(o: StartOptions = {}): Promise<Started> {
   const home = o.home ?? defaultHome()
+  if (process.platform !== 'win32') process.umask(0o077)
+  hardenDataDir(home)
   const screens = o.screens ? { ...o.screens } : undefined
   await loadActivity(() => {})
   const hub = createHub(home, { quiet: o.quiet, makePet: (p) => startPet(p, screens, o.quiet) })
+  validateStartupWorkspace(hub.config, home, (s, m, e) => hub.log(s, m, e))
   setLang(hub.config.get().ui.language ?? 'system')
   hub.start()
   try {

@@ -13,6 +13,8 @@ const HOME_SECRETS = [
   '.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.config/gcloud', '.config/gh', '.netrc', '.npmrc', '.pypirc',
   '.git-credentials', '.password-store', '.openfish', '.mozilla', '.config/google-chrome', '.config/chromium',
   '.config/BraveSoftware', '.config/microsoft-edge', 'snap/firefox', 'snap/chromium',
+  '.local/share/keyrings', '.local/share/kwalletd', '.config/kwalletrc', '.var/app', '.librewolf', '.thunderbird',
+  '.config/opera', '.config/vivaldi', '.1password',
   'Library/Keychains', 'Library/Cookies', 'Library/Safari', 'Library/Containers/com.apple.Safari', 'Library/Mail', 'Library/Messages',
   'Library/Application Support/Google/Chrome', 'Library/Application Support/Chromium', 'Library/Application Support/Microsoft Edge',
   'Library/Application Support/BraveSoftware', 'Library/Application Support/Firefox', 'Library/Application Support/Arc',
@@ -21,8 +23,12 @@ const HOME_SECRETS = [
   'AppData/Local/BraveSoftware', 'AppData/Roaming/Microsoft/Credentials', 'AppData/Local/Microsoft/Credentials',
   'AppData/Roaming/Microsoft/Protect',
 ]
-const SYSTEM_SECRETS = ['/etc/shadow', '/etc/sudoers', '/private/etc/sudoers', '/etc/master.passwd', '/private/etc/master.passwd', '/Library/Keychains', '/private/var/db']
-const SECRET_FILE = /^(id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|\.env(\..*)?|credentials(\.json)?|.*\.(pem|key|p12|pfx|keystore|jks|kdbx|ovpn))$/i
+const SYSTEM_SECRETS = [
+  '/etc/shadow', '/etc/sudoers', '/private/etc/sudoers', '/etc/master.passwd', '/private/etc/master.passwd',
+  '/etc/ssh', '/etc/wireguard', '/etc/NetworkManager/system-connections', '/var/lib/NetworkManager', '/etc/ssl/private',
+  '/Library/Keychains', '/private/var/db',
+]
+const SECRET_FILE = /^(id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|ssh_host_.*_key|\.env(\..*)?|credentials(\.json)?|.*\.(pem|key|p12|pfx|keystore|jks|kdbx|ovpn|keyring|nmconnection))$/i
 
 export interface Resolved { input: string; real: string; inside: boolean; exists: boolean; isDir: boolean }
 

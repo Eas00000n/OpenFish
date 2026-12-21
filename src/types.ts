@@ -223,12 +223,14 @@ export interface OnboardingQuestion {
   min?: number; max?: number; labels?: string[]; placeholder?: string; optional?: boolean; default?: unknown
 }
 export interface PetProfile { name: string; species: string; avatar: string; tagline: string; userName: string; bornAt: number }
+export type RoomStyle = 'auto' | 'dafeifish' | 'hakimi' | 'none'
 export interface ImportOnboardingRequest {
   persona: string
   rawMemory?: string
   name?: string
   userName?: string
   lang?: Lang
+  roomStyle?: RoomStyle
 }
 export interface ImportOnboardingResult {
   profile: PetProfile
@@ -343,6 +345,8 @@ export interface LifeApi {
   /** Renames her: profile, sheet and the name in the persona (user edits kept, read again at the next segment); her old name becomes a memory. Throws an Error with a UI message. */
   setName?(name: string): PetProfile
   setAvatar?(urlOrEmoji: string): PetProfile // '/art/avatars/<id>.webp', '/files/<id>' or an emoji; throws an Error with a Chinese message
+  /** Re-reads life_kv.sheet into memory (e.g. after restoring a backup) and emits fresh status. */
+  reloadSheet?(): void
   knowledge?(): KnowledgeLevel
   lang?(): Lang; setLang?(lang: Lang): string // the language she speaks (config.lang); setLang re-renders an unedited persona from the next segment on, keeps the user's own edits, returns a short note for the UI or ''
   setKnowledge?(level: KnowledgeLevel): string // rewrites the 「你懂多少」 block (and, for kid, 恋人 -> family); the user's own edits stay. Returns a short Chinese note for the UI or ''

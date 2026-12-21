@@ -2,7 +2,7 @@
 //   out/main.cjs, out/*-preload.cjs, out/*.html                       Electron main side
 //   out/server/server.mjs (+ boot.mjs)                               the whole TypeScript server, one file
 //   web/dist                                                          copy of ../web/dist (server.ts finds it at ../../web/dist)
-// Usage: node scripts/build.mjs [--web] [--demo]   --web rebuilds the web UI first
+// Usage: node scripts/build.mjs [--no-web] [--demo]   rebuilds the web UI by default (--web kept as a no-op)
 import { build } from 'esbuild'
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync, readFileSync } from 'node:fs'
 import { execSync } from 'node:child_process'
@@ -14,7 +14,7 @@ const root = resolve(here, '..')
 const out = join(here, 'out')
 const args = new Set(process.argv.slice(2))
 
-if (args.has('--web') || !existsSync(join(root, 'web/dist/index.html'))) {
+if (!args.has('--no-web') || !existsSync(join(root, 'web/dist/index.html'))) {
   console.log('构建网页界面……')
   execSync('npm run build -w web', { cwd: root, stdio: 'inherit' })
 }
@@ -110,6 +110,18 @@ if (process.platform === 'darwin' && existsSync(helperSrc)) {
 
 rmSync(join(here, 'web'), { recursive: true, force: true })
 cpSync(join(root, 'web/dist'), join(here, 'web/dist'), { recursive: true })
+
+const requiredWebAssets = [
+  'index.html',
+  'art/stickers/hi.webp',
+  'art/hakimi/stickers/hi.webp',
+  'art/hakimi/live/index.json',
+]
+for (const rel of requiredWebAssets) {
+  if (!existsSync(join(here, 'web/dist', rel))) {
+    throw new Error(`桌面版构建缺少必需的静态资源：web/dist/${rel}`)
+  }
+}
 
 // (after web/dist is copied) Every file the bundle finds by its own position must be in the package: out/** or web/dist/** (asar root = desktop/).
 const bundled = readFileSync(join(out, 'server/server.mjs'), 'utf8')

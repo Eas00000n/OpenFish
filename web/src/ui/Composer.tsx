@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../api.ts'
 import { convKey, sendMessage, sendRoom, setRoom, stopPet, stopRoom, toast, errText, useStore, profileOf } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { GoMenu } from './Activity.tsx'
 import { Avatar } from './Avatar.tsx'
 import { onBack } from '../back.ts'
-import { coarsePointer, isHakimi, isWhale, petName, prepareImage, STICKERS, stickerUrl } from '../util.ts'
+import { coarsePointer, petName, prepareImage, STICKERS, stickerUrl } from '../util.ts'
 import { t } from '../i18n.ts'
 import { CareTray } from './room/CareTray.tsx'
 import './r4.css'
@@ -54,8 +54,9 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
   const [feed, setFeed] = useState(false) // 喂她: the food and gift tray (one-to-one chats only)
   const [mention, setMention] = useState<{ start: number; q: string; i: number } | null>(null)
   const narrow = useNarrow()
-  const hasStickers = room || isWhale(profile) || isHakimi(profile)
+  const hasStickers = true
   const ta = useRef<HTMLTextAreaElement>(null)
+  const lastSize = useRef({ h: '', ov: '' })
   const fileIn = useRef<HTMLInputElement>(null)
   const camIn = useRef<HTMLInputElement>(null)
   const typingSent = useRef(0)
@@ -108,15 +109,33 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
   // answering a message puts the cursor in the box
   useEffect(() => { if (replyTo && !coarsePointer()) ta.current?.focus() }, [replyTo])
 
-  // grow with the text, up to a limit
-  useEffect(() => {
+  // grow with the text, up to a limit (useLayoutEffect avoids any 1-frame collapse flash before paint)
+  useLayoutEffect(() => {
     const el = ta.current
     if (!el) return
+    if (!text) {
+      if (lastSize.current.h !== '44px') {
+        el.style.height = '44px'
+        lastSize.current.h = '44px'
+      }
+      if (lastSize.current.ov !== 'hidden') {
+        el.style.overflowY = 'hidden'
+        lastSize.current.ov = 'hidden'
+      }
+      return
+    }
     el.style.height = 'auto'
     // scrollHeight leaves out the border: without it the box is 2px short and shows a scrollbar for one line (Windows)
-    const want = el.scrollHeight + el.offsetHeight - el.clientHeight, max = window.innerHeight * 0.35
-    el.style.height = Math.min(want, max) + 'px'
-    el.style.overflowY = want > max + 1 ? 'auto' : 'hidden' // a scrollbar only once it stops growing
+    const want = el.scrollHeight + el.offsetHeight - el.clientHeight
+    const max = Math.round(window.innerHeight * 0.35)
+    const nextH = Math.max(44, Math.min(want, max)) + 'px'
+    const nextOv = want > max + 1 ? 'auto' : 'hidden'
+    el.style.height = nextH
+    lastSize.current.h = nextH
+    if (lastSize.current.ov !== nextOv) {
+      el.style.overflowY = nextOv
+      lastSize.current.ov = nextOv
+    }
   }, [text])
 
   const found = mention && members ? members.filter(m => m.name.toLowerCase().includes(mention.q.toLowerCase())).slice(0, 8) : []
@@ -158,6 +177,18 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
 
   const replyName = replyMsg ? (replyMsg.from === 'user' ? t('你') : replyMsg.from === 'system' ? '' : petName(profileOf(replyMsg.from))) : ''
   const stop = () => void (room ? stopRoom(target.id) : stopPet())
+  const toggleTray = () => {
+    const next = !tray
+    setStickers(false)
+    setGo(false)
+    setFeed(false)
+    if (next && document.activeElement === ta.current) {
+      ta.current?.blur()
+      requestAnimationFrame(() => setTray(true))
+    } else {
+      setTray(next)
+    }
+  }
 
   return (
     <div className="composer-wrap">
@@ -211,20 +242,12 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
           {preparing > 0 && <li className="attach loading" role="status" aria-label={t('图片处理中')}><span className="spinner" /></li>}
         </ul>
       )}
-      {narrow && tray && (
-        <div className={'tray' + (room ? ' three' : ' five')}>
-          <button type="button" className="tray-btn" onClick={() => { setTray(false); fileIn.current?.click() }}><Icon name="image" size={24} />{t('相册')}</button>
-          <button type="button" className="tray-btn" onClick={() => { setTray(false); camIn.current?.click() }}><Icon name="camera" size={24} />{t('拍照')}</button>
-          <button type="button" className={'tray-btn' + (stickers ? ' on' : '')} aria-expanded={stickers} onClick={() => { setGo(false); setFeed(false); setStickers(!stickers) }}><Icon name="smile" size={24} />{t('表情')}</button>
-          {!room && <button type="button" className={'tray-btn' + (feed ? ' on' : '')} aria-expanded={feed} onClick={() => { setGo(false); setStickers(false); setFeed(!feed) }}><FeedIcon size={24} />{t('喂她')}</button>}
-          {!room && <button type="button" className={'tray-btn' + (go ? ' on' : '')} aria-expanded={go} onClick={() => { setStickers(false); setFeed(false); setGo(!go) }}><Icon name="compass" size={24} />{t('让她去…')}</button>}
-        </div>
-      )}
       <form className="composer" onSubmit={e => { e.preventDefault(); send() }}>
         {narrow ? (
           <div className="composer-tools">
             <button type="button" className={'icon-btn plus' + (tray ? ' on' : '')} aria-label={room ? t('发图片或表情') : t('发图片、表情，或者让她去做点什么')} aria-expanded={tray}
-              onClick={() => { setTray(!tray); setStickers(false); setGo(false); setFeed(false) }}><Icon name={tray ? 'close' : 'plus'} size={22} /></button>
+              onMouseDown={e => e.preventDefault()}
+              onClick={toggleTray}><Icon name="plus" size={22} /></button>
           </div>
         ) : (
           <div className="composer-tools">
@@ -275,6 +298,19 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
         <input ref={fileIn} type="file" accept="image/*" multiple hidden onChange={e => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
         <input ref={camIn} type="file" accept="image/*" capture="environment" hidden onChange={e => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
       </form>
+      {narrow && (
+        <div className={'tray-drawer' + (tray ? ' open' : '')} aria-hidden={!tray}>
+          <div className="tray-drawer-inner">
+            <div className={'tray' + (room ? ' three' : ' five')}>
+              <button type="button" className="tray-btn" tabIndex={tray ? 0 : -1} onClick={() => { setTray(false); fileIn.current?.click() }}><Icon name="image" size={24} />{t('相册')}</button>
+              <button type="button" className="tray-btn" tabIndex={tray ? 0 : -1} onClick={() => { setTray(false); camIn.current?.click() }}><Icon name="camera" size={24} />{t('拍照')}</button>
+              <button type="button" className={'tray-btn' + (stickers ? ' on' : '')} tabIndex={tray ? 0 : -1} aria-expanded={stickers} onClick={() => { setGo(false); setFeed(false); setStickers(!stickers) }}><Icon name="smile" size={24} />{t('表情')}</button>
+              {!room && <button type="button" className={'tray-btn' + (feed ? ' on' : '')} tabIndex={tray ? 0 : -1} aria-expanded={feed} onClick={() => { setGo(false); setStickers(false); setFeed(!feed) }}><FeedIcon size={24} />{t('喂她')}</button>}
+              {!room && <button type="button" className={'tray-btn' + (go ? ' on' : '')} tabIndex={tray ? 0 : -1} aria-expanded={go} onClick={() => { setStickers(false); setFeed(false); setGo(!go) }}><Icon name="compass" size={24} />{t('让她去…')}</button>}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

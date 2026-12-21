@@ -21,18 +21,24 @@ export function avatarUrl(p: PetProfile | null): string {
   if (!a) return '/art/avatar.webp'
   return isUrl(a) ? a : ''
 }
-const WHALE_SPECIES = /^(dafeifish|大肥鱼|大肥魚|big fat fish|whale|whale girl|鲸鱼女孩|ビッグファットフィッシュ|おデブ魚)$/i
+const WHALE_SPECIES = /^(dafeifish|大肥鱼|大肥魚|big fat fish|whale|whale girl|鲸鱼|鯨魚|大鲸鱼|大鯨魚|小鲸鱼|小鯨魚|鲸鱼女孩|鯨魚女孩|小鱼|小魚|鱼|魚|ビッグファットフィッシュ|おデブ魚)$/i
 const HAKIMI_SPECIES = /^(hakimi|哈基米|ハキミ)$/i
 export const isHakimi = (p: PetProfile | null): boolean => {
   if (!p) return false
+  const av = (p.avatar ?? '').trim()
+  if (av.startsWith('/art/hakimi/')) return true
+  if (av === '/art/avatar.webp' || av.startsWith('/art/avatars/')) return false
+  if (av && !isUrl(av)) return false
   const sp = (p.species ?? '').trim()
-  if (sp && HAKIMI_SPECIES.test(sp)) return true
-  return (p.avatar ?? '').startsWith('/art/hakimi/')
+  return !!sp && HAKIMI_SPECIES.test(sp)
 }
-/** The room art shows the illustrated whale girl; custom characters and hakimi do not use the whale room art. */
+/** The room art shows the illustrated whale girl; custom characters can also opt into the whale room via its avatar/room style. */
 export const isWhale = (p: PetProfile | null) => {
   if (!p) return true
   if (isHakimi(p)) return false
+  const av = (p.avatar ?? '').trim()
+  if (av === '/art/avatar.webp' || av.startsWith('/art/avatars/')) return true
+  if (av && !isUrl(av)) return false
   const sp = (p.species ?? '').trim()
   if (sp && !WHALE_SPECIES.test(sp)) return false
   return !!avatarUrl(p)

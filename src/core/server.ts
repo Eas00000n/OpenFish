@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { networkInterfaces } from 'node:os'
-import { extname, join, normalize, resolve } from 'node:path'
+import { extname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import qrcode from 'qrcode-generator'
 import type { App, Config, Lang, PetSummary } from '../types.ts'
@@ -11,7 +11,7 @@ import type { CoreHub, CorePets } from './hub.ts'
 import { getLang, resolveLang, setLang } from '../i18n/index.ts'
 import type { CoreAgent } from './agent.ts'
 import { resolveTarget, type CoreLlm } from './llm.ts'
-import { isMasked, maskedConfig } from './config.ts'
+import { isMasked, maskedConfig, parseBoolEnv } from './config.ts'
 import { SERVER_VERSION } from './version.ts'
 import { FileError, MAX_IMAGE_BYTES, readFileRef, saveFile } from './files.ts'
 import { isProviderId, keySlot, presetList, presetOf } from './providers.ts'
@@ -118,6 +118,21 @@ const hostName = (host?: string) => {
   }
 }
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
+
+export function resolveListenHost(optsHost: string | undefined, lan: boolean, env: NodeJS.ProcessEnv = process.env): string {
+  if (optsHost) return optsHost
+  const envHost = env.OPENFISH_HOST?.trim()
+  if (envHost) return envHost
+  const envLan = parseBoolEnv(env.OPENFISH_LAN)
+  return (envLan ?? lan) ? '::' : '127.0.0.1'
+}
+
+/** Checks whether `file` is inside `root` and whether it lives under `<root>/assets/` (Vite hashed bundle). */
+export function inspectStaticFile(root: string, file: string): { inside: boolean; hashed: boolean } {
+  const rel = relative(root, file)
+  if (rel.startsWith('..') || isAbsolute(rel)) return { inside: false, hashed: false }
+  return { inside: true, hashed: rel.split(/[\\/]/)[0] === 'assets' }
+}
 
 export interface StartedServer { server: Server; port: number; close(): Promise<void> }
 
@@ -287,7 +302,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
   let inSettingsReq = false
   let pendingRebind: string | null = null
   const offSettings = onSettingsApplied(async (before, next) => {
-    if (next.server.lan !== before.server.lan && !opts.host) {
+    if (next.server.lan !== before.server.lan && !opts.host && !process.env.OPENFISH_HOST?.trim()) {
       const targetHost = next.server.lan ? '::' : '127.0.0.1'
       if (inSettingsReq) pendingRebind = targetHost
       else await rebind(targetHost)
@@ -851,7 +866,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
 
   async function serveStatic(req: IncomingMessage, res: ServerResponse, path: string) {
     let file = normalize(join(WEB_DIST, decodeURIComponent(path)))
-    if (!file.startsWith(WEB_DIST)) throw new HttpError(403, t('不允许'))
+    if (!inspectStaticFile(WEB_DIST, file).inside) throw new HttpError(403, t('不允许'))
     let st = await stat(file).catch(() => null)
     if (st?.isDirectory()) {
       file = join(file, 'index.html')
@@ -869,7 +884,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       const body = t('不过网页界面还没构建。在项目文件夹里运行 {cmd}（或者直接 {start}），再刷新这个页面。', { cmd: '<code>npm run build -w web</code>', start: '<code>npm start</code>' })
       return res.end(`${head}<h1>${title}</h1><p>${body}</p>`)
     }
-    const hashed = /\/assets\//.test(file)
+    const { hashed } = inspectStaticFile(WEB_DIST, file)
     res.writeHead(200, {
       'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
       'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
@@ -972,7 +987,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
   }
 
   const want = opts.port ?? app.config.get().server.port
-  let bound = opts.host ?? (app.config.get().server.lan ? '::' : '127.0.0.1')
+  let bound = resolveListenHost(opts.host, app.config.get().server.lan)
   for (let p = want, tries = 0; ; p++, tries++) {
     try {
       bound = await listenAny(p, bound)

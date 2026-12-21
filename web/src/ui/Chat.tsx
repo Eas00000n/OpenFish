@@ -295,9 +295,21 @@ export function Thought({ text }: { text: string }) {
   )
 }
 
+const VALID_STICKER_IDS = new Set(STICKERS.map(s => s[0]))
+
+function StickerImg({ id, profile }: { id: string; profile?: PetProfile | null }) {
+  const [failed, setFailed] = useState(false)
+  const url = stickerUrl(id, profile)
+  useEffect(() => { setFailed(false) }, [url])
+  if (failed || !VALID_STICKER_IDS.has(id)) {
+    return <span className="sticker-text">{t('（{name}）', { name: stickerName(id) })}</span>
+  }
+  return <img className="sticker" src={url} alt={stickerAlt(id)} width={128} height={128} loading="lazy" onError={() => setFailed(true)} />
+}
+
 /** Picture, sticker and the send state of one message; shared by the pet chat and the groups. */
-export function MsgBody({ text, images, sticker, mine, whale, profile, open, children }: {
-  text: string; images: ImageRef[]; sticker?: string; mine: boolean; whale: boolean; profile?: PetProfile | null; open: (v: { images: ImageRef[]; i: number }) => void; children?: ReactNode
+export function MsgBody({ text, images, sticker, mine, whale: _whale, profile, open, children }: {
+  text: string; images: ImageRef[]; sticker?: string; mine: boolean; whale?: boolean; profile?: PetProfile | null; open: (v: { images: ImageRef[]; i: number }) => void; children?: ReactNode
 }) {
   const st = sticker || (mine ? stickerFromText(text) : undefined)
   const showText = text && !(st && stickerFromText(text))
@@ -310,9 +322,7 @@ export function MsgBody({ text, images, sticker, mine, whale, profile, open, chi
           {images.map((im, i) => <Pic key={im.url + i} im={im} onOpen={() => open({ images, i })} />)}
         </div>
       )}
-      {st && (whale
-        ? <img className="sticker" src={stickerUrl(st, profile)} alt={stickerAlt(st)} width={128} height={128} loading="lazy" />
-        : <span className="sticker-text">{t('（{name}）', { name: stickerName(st) })}</span>)}
+      {st && <StickerImg id={st} profile={profile} />}
     </>
   )
 }
@@ -331,14 +341,13 @@ export function SendState({ m, onRetry, onDiscard }: { m: { local?: 'sending' | 
 
 function Bubble({ m, open, firstOfActivity }: { m: Msg; open: (v: { images: ImageRef[]; i: number }) => void; firstOfActivity?: boolean }) {
   const profile = useStore(s => s.profile)
-  const hasStickers = isWhale(profile) || isHakimi(profile)
   const showThinking = useStore(s => s.config?.ui.showThinking !== false)
   const act = useStore(s => m.activityId ? s.activities[m.activityId] : undefined)
   return (
     <div className={'msg ' + m.role + (m.local ? ' ' + m.local : '') + (m.activityId ? ' remark' : '')}>
       {m.role === 'pet' && m.thinking?.trim() && showThinking && <Thought text={m.thinking} />}
       {firstOfActivity && <span className="remark-mark"><Icon name="eye" size={14} />{act ? t(KIND[act.kind][1]) : t('边看边说的')}</span>}
-      {m.care ? <CareCard m={m} care={m.care} /> : <MsgBody text={m.text} images={m.images} sticker={m.sticker} mine={m.role === 'user'} whale={hasStickers} profile={profile} open={open} />}
+      {m.care ? <CareCard m={m} care={m.care} /> : <MsgBody text={m.text} images={m.images} sticker={m.sticker} mine={m.role === 'user'} profile={profile} open={open} />}
       {m.via && <ViaMark via={m.via} />}
       <SendState m={m} onRetry={() => retry(m.clientId!)} onDiscard={() => discard(m.clientId!)} />
     </div>

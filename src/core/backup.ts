@@ -11,6 +11,8 @@ const MAX_MESSAGES = 500
 const VALID_LANGS: readonly Lang[] = ['zh-CN', 'zh-TW', 'en', 'ja']
 const VALID_KNOWLEDGE: readonly KnowledgeLevel[] = ['kid', 'normal', 'ai']
 const VALID_KINDS: readonly MemoryKind[] = ['profile', 'preference', 'event', 'relationship', 'promise', 'self', 'skill']
+const HAKIMI_SPECIES_RE = /^(hakimi|哈基米|ハキミ)$/i
+const WHALE_SPECIES_RE = /^(dafeifish|大肥鱼|大肥魚|big fat fish|whale|whale girl|鲸鱼|鯨魚|大鲸鱼|大鯨魚|小鲸鱼|小鯨魚|鲸鱼女孩|鯨魚女孩|ビッグファットフィッシュ|おデブ魚)$/i
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const isLang = (v: unknown): v is Lang => typeof v === 'string' && (VALID_LANGS as readonly string[]).includes(v)
@@ -153,10 +155,20 @@ export async function importPetBackup(
 
   const existingSheet = getLifeKv<Record<string, unknown>>('sheet')
   if (existingSheet) {
+    const isHakimi = HAKIMI_SPECIES_RE.test(restoredProfile.species) || restoredProfile.avatar.startsWith('/art/hakimi/')
+    const isWhale = !isHakimi && (WHALE_SPECIES_RE.test(restoredProfile.species) || restoredProfile.avatar === '/art/avatar.webp' || restoredProfile.avatar.startsWith('/art/avatars/'))
+    const presetKey = isHakimi ? 'hakimi' : isWhale ? 'dafeifish' : 'custom'
+    const existingEmoji = typeof existingSheet.emoji === 'string' ? existingSheet.emoji.trim() : ''
+    const emoji = isHakimi ? '🐱' : isWhale ? '🐳' : (existingEmoji && existingEmoji !== '🐳' && existingEmoji !== '🐱' ? existingEmoji : '✨')
+    const sheetSpecies = isHakimi ? '哈基米' : isWhale ? '大肥鱼' : (restoredProfile.species || String(existingSheet.species ?? '')) // i18n-ok: stored preset species key
+    const speciesCustom = presetKey === 'custom' ? restoredProfile.species : ''
     const nextSheet: Record<string, unknown> = {
       ...existingSheet,
       name: restoredProfile.name,
-      ...(restoredProfile.species ? { species: restoredProfile.species } : {}),
+      species: sheetSpecies,
+      presetKey,
+      emoji,
+      speciesCustom,
       userName: restoredProfile.userName,
       ...(knowledge ? { knowledge } : {}),
     }
@@ -171,6 +183,11 @@ export async function importPetBackup(
   setLifeKv('persona', persona)
   setLifeKv('personaEdited', true)
   setLifeKv('langChecked', true)
+
+  // Clear stale wardrobe state so the imported character's outfits and avatar-follow sync cleanly.
+  try {
+    target.db.prepare("DELETE FROM wardrobe_kv WHERE k IN ('applied', 'avatarSet', 'choice', 'pin')").run()
+  } catch {}
 
   target.config.patch({ onboarded: true, ...(lang ? { lang, langChosen: true } : {}) })
 
@@ -240,6 +257,7 @@ export async function importPetBackup(
     })
   }
 
+  target.life.reloadSheet?.()
   ;(target.agent as CoreAgent | undefined)?.personaChanged?.()
   try {
     target.bus.emit({ type: 'status', status: target.life.status() })

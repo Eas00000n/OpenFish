@@ -1,7 +1,7 @@
-import { statSync } from 'node:fs'
+import { realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, parse, resolve } from 'node:path'
-import type { App, Config, DeepPartial, McpServerConfig, ProviderProfile } from '../types.ts'
+import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path'
+import type { App, Config, ConfigStore, DeepPartial, McpServerConfig, ProviderProfile } from '../types.ts'
 import type { CoreLlm } from './llm.ts'
 import { kvGet, kvSet } from './db.ts'
 import { setLang, t, tk } from '../i18n/index.ts'
@@ -217,22 +217,60 @@ export function cleanSettings(body: unknown): DeepPartial<Config> {
   return out as DeepPartial<Config>
 }
 
+/** Resolves symlinks on `p`, walking up to the nearest existing ancestor when `p` does not exist yet. */
+export function realPathOrAncestor(p: string): string {
+  let cur = resolve(p)
+  const rest: string[] = []
+  for (;;) {
+    try {
+      return join(realpathSync.native(cur), ...rest.reverse())
+    } catch {
+      const parent = dirname(cur)
+      if (parent === cur) return resolve(p)
+      rest.push(basename(cur))
+      cur = parent
+    }
+  }
+}
+
 /** The workspace may not be a whole disk, the home folder or anything holding OpenFish's own data. */
 export function checkWorkspace(raw: string, dataDir: string): string {
   const home = homedir()
   const p = raw === '~' ? home : raw.replace(/^~(?=[/\\])/, home)
   if (!isAbsolute(p)) throw new SettingsError(t('「工作文件夹」要写完整的路径，比如 ~/OpenFish-files'))
-  const abs = resolve(p)
+  const abs = realPathOrAncestor(p)
+  const realHome = realPathOrAncestor(home)
+  const realData = realPathOrAncestor(dataDir)
+  const caseInsensitive = process.platform === 'darwin' || process.platform === 'win32'
+  const norm = (x: string) => (caseInsensitive ? x.toLowerCase() : x)
   const inside = (child: string, parent: string) => {
-    const c = resolve(child).toLowerCase(), q = resolve(parent).toLowerCase()
+    const c = norm(resolve(child)), q = norm(resolve(parent))
     return c === q || c.startsWith(q.endsWith('/') || q.endsWith('\\') ? q : q + (q.includes('\\') ? '\\' : '/'))
   }
   if (abs === parse(abs).root) throw new SettingsError(t('「工作文件夹」不能是整个硬盘，新建一个专门给她用的文件夹吧'))
-  if (inside(home, abs)) throw new SettingsError(t('「工作文件夹」不能是整个用户文件夹，新建一个专门给她用的文件夹吧，比如 ~/OpenFish-files'))
-  if (inside(dataDir, abs)) throw new SettingsError(t('「工作文件夹」把 OpenFish 自己存数据的地方也包进去了，换一个文件夹吧'))
+  if (inside(realHome, abs)) throw new SettingsError(t('「工作文件夹」不能是整个用户文件夹，新建一个专门给她用的文件夹吧，比如 ~/OpenFish-files'))
+  if (inside(realData, abs)) throw new SettingsError(t('「工作文件夹」把 OpenFish 自己存数据的地方也包进去了，换一个文件夹吧'))
   const st = statSync(abs, { throwIfNoEntry: false })
   if (st && !st.isDirectory()) throw new SettingsError(t('「工作文件夹」填的是一个文件，不是文件夹'))
   return raw
+}
+
+/** Re-validates the saved workspace on startup and falls back safely if it now resolves to an unsafe target. */
+export function validateStartupWorkspace(
+  config: ConfigStore,
+  dataDir: string,
+  log?: (scope: string, msg: string, extra?: unknown) => void,
+): string {
+  const current = config.get().tools.workspace
+  try {
+    checkWorkspace(current, dataDir)
+    return current
+  } catch (e) {
+    const fallback = join(homedir(), 'OpenFish-files')
+    log?.('settings', `已保存的工作文件夹不安全（${current}），回退到 ${fallback}`, e)
+    config.patch({ tools: { workspace: fallback } })
+    return fallback
+  }
 }
 
 /**

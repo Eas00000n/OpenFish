@@ -1,10 +1,56 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { addArea, type AreaDict } from '../../../src/i18n/index.ts'
 import { api } from '../api.ts'
 import { boot, errText, openPet, toast, useStore } from '../store.ts'
 import { isMobileApp, pullLanBackupToStandalone, setMobileMode, useMobileMode } from '../mobile/bridge.ts'
-import { petName } from '../util.ts'
+import { coarsePointer, petName } from '../util.ts'
 import { Icon } from '../icons.tsx'
 import { t } from '../i18n.ts'
+
+const BACKUP_EXPORT_I18N: AreaDict = {
+  en: {
+    '存档已保存到 {location}（{m} 条记忆、{c} 条聊天记录）': 'Save exported to {location} ({m} memories, {c} messages)',
+    '导出存档失败：{msg}': 'Failed to export save: {msg}',
+    '分享存档失败：{msg}': 'Failed to share save: {msg}',
+    '复制存档内容': 'Copy save JSON',
+    '存档内容已复制到剪贴板': 'Save JSON copied to clipboard',
+    '复制失败，请检查剪贴板权限': 'Copy failed — check clipboard permissions',
+  },
+  'zh-TW': {
+    '存档已保存到 {location}（{m} 条记忆、{c} 条聊天记录）': '存檔已儲存到 {location}（{m} 條記憶、{c} 條聊天記錄）',
+    '导出存档失败：{msg}': '匯出存檔失敗：{msg}',
+    '分享存档失败：{msg}': '分享存檔失敗：{msg}',
+    '复制存档内容': '複製存檔內容',
+    '存档内容已复制到剪贴板': '存檔內容已複製到剪貼簿',
+    '复制失败，请检查剪贴板权限': '複製失敗，請檢查剪貼簿權限',
+  },
+  ja: {
+    '存档已保存到 {location}（{m} 条记忆、{c} 条聊天记录）': '{location} にセーブを保存しました（記憶 {m} 件・メッセージ {c} 件）',
+    '导出存档失败：{msg}': 'セーブの書き出しに失敗しました：{msg}',
+    '分享存档失败：{msg}': 'セーブの共有に失敗しました：{msg}',
+    '复制存档内容': 'セーブ内容をコピー',
+    '存档内容已复制到剪贴板': 'セーブ内容をクリップボードにコピーしました',
+    '复制失败，请检查剪贴板权限': 'コピーに失敗しました。クリップボード権限を確認してください',
+  },
+}
+addArea('backup-export', BACKUP_EXPORT_I18N)
+
+interface DesktopShellBridge {
+  saveFile?: (filename: string, content: string) => Promise<{ saved: boolean; canceled?: boolean; path?: string; error?: string }>
+}
+
+interface AndroidNativeBridge {
+  exportJsonFile?: (filename: string, json: string) => string
+  shareJsonFile?: (filename: string, json: string) => string
+}
+
+function getDesktopShell(): DesktopShellBridge | undefined {
+  return (window as unknown as { openfishShell?: DesktopShellBridge }).openfishShell
+}
+
+function getAndroidNative(): AndroidNativeBridge | undefined {
+  return (window as unknown as { OpenFishNative?: AndroidNativeBridge }).OpenFishNative
+}
 
 function formatDateStamp(d = new Date()): string {
   const y = d.getFullYear()
@@ -46,11 +92,14 @@ export function BackupSection() {
   const [createNew, setCreateNew] = useState(onboarded)
   const [copiedToStandalone, setCopiedToStandalone] = useState(false)
   const [shareable, setShareable] = useState<{ filename: string; json: string } | null>(null)
+  const [copyable, setCopyable] = useState<{ filename: string; json: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     setCreateNew(onboarded)
     setCopiedToStandalone(false)
+    setShareable(null)
+    setCopyable(null)
   }, [petId, onboarded])
 
   const onExport = async () => {
@@ -60,8 +109,41 @@ export function BackupSection() {
       const backup = await api.exportBackup(petId)
       const json = JSON.stringify(backup, null, 2)
       const filename = `openfish-save-${safeFileName(backup.pet?.profile?.name || name, petId)}-${formatDateStamp()}.json`
-      const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
+      const m = backup.memories?.length ?? 0
+      const c = backup.messages?.length ?? 0
 
+      // 1. Desktop Electron shell native save dialog
+      const desktopShell = getDesktopShell()
+      if (typeof desktopShell?.saveFile === 'function') {
+        const res = await desktopShell.saveFile(filename, json)
+        if (res?.canceled) return
+        if (!res?.saved) {
+          toast(t('导出存档失败：{msg}', { msg: res?.error || 'canceled' }), 'error')
+          return
+        }
+        toast(t('存档已导出（{m} 条记忆、{c} 条聊天记录）', { m, c }))
+        return
+      }
+
+      // 2. Android Capacitor native bridge (MediaStore Downloads + FileProvider share)
+      const androidNative = getAndroidNative()
+      if (typeof androidNative?.exportJsonFile === 'function') {
+        const raw = androidNative.exportJsonFile(filename, json)
+        const res = JSON.parse(raw) as { ok?: boolean; location?: string; error?: string }
+        if (!res?.ok) {
+          toast(t('导出存档失败：{msg}', { msg: res?.error || 'unknown' }), 'error')
+          return
+        }
+        setShareable({ filename, json })
+        setCopyable(null)
+        toast(res.location
+          ? t('存档已保存到 {location}（{m} 条记忆、{c} 条聊天记录）', { location: res.location, m, c })
+          : t('存档已导出（{m} 条记忆、{c} 条聊天记录）', { m, c }))
+        return
+      }
+
+      // 3. Standard web browser download (+ Web Share / clipboard fallback on mobile web)
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -71,15 +153,12 @@ export function BackupSection() {
       document.body.removeChild(a)
       setTimeout(() => URL.revokeObjectURL(url), 1000)
 
-      if (mobileApp) {
-        const file = new File([blob], filename, { type: 'application/json' })
-        setShareable(canWebShareFile(file) ? { filename, json } : null)
-      }
+      const file = new File([blob], filename, { type: 'application/json' })
+      const canShare = canWebShareFile(file)
+      setShareable(canShare ? { filename, json } : null)
+      setCopyable((mobileApp || coarsePointer()) && !canShare ? { filename, json } : null)
 
-      toast(t('存档已导出（{m} 条记忆、{c} 条聊天记录）', {
-        m: backup.memories?.length ?? 0,
-        c: backup.messages?.length ?? 0,
-      }))
+      toast(t('存档已导出（{m} 条记忆、{c} 条聊天记录）', { m, c }))
     } catch (e) {
       toast(errText(e), 'error')
     } finally {
@@ -90,11 +169,30 @@ export function BackupSection() {
   const onShareExport = async () => {
     if (!shareable) return
     try {
+      const androidNative = getAndroidNative()
+      if (typeof androidNative?.shareJsonFile === 'function') {
+        const raw = androidNative.shareJsonFile(shareable.filename, shareable.json)
+        const res = JSON.parse(raw) as { ok?: boolean; error?: string }
+        if (!res?.ok) {
+          toast(t('分享存档失败：{msg}', { msg: res?.error || 'unknown' }), 'error')
+        }
+        return
+      }
       const file = new File([shareable.json], shareable.filename, { type: 'application/json' })
       await navigator.share({ files: [file], title: shareable.filename })
     } catch (e) {
       if ((e as { name?: string })?.name === 'AbortError') return
       toast(errText(e), 'error')
+    }
+  }
+
+  const onCopyExport = async () => {
+    if (!copyable) return
+    try {
+      await navigator.clipboard.writeText(copyable.json)
+      toast(t('存档内容已复制到剪贴板'))
+    } catch {
+      toast(t('复制失败，请检查剪贴板权限'), 'error')
     }
   }
 
@@ -179,10 +277,17 @@ export function BackupSection() {
           onChange={e => void onFileChange(e)}
         />
 
-        {mobileApp && shareable && (
+        {shareable && (
           <button type="button" className="btn small" onClick={() => void onShareExport()}>
             <Icon name="external" size={15} />
             <span>{t('分享刚导出的存档')}</span>
+          </button>
+        )}
+
+        {copyable && (
+          <button type="button" className="btn small" onClick={() => void onCopyExport()}>
+            <Icon name="copy" size={15} />
+            <span>{t('复制存档内容')}</span>
           </button>
         )}
       </div>

@@ -5,13 +5,19 @@ import { protocol } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-const SHELL_SCHEME = 'openfish-shell'
-const FILES = new Set(['bar.html', 'viewer.html'])
+export const SHELL_SCHEME = 'openfish-shell'
+const FILES = new Set(['bar.html', 'viewer.html', 'loading.html'])
 protocol.registerSchemesAsPrivileged([{ scheme: SHELL_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 let served = false
 
-export function shellPageUrl(file: string): string {
-  return `${SHELL_SCHEME}://shell/${file}`
+export function shellPageUrl(file: string, query?: Record<string, string | undefined>): string {
+  const u = new URL(`${SHELL_SCHEME}://shell/${file}`)
+  if (query) {
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined) u.searchParams.set(k, v)
+    }
+  }
+  return u.toString()
 }
 
 export function serveShellPages(assets: string): void {

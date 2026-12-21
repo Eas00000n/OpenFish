@@ -291,12 +291,75 @@ function globRe(g: string): RegExp {
   return new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i')
 }
 
+export function formatLocalTrashDate(d: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+export function encodeTrashPath(p: string): string {
+  return p.split('/').map((seg) => encodeURIComponent(seg)).join('/')
+}
+
+/** Moves a file or folder into a FreeDesktop.org Trash directory with atomic `.trashinfo` creation and rollback. */
+export function moveToLinuxTrash(
+  p: string,
+  xdgDataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'),
+  opts: { now?: Date; move?: (src: string, dest: string) => void } = {},
+): { dest: string; info: string } {
+  const trashRoot = path.join(xdgDataHome, 'Trash')
+  const filesDir = path.join(trashRoot, 'files')
+  const infoDir = path.join(trashRoot, 'info')
+  fs.mkdirSync(filesDir, { recursive: true, mode: 0o700 })
+  fs.mkdirSync(infoDir, { recursive: true, mode: 0o700 })
+
+  const ext = path.extname(p)
+  const stem = path.basename(p, ext)
+  const baseName = path.basename(p)
+  const infoContent = `[Trash Info]\nPath=${encodeTrashPath(p)}\nDeletionDate=${formatLocalTrashDate(opts.now)}\n`
+
+  let dest = ''
+  let info = ''
+  for (let i = 1; ; i++) {
+    const name = i === 1 ? baseName : `${stem} ${i}${ext}`
+    const candidateDest = path.join(filesDir, name)
+    const candidateInfo = path.join(infoDir, name + '.trashinfo')
+    if (fs.existsSync(candidateDest)) continue
+    try {
+      fs.writeFileSync(candidateInfo, infoContent, { flag: 'wx', mode: 0o600 })
+      dest = candidateDest
+      info = candidateInfo
+      break
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue
+      throw e
+    }
+  }
+
+  const doMove = opts.move ?? ((src: string, dst: string) => {
+    try {
+      fs.renameSync(src, dst)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e
+      fs.cpSync(src, dst, { recursive: true })
+      fs.rmSync(src, { recursive: true, force: true })
+    }
+  })
+
+  try {
+    doMove(p, dest)
+  } catch (e) {
+    try {
+      fs.unlinkSync(info)
+    } catch {}
+    throw e
+  }
+  return { dest, info }
+}
+
 function moveToTrash(p: string, workspace: string): string {
+  if (process.platform === 'linux') return moveToLinuxTrash(p).dest
   const home = os.homedir()
-  let dir: string
-  if (process.platform === 'darwin') dir = path.join(home, '.Trash')
-  else if (process.platform === 'linux') dir = path.join(process.env.XDG_DATA_HOME || path.join(home, '.local/share'), 'Trash/files')
-  else dir = path.join(workspace, '.回收站') // i18n-ok: a folder name that must stay the same
+  const dir = process.platform === 'darwin' ? path.join(home, '.Trash') : path.join(workspace, '.回收站') // i18n-ok: a folder name that must stay the same
   fs.mkdirSync(dir, { recursive: true })
   const ext = path.extname(p)
   let dest = path.join(dir, path.basename(p))
@@ -307,11 +370,6 @@ function moveToTrash(p: string, workspace: string): string {
     if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e
     fs.cpSync(p, dest, { recursive: true })
     fs.rmSync(p, { recursive: true, force: true })
-  }
-  if (process.platform === 'linux') {
-    const info = path.join(path.dirname(dir), 'info', path.basename(dest) + '.trashinfo')
-    fs.mkdirSync(path.dirname(info), { recursive: true })
-    fs.writeFileSync(info, `[Trash Info]\nPath=${encodeURI(p)}\nDeletionDate=${new Date().toISOString().slice(0, 19)}\n`)
   }
   return dest
 }

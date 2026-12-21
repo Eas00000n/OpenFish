@@ -26,17 +26,13 @@
 
 ---
 
-## v0.6.0 更新亮点
+## v0.7.1 更新亮点
 
-- **朋友圈（Moments）与多角色互动：** 角色平时会发带心情 / 天气的碎碎念动态，多条角色之间会互相点赞拌嘴，你点赞或评论她会实时回复（桌面 / 网页 / 安卓单机全支持）。
-- **每日秘密日记（Daily Diary）：** 每天睡前或一键让角色用第一人称记录当天的聊天、心情与小事。
-- **无感新版本更新提示：** 后台轻检测新版本并提供软件内提示与下载入口，无网 / 弱网环境静默降级、丝滑使用不卡顿。
-- **延续自 v0.5.1：**
-  - **社区 PR 合并：** Linux arm64 桌面版与服务端 / Docker 支持（`#13` / `#10`），修复边看视频边吐槽时的重复回复问题（`#14`）。
-  - **记忆系统升级：** 极性 / 状态反转冲突保护与 2,000 行 FTS5 分段去重预筛（灵感来自 `wangliang-lo/digital-life`）。
-  - **双端体验优化（`#12`）：** 电脑离线时一键切换至 Android 本机独立模式；支持便携式 JSON 存档导出 / 导入，以及一键将局域网数据备份同步到手机独立模式。
-  - **更安全的默认设置（`#11`）：** 新安装默认关闭局域网访问，开启时给出明文 Wi-Fi 传输提示。
-  - **许可证：** 项目采用 [`MITNC-1.0`](LICENSE)（MIT + NO CLAUDE License）。
+- **内置第二角色「哈基米（Hakimi）」猫娘：** 64 张房间动态立绘、30 张表情包、11 张头像、6 套衣服与软萌人设，孵蛋或新建角色时可直接选用。
+- **海外浏览平台与后台浏览：** 「让她去…」新增 **YouTube、X（Twitter）、Instagram**，支持读取 X 推文与视频分镜；支持后台浏览不弹窗打扰你的前台窗口。
+- **群聊 → 私聊记忆桥接：** 角色在私聊中会记得群聊里的共同经历与话题，同时严格保持**私聊 → 群聊隐私墙**（悄悄话不会带进群里）。
+- **Android、Linux 与部署体验升级：** 优化 Android 页面过渡流畅度与输入框体验；新增 Linux ARM64 Release CI 自动发布 AppImage；官方 Docker 镜像与 VPS 部署默认开启 `OPENFISH_LAN=1` 并支持无头环境配对。
+- **延续自 v0.6.0 / v0.5.1：** 朋友圈（Moments）与多角色互动、每日秘密日记（Daily Diary）、无感新版本更新提示、Linux arm64 桌面版与 Docker 支持、记忆冲突保护与 FTS5 去重、[`MITNC-1.0`](LICENSE) 许可证。
 
 ---
 
@@ -102,7 +98,7 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 
 ### 让她刷抖音、逛 B 站，边看边跟你说她在想什么
 
-点输入框旁边的「让她去…」，选「刷抖音」或「逛 B 站」（还有「看贴吧」，也可以填一个网址让她去看）；也可以直接跟她说「去刷会儿抖音」。
+点输入框旁边的「让她去…」，选「刷抖音」「逛 B 站」「看贴吧」「YouTube」「X（Twitter）」「Instagram」（也可以填一个网址让她去看）；也可以直接跟她说「去刷会儿抖音」。
 
 - 她用的是她**自己的浏览器窗口**，和你的浏览器分开，不碰你的账号。
 - 她边看边在聊天里说感受：好笑的、离谱的、看不懂的都会吐槽两句，觉得值得还会把画面发给你。她看的时候想到什么就说什么，一条一条实时冒出来，上面标着「看抖音时说的」这样的小字。
@@ -126,7 +122,7 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 - **好几条鱼，还能拉群、串门互聊。** 可以同时养好几条，各有各的人设、记忆和作息。除了拉群让她们互相接话、拆台（你在私聊里说的悄悄话不会被带到群里），现在还支持**跨鱼传话**和**围观互聊**模式，看她们自己互相打招呼、唠嗑。
 - **四种语言、三种颜色。** 界面有简体中文、繁體中文、English、日本語；颜色有浅色、深色、深海蓝。每条鱼说哪种话也可以单独选。
 - **新手引导教程。** 首次使用自带详细、可跳过的交互式教程，带你一步步熟悉房间、聊天、记忆和常用设置；随时可以在设置或帮助里重新打开。
-- **在手机上找她（Android 客户端 & 网页配对）。** 除了在手机浏览器里扫码配对（同 Wi-Fi），现在还提供 **Android 客户端**（`OpenFish-0.6.0-android.apk`）：既支持**手机本机独立运行**（不用开电脑），也支持**局域网同步模式**（连接电脑，同步全部鱼、群聊和记忆），同样内置 4 种语言和交互式教程。
+- **在手机上找她（Android 客户端 & 网页配对）。** 除了在手机浏览器里扫码配对（同 Wi-Fi），现在还提供 **Android 客户端**（`OpenFish-0.7.1-android.apk`）：既支持**手机本机独立运行**（不用开电脑），也支持**局域网同步模式**（连接电脑，同步全部鱼、群聊和记忆），同样内置 4 种语言和交互式教程。
 - **在 Telegram、QQ、微信里找她。** 不开 OpenFish 也能在聊天软件里和她聊，还是同一个她，记得的事一样；她想你了也会在那边先找你。只有配对过的那个账号能跟她说话。**官方 QQ 机器人现已支持在 QQ 群里 `@机器人` 对话**。微信是试验功能，用的是微信给 AI 助手开的官方接口（微信ClawBot），不是每个账号都有，以后也可能用不了。
 - **看用了多少 token。** 「统计」页按天、按每条鱼列出用了多少，命中缓存多少。
 - **多服务商、阶跃星辰、OpenCode Go、自定义请求头。** 默认 DeepSeek，也能用 OpenAI、Claude、Gemini、Kimi、通义千问、智谱、豆包、**阶跃星辰**（内置按量线路与 Step Plan 套餐线路）、**OpenCode Go** 预设、硅基流动、OpenRouter 等，或者自己电脑上跑的 Ollama、LM Studio，任何 OpenAI 兼容的接口都能填。支持**保存多个服务商配置**，让主模型、后台模型和每条鱼分别选择；也支持**自定义 HTTP 请求头**。
@@ -151,15 +147,15 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 | Mac，M1 / M2 / M3 / M4 这类苹果芯片 | `OpenFish-版本号-mac-arm64.dmg` |
 | Mac，Intel 芯片 | 暂时还不支持，抱歉 |
 | Windows 10 或 Windows 11（64 位） | `OpenFish-版本号-win-x64.exe` |
-| Linux 桌面版，Intel / AMD 处理器（x86_64） | `OpenFish-版本号-linux-x64.AppImage` |
-| Linux 桌面版，arm64 处理器（aarch64，如 64 位系统的树莓派 4/5） | `OpenFish-版本号-linux-arm64.AppImage` |
-| Android 手机 / 平板 | `OpenFish-0.6.0-android.apk` |
+| Linux 桌面版，Intel / AMD 处理器（x86_64） | `OpenFish-版本号-linux-x86_64.AppImage`（Release 附带时可直接下载，也可本地 `npm run dist:linux --prefix desktop` 构建） |
+| Linux 桌面版，arm64 处理器（aarch64，如 64 位系统的树莓派 4/5） | `OpenFish-版本号-linux-arm64.AppImage`（每次发版自动发布至 Releases 与 Actions Artifacts） |
+| Android 手机 / 平板 | `OpenFish-0.7.1-android.apk` |
 
 **Mac 怎么看是哪种芯片：** 点屏幕最左上角的苹果图标 →「关于本机」。「芯片」那一行写着 Apple M1、M2 之类的，就是苹果芯片；写着「处理器 … Intel」的就是 Intel。另外需要 macOS 12 或更新的系统。
 
 **Windows 一般都是 64 位**，不放心的话：开始菜单 → 设置 → 系统 → 系统信息（有的版本叫「关于」），「系统类型」那一行写着「64 位操作系统」就对了。
 
-**Linux 怎么看是哪种架构：** 在终端里运行 `uname -m`：显示 `x86_64` 就下 x64 版，显示 `aarch64` 就下 arm64 版；32 位的树莓派系统（`armv7l`）暂时不支持。没有显示器、只想在树莓派或 Oracle ARM 云主机上 24 小时挂着的，直接看下面的 Linux / VPS 部署即可，不需要桌面版。
+**Linux 怎么看是哪种架构：** 在终端里运行 `uname -m`：显示 `x86_64` 就用 `x86_64` 版，显示 `aarch64` 就用 `arm64` 版；32 位的树莓派系统（`armv7l`）暂时不支持。目前 `arm64` AppImage 每次发版都会自动发布到 GitHub Releases（同时可在 Actions Artifacts 获取）；`x86_64` AppImage 在 Release 附带时可直接下载，也可在 Linux 机器上用 `npm run dist:linux --prefix desktop` 本地打包。没有显示器、只想在树莓派或 Oracle ARM 云主机上 24 小时挂着的，直接看下面的 Linux / VPS 部署即可，不需要桌面版。
 
 ### 第二步：下载
 
@@ -193,25 +189,35 @@ OpenFish 想做的是下一步：让她更像一个人。她有自己的一天�
 
 ### 第三步（Android）：安装
 
-1. 在手机浏览器里打开下载页，下载 `OpenFish-0.6.0-android.apk`。
+1. 在手机浏览器里打开下载页，下载 `OpenFish-0.7.1-android.apk`。
 2. 点击下载好的 APK 文件安装。如果系统提示「不允许安装未知来源的应用」，按提示开启浏览器或文件管理器的安装权限即可。
 3. 打开后可按需选择模式：
    - **独立模式（手机本机运行）**：不用开电脑，在手机上填好模型 key 就能直接孵蛋、聊天、互动。
    - **局域网同步模式（连接电脑）**：手机和电脑连同一个 Wi-Fi，扫码或输入配对码连上电脑版 OpenFish，所有的鱼、群聊和记忆都在。
 4. Android 版同样支持简体中文、繁體中文、English、日本語，并自带可跳过的交互式新手教程。
 
-桌面版独有的「她自己的浏览器窗口」（刷抖音、逛 B 站等）目前仅在 macOS / Windows 桌面版提供。
+桌面版独有的「她自己的浏览器窗口」（刷抖音、逛 B 站、YouTube、X、Instagram 等）在 **macOS、Windows 和 Linux 桌面版**均有提供（直接操控你真实桌面屏幕的功能目前仅限 macOS）。
 
 ### 第三步（Linux 桌面版）：运行 AppImage
 
-1. 打开终端，给下载好的文件加上执行权限并运行（arm64 机器用 `linux-arm64`，x64 机器换成 `linux-x64`）：
+1. 打开终端，给下载好的文件加上执行权限并运行（arm64 机器用 `linux-arm64`，x86_64 机器换成 `linux-x86_64`）：
 
    ```bash
    chmod +x OpenFish-…-linux-arm64.AppImage
    ./OpenFish-…-linux-arm64.AppImage
    ```
 
-2. 如果提示缺少 FUSE，可以安装 `sudo apt install libfuse2`（Ubuntu 24.04 叫 `libfuse2t64`），或者直接解压运行：`./OpenFish-…-linux-arm64.AppImage --appimage-extract-and-run`。
+2. 如果提示缺少 FUSE，按你的系统版本安装对应依赖：
+
+   ```bash
+   # Ubuntu 24.04+
+   sudo apt install libfuse2t64
+
+   # Ubuntu 22.04 / Debian 12
+   sudo apt install libfuse2
+   ```
+
+   或者不装 FUSE 直接解压运行：`./OpenFish-…-linux-arm64.AppImage --appimage-extract-and-run`。
 
 ### Linux / VPS 云服务器部署（24 小时在线）
 
@@ -241,19 +247,32 @@ docker run -d --name openfish --restart unless-stopped \
   ghcr.io/eas00000n/openfish:latest
 ```
 
-服务默认监听 `5210` 端口，数据保存在 `./data`，文件工作区在 `./workspace`。打开 `http://<服务器地址>:5210` 即可初始化并配对手机或聊天软件。
+服务默认监听 `5210` 端口，官方镜像已默认开启 `OPENFISH_LAN=1`（允许远程浏览器访问），数据保存在 `./data`，文件工作区在 `./workspace`。
+
+**无头服务器首次配对（获取 6 位配对码）：** 出于安全保护，远程浏览器首次打开 `http://<服务器地址>:5210` 需要输入配对码，且 `/api/pair` 只响应本机回环地址。请在容器宿主机上执行以下命令获取 6 位配对码：
+
+```bash
+docker exec openfish node -e "fetch('http://127.0.0.1:5210/api/pair').then(r=>r.json()).then(console.log)"
+```
 
 > 云服务器记得在安全组 / 防火墙放行 TCP `5210` 端口（例如 Oracle Cloud 的 VCN Security List；Oracle Linux 可运行 `sudo firewall-cmd --permanent --add-port=5210/tcp && sudo firewall-cmd --reload`）。
 
 **方式二：Node.js 22 + systemd**
 
-在装有 Node.js 22.18+ 的 Ubuntu / Debian / Oracle Linux 等 64 位 Linux 主机上运行（还没装 Node.js 22 的话，Ubuntu / Debian 含 64 位树莓派系统用 `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs git`；Oracle Linux / RHEL 用 `curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo -E bash - && sudo dnf install -y nodejs git`）：
+在装有 Node.js 22.18+（或 23.6+ / 24+；注意 **23.0–23.5 不受支持**）的 Ubuntu / Debian / Oracle Linux 等 64 位 Linux 主机上运行（还没装 Node.js 22 的话，Ubuntu / Debian 含 64 位树莓派系统用 `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs git`；Oracle Linux / RHEL 用 `curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo -E bash - && sudo dnf install -y nodejs git`）：
 
 ```bash
+git clone https://github.com/Eas00000n/OpenFish.git && cd OpenFish
 bash scripts/install-linux.sh
 ```
 
-脚本会自动安装依赖、构建网页前端，并打印可选的 `systemd` 服务配置，方便开机自启和后台常驻（`systemctl enable --now openfish`）。
+脚本会自动安装依赖、构建网页前端，并生成默认开启 `OPENFISH_LAN=1` 的 `systemd` 服务配置，方便开机自启和后台常驻（`systemctl enable --now openfish`）。
+
+**无头服务器首次配对（获取 6 位配对码）：** 远程浏览器打开 `http://<服务器地址>:5210` 前，在服务器本机执行以下命令读取 6 位配对码（`/api/pair` 仅响应本机回环）：
+
+```bash
+curl -s http://127.0.0.1:5210/api/pair
+```
 
 > 提示：公网部署时请只放行需要的端口，并建议在 Nginx / Caddy 等反向代理后面开启 HTTPS。
 
@@ -291,6 +310,7 @@ OpenFish 本身是免费的，但她要用一个 AI 模型来思考和说话，�
 
 - Mac：把新的 OpenFish 拖进「应用程序」，问你要不要替换，点「替换」。
 - Windows：直接运行新的安装程序。
+- Linux（AppImage）：下载新版本 `.AppImage`，给它加上执行权限（`chmod +x`），替换原来的文件并重新运行即可。
 
 她的聊天、记忆和设置不在程序里，更新不会丢。
 
@@ -300,6 +320,7 @@ OpenFish 本身是免费的，但她要用一个 AI 模型来思考和说话，�
 
 - Mac：你的用户文件夹里的 `.openfish`（这是隐藏文件夹，在访达里按 Command + Shift + 句号 才看得到）
 - Windows：`C:\Users\你的用户名\.openfish`
+- Linux（AppImage）：`~/.openfish`（工作区默认在 `~/OpenFish-files`）
 
 如果设置了环境变量 `OPENFISH_HOME`，她的数据和桌面壳数据会一起移到那个目录（也可以用 `OPENFISH_USER_DATA` 单独指定桌面壳数据目录）。
 
@@ -309,6 +330,7 @@ OpenFish 本身是免费的，但她要用一个 AI 模型来思考和说话，�
 
 - Mac：退出 OpenFish，在「应用程序」里把 OpenFish 拖到废纸篓。
 - Windows：开始菜单 → 设置 → 应用 → 找到 OpenFish → 卸载。
+- Linux（AppImage）：退出 OpenFish，直接删除 `.AppImage` 文件即可；如曾开启开机自启，可一并删除 `~/.config/autostart/openfish.desktop`。
 
 卸载只删程序，她的聊天和记忆还留在 `.openfish` 文件夹里，以后重新安装她还在。想彻底删掉她，卸载完以后把这个文件夹也删掉（删了就找不回来了）。
 
@@ -317,6 +339,7 @@ OpenFish 本身是免费的，但她要用一个 AI 模型来思考和说话，�
 **打不开**
 - Mac 说「无法验证开发者」或者「已损坏」：去「系统设置 → 隐私与安全性」，在下面点「仍要打开」；或者在「应用程序」里右键 OpenFish 选「打开」，再点「打开」。只要第一次这样。
 - Windows 被拦：蓝框点「更多信息」→「仍要运行」；杀毒软件里选「允许」。
+- Linux AppImage 启动报错或提示缺少 FUSE：确认已执行 `chmod +x`，Ubuntu 24.04+ 安装 `sudo apt install libfuse2t64`（Ubuntu 22.04 / Debian 12 安装 `sudo apt install libfuse2`），或直接加参数 `--appimage-extract-and-run` 运行。
 - 窗口不见了：她其实还开着，点菜单栏（Mac 右上角）或托盘（Windows 右下角）里的小鲸鱼。
 - 说「她还在另一个版本的 OpenFish 里」：以前用终端打开过的话，先关掉那个终端窗口（或者在里面按 Ctrl+C），再点「重试」，记忆和聊天都不会丢。
 
@@ -349,7 +372,7 @@ OpenFish 本身是免费的，但她要用一个 AI 模型来思考和说话，�
 
 ## 给开发者
 
-需要 Node.js 22.18 或更新。
+需要 Node.js 22.18+（或 23.6+ / 24+；`23.0–23.5` 不受支持）。
 
 ```bash
 npm install
@@ -365,7 +388,7 @@ npm run typecheck
 - 不想花钱测试：`npm run mock` 起一个模拟模型（`MOCK_PORT` 换端口），再在另一个终端里
   `OPENFISH_BASE_URL=http://127.0.0.1:5299 OPENFISH_API_KEY=mock OPENFISH_HOME=/tmp/openfish-mock npm start`。
 - 只改网页：`npm run dev -w web`，默认接的是 `web/mock/` 里的假数据；`OPENFISH_API=http://localhost:5210 npm run dev -w web` 接真的服务。
-- 桌面版（Electron）：`npm run app` 直接跑起来。Mac 安装包在 `desktop/` 里 `npm install && npm run dist`，得到 `desktop/release/OpenFish-<版本>-mac-arm64.dmg`。Windows 安装包：在 Windows 上 `npm run dist:win`，或者 `gh workflow run desktop-windows.yml` 在 GitHub Actions 上打包并用模拟模型跑一遍安装、聊天、卸载再装的检查，结果在那次运行的 Artifacts 里。Linux AppImage：在 Linux 机器（或 WSL）的 `desktop/` 里运行 `npm run dist:linux`，得到 `desktop/release/OpenFish-<版本>-linux-x64.AppImage`；arm64 版用 `npm run dist:linux:arm64`（或在仓库根目录 `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`），得到 `desktop/release/OpenFish-<版本>-linux-arm64.AppImage`。Windows 本机不能直接打 AppImage；也可以 `gh workflow run desktop-linux-arm64.yml` 在 GitHub Actions 的 arm64 运行器上同时检查服务端 / Docker 并打包 AppImage，结果在那次运行的 Artifacts 里。
+- 桌面版（Electron）：`npm run app` 直接跑起来。Mac 安装包在 `desktop/` 里 `npm install && npm run dist`，得到 `desktop/release/OpenFish-<版本>-mac-arm64.dmg`。Windows 安装包：在 Windows 上 `npm run dist:win`，或者 `gh workflow run desktop-windows.yml` 在 GitHub Actions 上打包并用模拟模型跑一遍安装、聊天、卸载再装的检查，结果在那次运行的 Artifacts 里。Linux AppImage：在 Linux 机器（或 WSL）的 `desktop/` 里运行 `npm run dist:linux`，得到 `desktop/release/OpenFish-<版本>-linux-x86_64.AppImage`；arm64 版用 `npm run dist:linux:arm64`（或在仓库根目录 `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`），得到 `desktop/release/OpenFish-<版本>-linux-arm64.AppImage`。Windows 本机不能直接打 AppImage；也可以 `gh workflow run desktop-linux-arm64.yml` 在 GitHub Actions 的 arm64 运行器上同时检查服务端 / Docker 并打包 AppImage，结果在那次运行的 Artifacts 里（每次发版也会自动把 `arm64` AppImage 发布到 GitHub Releases）。
 - 页面检查和截图脚本在 `web/scripts/`（需要 `npm --prefix desktop install` 装上 playwright-core）。重新生成功能截图：`node web/scripts/showcase.mjs`，用模拟模型和临时数据文件夹，不联网。
 - 换图标：`node desktop/scripts/make-icons.mjs <名字>`，备选的几套在 `design/logo/`。
 
