@@ -9,7 +9,7 @@ import { fileInfo, readFileRef, saveFile } from '../core/files.ts'
 import { t, tFor } from '../i18n/index.ts'
 import { hash, rng } from '../life/util.ts'
 import { realClock, type Clock } from './clock.ts'
-import { createStore, isChatter, openRoomsDb, type MsgRow, type Relation, type Store } from './store.ts'
+import { createStore, isChatter, openRoomsDb, type MemberRow, type MsgRow, type Relation, type Store } from './store.ts'
 import { type Cand, type Why, asksToStop, cleanBubble, growRelation, isRomantic, nearDuplicate, similarity, nicknames, planAnswer, planReaction, talkativeness } from './choose.ts'
 import { createPetCtx, compactPetCtx, type Section } from './pctx.ts'
 import * as P from './prompt.ts'
@@ -728,6 +728,28 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     return out
   }
 
+  const visibleTo = (stays: MemberRow[], seq: number) =>
+    stays.some((s) => s.joinedSeq <= seq && (s.leftSeq === null || seq <= s.leftSeq))
+  const speakerLabel = (roomId: string, from: string, viewerId: string, userName: string, lang: Lang) =>
+    from === 'user' ? userName : from === viewerId ? P.selfName(lang) : names(roomId).get(from) ?? lastKnownName(roomId, from)
+  const msgPreview = (m: MsgRow, lang: Lang) =>
+    m.text || (m.sticker ? `[${tFor(lang, '表情包')}:${m.sticker}]` : m.images.length ? `[${tFor(lang, '图片')}]` : '')
+  const groupStaysByRoom = (petId: string) => {
+    const byRoom = new Map<string, MemberRow[]>()
+    for (const s of store.staysByPet(petId)) {
+      const list = byRoom.get(s.roomId) ?? []
+      list.push(s)
+      byRoom.set(s.roomId, list)
+    }
+    return byRoom
+  }
+  const fmtBriefTime = (ts: number, now: number) => {
+    const d = new Date(ts), n = new Date(now)
+    const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    const sameDay = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate()
+    return sameDay ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`
+  }
+
   const api: Rooms = {
     store,
     list: () => store.rooms().map((r) => toRoom(r.id)!).filter(Boolean),
@@ -891,6 +913,117 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     search(id, q, limit = 20) {
       roomOrThrow(id)
       return q.trim() ? store.search(id, q.trim(), 0, Math.min(100, limit)).map(pub) : []
+    },
+    roomName(roomId) {
+      return store.roomAny(roomId)?.name
+    },
+    roomsFor(petId) {
+      const byRoom = groupStaysByRoom(petId)
+      const out: Array<{ id: string; name: string; members: string[]; active: boolean; lastMessageAt?: number; _sort: number }> = []
+      for (const [roomId, stays] of byRoom) {
+        const r = store.room(roomId)
+        if (!r) continue
+        const last = store.lastMsgs(roomId, 1)[0]
+        const active = stays.some((s) => s.leftAt === null)
+        const lastMessageAt = last?.ts
+        out.push({ id: r.id, name: r.name, members: members(roomId), active, ...(lastMessageAt ? { lastMessageAt } : {}), _sort: lastMessageAt ?? r.createdAt })
+      }
+      return out
+        .sort((a, b) => Number(b.active) - Number(a.active) || b._sort - a._sort)
+        .map(({ _sort: _, ...rest }) => rest)
+    },
+    historyFor(petId, o = {}) {
+      const byRoom = groupStaysByRoom(petId)
+      const viewer = info(petId)
+      const lang: Lang = viewer?.lang ?? 'zh-CN'
+      const userName = viewer?.userName ?? tFor(lang, '主人')
+      const roomFilter = String(o.room ?? '').trim()
+      const roomLow = roomFilter.toLowerCase()
+      const query = String(o.query ?? '').trim().slice(0, 80)
+      const limit = Math.max(1, Math.min(40, Number(o.limit) || 15))
+      const candidates: Array<{ roomId: string; roomName: string; stays: MemberRow[] }> = []
+      for (const [roomId, stays] of byRoom) {
+        const r = store.room(roomId)
+        if (!r) continue
+        if (roomFilter && r.id !== roomFilter && r.name !== roomFilter && !r.name.toLowerCase().includes(roomLow)) continue
+        candidates.push({ roomId, roomName: r.name, stays })
+      }
+      if (!candidates.length) return []
+      const hits: Array<{ roomId: string; roomName: string; seq: number; ts: number; from: string; text: string; sticker?: string }> = []
+      for (const c of candidates) {
+        const rows = query ? store.search(c.roomId, query, 0, limit * 2) : store.lastMsgs(c.roomId, limit * 3)
+        for (const m of rows) {
+          if (m.from === 'system' || !visibleTo(c.stays, m.seq)) continue
+          const text = msgPreview(m, lang)
+          if (!text.trim()) continue
+          hits.push({
+            roomId: c.roomId,
+            roomName: c.roomName,
+            seq: m.seq,
+            ts: m.ts,
+            from: speakerLabel(c.roomId, m.from, petId, userName, lang),
+            text,
+            ...(m.sticker ? { sticker: m.sticker } : {}),
+          })
+        }
+      }
+      return hits
+        .sort((a, b) => b.ts - a.ts || b.seq - a.seq)
+        .slice(0, limit)
+        .sort((a, b) => a.ts - b.ts || a.seq - b.seq)
+    },
+    briefFor(petId) {
+      const joined = api.roomsFor!(petId).filter((r) => r.active)
+      if (!joined.length) return ''
+      const viewer = info(petId)
+      const lang: Lang = viewer?.lang ?? 'zh-CN'
+      const userName = viewer?.userName ?? tFor(lang, '主人')
+      const now = clock.now()
+      const sep = lang === 'en' ? ', ' : '、' // i18n-ok: model note separator
+      const head = lang === 'en'
+        ? '[Group chats you are in]'
+        : lang === 'ja'
+          ? '【参加しているグループチャット】' // i18n-ok: text for the model
+          : lang === 'zh-TW'
+            ? '【你加入的群組】' // i18n-ok: text for the model
+            : '【你加入的群聊】' // i18n-ok: text for the model
+      const lines: string[] = [head]
+      for (const r of joined.slice(0, 8)) {
+        const nm = names(r.id)
+        const people = [userName, ...r.members.map((mid) => (mid === petId ? P.selfName(lang) : nm.get(mid) ?? lastKnownName(r.id, mid)))]
+        if (lang === 'en') lines.push(`- "${r.name}" (id: ${r.id}): ${people.join(sep)}`)
+        else if (lang === 'ja') lines.push(`- 「${r.name}」(id: ${r.id})：${people.join(sep)}`) // i18n-ok: text for the model
+        else lines.push(`- 「${r.name}」(id: ${r.id})：${people.join(sep)}`) // i18n-ok: text for the model
+      }
+      const recentHead = lang === 'en'
+        ? 'Recent visible messages:'
+        : lang === 'ja'
+          ? '最近の会話（自分が見えた範囲）：' // i18n-ok: text for the model
+          : lang === 'zh-TW'
+            ? '最近群組裡看到的對話：' // i18n-ok: text for the model
+            : '最近群里看到的对话：' // i18n-ok: text for the model
+      const msgLines: string[] = []
+      for (const r of joined.slice(0, 3)) {
+        const hist = api.historyFor!(petId, { room: r.id, limit: 6 })
+        if (!hist.length) continue
+        const in24h = hist.filter((m) => now - m.ts <= DAY)
+        const picked = in24h.length ? in24h : hist.slice(-3)
+        for (const m of picked) {
+          const body = m.text.replace(/\s+/g, ' ').trim().slice(0, 100)
+          msgLines.push(`  [${r.name} ${fmtBriefTime(m.ts, now)}] ${m.from}: ${body}`)
+        }
+      }
+      if (msgLines.length) lines.push(recentHead, ...msgLines)
+      const hint = lang === 'en'
+        ? '(These are real group chats you belong to. Use room_history to check earlier messages or list_rooms to see all groups.)'
+        : lang === 'ja'
+          ? '（これは実際に入っているグループチャットの内容です。前の会話は room_history、グループ一覧は list_rooms で確認できます。）' // i18n-ok: text for the model
+          : lang === 'zh-TW'
+            ? '（以上是你真實待過的群組與對話；想翻更早的群組紀錄可用 room_history，看群組列表可用 list_rooms。）' // i18n-ok: text for the model
+            : '（以上是你真实待过的群聊和对话；想翻更早的群里记录可用 room_history，查看群列表可用 list_rooms。）' // i18n-ok: text for the model
+      lines.push(hint)
+      const out = lines.join('\n')
+      return out.length > 1500 ? out.slice(0, 1490) + '…' : out
     },
     relation: (a, b) => store.relation(a, b),
     async idle() {

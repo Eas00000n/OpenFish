@@ -168,6 +168,12 @@ export function createAgent(app: App): CoreAgent {
       app.log('agent', 'activity.brief 出错', e)
     }
     try {
+      const roomBrief = app.hub?.rooms?.briefFor?.(app.petId ?? 'main')
+      if (roomBrief) note.push(roomBrief)
+    } catch (e) {
+      app.log('agent', 'rooms.briefFor 出错', e)
+    }
+    try {
       const recall = await Promise.race([
         app.memory.recall(text, String(ctx.segment().id), 1500),
         new Promise<string>((r) => setTimeout(() => r(''), 8000)),

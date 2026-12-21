@@ -429,6 +429,16 @@ export interface RoomsApi {
   send(id: string, m: { text: string; images: string[]; clientId?: string; replyTo?: string; sticker?: string }): RoomMessage
   spark?(id: string, topic?: string): Promise<void> // trigger pets to start/continue bantering with each other while user watches
   stop(id: string): void; userTyping(id: string, active: boolean): void; read(id: string): void
+  /** Summary of rooms this pet belongs to + recent visible lines, for her 1:1 per-turn note ('' when none). */
+  briefFor?(petId: string): string
+  /** Rooms this pet currently belongs to (active: true) or previously stayed in (active: false). */
+  roomsFor?(petId: string): Array<{ id: string; name: string; members: string[]; active: boolean; lastMessageAt?: number }>
+  /** Room messages visible to this pet (strictly within her stay ranges joinedSeq..leftSeq). */
+  historyFor?(petId: string, opts?: { room?: string; query?: string; limit?: number }): Array<{
+    roomId: string; roomName: string; seq: number; ts: number; from: string; text: string; sticker?: string
+  }>
+  /** Display name of a room (even if deleted), used when formatting room-sourced memories. */
+  roomName?(roomId: string): string | undefined
   shutdown(): Promise<void>
 }
 export type HubEvent =
