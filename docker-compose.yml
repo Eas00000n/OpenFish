@@ -1,6 +1,8 @@
 services:
   openfish:
-    build: .
+    image: ghcr.io/eas00000n/openfish:latest
+    # 如需基于本地源码自行构建，取消下面 build 的注释并执行 docker compose up -d --build
+    # build: .
     container_name: openfish
     restart: unless-stopped
     ports:

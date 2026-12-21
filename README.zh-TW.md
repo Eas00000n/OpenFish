@@ -217,14 +217,30 @@ OpenFish 想做的是下一步：讓她更像一個人。她有自己的一天�
 
 ### Linux / VPS 雲端伺服器部署（24 小時在線）
 
-想讓你的魚 24 小時住在雲端伺服器或家用 Linux 主機上，隨時透過**網頁瀏覽器、Android 用戶端、Telegram、QQ 或微信**找她聊天？現在提供兩種一鍵方式，服務端和網頁介面同時支援 x86_64 與 arm64（64 位元樹莓派 4/5、Oracle Cloud Ampere 等 ARM 雲端主機都能跑），Docker 映像會在該機器上自動按對應架構建置：
+想讓你的魚 24 小時住在雲端伺服器或家用 Linux 主機上，隨時透過**網頁瀏覽器、Android 用戶端、Telegram、QQ 或微信**找她聊天？現在提供兩種一鍵方式，服務端和網頁介面同時支援 `linux/amd64`（x86_64）與 `linux/arm64`（64 位元樹莓派 4/5、Oracle Cloud Ampere 等 ARM 雲端主機都能直接跑）：
 
-**方式一：Docker Compose 一鍵部署（推薦）**
+**方式一：直接使用官方預建置 Docker 映像（推薦，免本機編譯）**
+
+已自動發布多架構映像 `ghcr.io/eas00000n/openfish:latest`（自動適配 x86_64 與 arm64）：
 
 ```bash
+# 方式 1A：Docker Compose（下載倉庫後直接拉取映像啟動）
 git clone https://github.com/Eas00000n/OpenFish.git
 cd OpenFish
 docker compose up -d
+
+# 後續升級只需一行（免重新建置）：
+docker compose pull && docker compose up -d
+```
+
+或免 clone 倉庫，直接一條 `docker run` 啟動：
+
+```bash
+docker run -d --name openfish --restart unless-stopped \
+  -p 5210:5210 \
+  -v ./data:/data \
+  -v ./workspace:/workspace \
+  ghcr.io/eas00000n/openfish:latest
 ```
 
 服務預設監聽 `5210` 連接埠，資料保存在 `./data`，檔案工作區在 `./workspace`。打開 `http://<伺服器位址>:5210` 即可初始化並配對手機或聊天軟體。

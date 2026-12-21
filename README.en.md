@@ -217,14 +217,30 @@ The desktop-only browser window ("Send her to…" Douyin, Bilibili, etc.) is cur
 
 ### Linux / VPS deployment (24/7 cloud server)
 
-Want your fish living 24/7 on a cloud VPS or Linux box so you can reach her anytime from a **web browser, the Android app, Telegram, QQ, or WeChat**? There are two quick options. Both the server and the web UI support x86_64 and arm64 (including 64-bit Raspberry Pi 4/5 and Oracle Cloud Ampere ARM instances), and the Docker image builds natively for whichever architecture you're on:
+Want your fish living 24/7 on a cloud VPS or Linux box so you can reach her anytime from a **web browser, the Android app, Telegram, QQ, or WeChat**? Both the server and web UI support `linux/amd64` (x86_64) and `linux/arm64` (64-bit Raspberry Pi 4/5, Oracle Cloud Ampere, etc.):
 
-**Option 1: One-command Docker Compose (recommended)**
+**Option 1: Prebuilt Multi-Arch Docker Image (recommended, no local build required)**
+
+Official multi-arch images are published automatically to `ghcr.io/eas00000n/openfish:latest` (`linux/amd64` + `linux/arm64`):
 
 ```bash
+# Option 1A: Docker Compose
 git clone https://github.com/Eas00000n/OpenFish.git
 cd OpenFish
 docker compose up -d
+
+# Updating later takes one command (no rebuild):
+docker compose pull && docker compose up -d
+```
+
+Or run directly without cloning the repo:
+
+```bash
+docker run -d --name openfish --restart unless-stopped \
+  -p 5210:5210 \
+  -v ./data:/data \
+  -v ./workspace:/workspace \
+  ghcr.io/eas00000n/openfish:latest
 ```
 
 OpenFish listens on port `5210` by default, with persistent data in `./data` and workspace files in `./workspace`. Open `http://<your-server-ip>:5210` to finish onboarding and pair your devices or chat apps.

@@ -1,0 +1,147 @@
+# Builds and publishes multi-arch (linux/amd64 + linux/arm64) Docker images to GitHub Container Registry (GHCR).
+# Image: ghcr.io/<owner>/openfish:latest (and version tags like v0.6.0 / 0.6.0 / 0.6).
+# Uses native amd64 + arm64 runners (no slow QEMU emulation) and merges them into one multi-arch manifest.
+name: 发布 Docker 多架构镜像 (GHCR)
+
+on:
+  release:
+    types: [published]
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '额外发布的版本标签（可选，例如 v0.6.0；留空也会自动读取 package.json 版本）'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 构建 ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 计算小写镜像名
+        id: img
+        run: |
+          name=$(echo "ghcr.io/${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 初始化 Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 构建并按 Digest 推送 (${{ matrix.platform }})
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ steps.img.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=docker-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=docker-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: 导出架构 Digest
+        run: |
+          mkdir -p /tmp/digests
+          printf '%s' "${{ steps.build.outputs.digest }}" > "/tmp/digests/${{ matrix.arch }}.digest"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.arch }}
+          path: /tmp/digests/${{ matrix.arch }}.digest
+          retention-days: 1
+
+  merge:
+    name: 合并多架构 Manifest 并打标签
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下载各架构 Digest
+        uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: /tmp/digests
+          merge-multiple: true
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 初始化 Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 合并 amd64 + arm64 并推送标签
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          IMAGE=$(echo "ghcr.io/${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          AMD64=$(cat /tmp/digests/amd64.digest)
+          ARM64=$(cat /tmp/digests/arm64.digest)
+          echo "Image: $IMAGE"
+          echo "amd64: $AMD64"
+          echo "arm64: $ARM64"
+
+          VER=""
+          if [ -n "${INPUT_TAG:-}" ]; then
+            VER="${INPUT_TAG#v}"
+          elif [ "$EVENT_NAME" = "release" ] || [[ "$REF_NAME" == v* ]]; then
+            VER="${REF_NAME#v}"
+          else
+            VER=$(node -p "require('./package.json').version")
+          fi
+
+          TAGS=(-t "${IMAGE}:latest" -t "${IMAGE}:sha-${SHORT_SHA:0:7}")
+          if [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.].*)?$ ]]; then
+            TAGS+=(-t "${IMAGE}:v${VER}" -t "${IMAGE}:${VER}")
+            MINOR=$(echo "$VER" | cut -d. -f1,2)
+            TAGS+=(-t "${IMAGE}:${MINOR}")
+          elif [ -n "$VER" ]; then
+            TAGS+=(-t "${IMAGE}:${VER}")
+          fi
+
+          docker buildx imagetools create "${TAGS[@]}" \
+            "${IMAGE}@${AMD64}" \
+            "${IMAGE}@${ARM64}"
+
+          docker buildx imagetools inspect "${IMAGE}:latest"

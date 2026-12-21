@@ -217,14 +217,30 @@ OpenFish が目指しているのは、その一歩先――もっと「ひと�
 
 ### Linux / VPS クラウドサーバーでの運用（24 時間稼働）
 
-クラウド VPS や自宅の Linux サーバーで 24 時間動かし、**Web ブラウザ・Android アプリ・Telegram・QQ・WeChat** からいつでも話しかけたい場合は、以下の 2 つの方法が使えます。サーバーと Web UI は x86_64 と arm64 の両方に対応し（64 ビットの Raspberry Pi 4/5 や Oracle Cloud Ampere などの ARM クラウドインスタンスでも動作）、Docker イメージは実行中のアーキテクチャ向けにその場でビルドされます：
+クラウド VPS や自宅の Linux サーバーで 24 時間動かし、**Web ブラウザ・Android アプリ・Telegram・QQ・WeChat** からいつでも話しかけたい場合は、以下の 2 つの方法が使えます。サーバーと Web UI は `linux/amd64`（x86_64）と `linux/arm64`（64 ビットの Raspberry Pi 4/5、Oracle Cloud Ampere など）の両方に対応しています：
 
-**方法 1：Docker Compose でワンコマンド構築（おすすめ）**
+**方法 1：公式ビルド済みマルチアーキテクチャ Docker イメージを使う（おすすめ・ビルド不要）**
+
+公式のマルチアーキテクチャイメージ `ghcr.io/eas00000n/openfish:latest`（x86_64 / arm64 自動対応）をそのまま起動できます：
 
 ```bash
+# 方法 1A：Docker Compose
 git clone https://github.com/Eas00000n/OpenFish.git
 cd OpenFish
 docker compose up -d
+
+# 今後のアップデートも 1 行で完了（再ビルド不要）：
+docker compose pull && docker compose up -d
+```
+
+リポジトリを clone せず、`docker run` 1 行で起動することもできます：
+
+```bash
+docker run -d --name openfish --restart unless-stopped \
+  -p 5210:5210 \
+  -v ./data:/data \
+  -v ./workspace:/workspace \
+  ghcr.io/eas00000n/openfish:latest
 ```
 
 デフォルトでポート `5210` が開きます。データは `./data`、ワークスペースは `./workspace` に永続化されます。`http://<サーバーIP>:5210` を開いて初期設定とペアリングを行ってください。

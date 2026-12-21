@@ -1,5 +1,9 @@
 FROM node:22-slim
 
+LABEL org.opencontainers.image.source="https://github.com/Eas00000n/OpenFish" \
+      org.opencontainers.image.description="OpenFish — self-hosted AI companion server and web UI" \
+      org.opencontainers.image.licenses="MITNC-1.0"
+
 WORKDIR /app
 
 # Install root + web workspace dependencies first for better layer caching
