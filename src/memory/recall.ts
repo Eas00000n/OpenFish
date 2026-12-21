@@ -210,8 +210,30 @@ export class Recaller {
     }
     const prev = this.store.predecessors(m.id).at(-1)
     if (prev && prev.text.length < 30) t += tFor(lang, '（之前：{text}）', { text: prev.text.replace(/^TA/, '') })
-    if (m.kind === 'self') return tFor(lang, '你{when}说过自己：{text}', { when: relDay(when, now, lang), text: t })
-    if (!src.length) return t
+    if (m.kind === 'self') {
+      if (!src.length) {
+        const roomSrc = m.source.find((s) => typeof s === 'string' && s.startsWith('room:'))
+        if (roomSrc) {
+          const roomId = roomSrc.match(/^room:([^:]+):/)?.[1]
+          const roomName = roomId ? this.app.hub?.rooms?.roomName?.(roomId) : undefined
+          return roomName
+            ? tFor(lang, '你{when}在群聊「{room}」说过自己：{text}', { when: relDay(when, now, lang), room: roomName, text: t })
+            : tFor(lang, '你{when}在群聊里说过自己：{text}', { when: relDay(when, now, lang), text: t })
+        }
+      }
+      return tFor(lang, '你{when}说过自己：{text}', { when: relDay(when, now, lang), text: t })
+    }
+    if (!src.length) {
+      const roomSrc = m.source.find((s) => typeof s === 'string' && s.startsWith('room:'))
+      if (roomSrc) {
+        const roomId = roomSrc.match(/^room:([^:]+):/)?.[1]
+        const roomName = roomId ? this.app.hub?.rooms?.roomName?.(roomId) : undefined
+        return roomName
+          ? tFor(lang, '{when}在群聊「{room}」聊到的：{text}', { when: relDay(when, now, lang), room: roomName, text: t })
+          : tFor(lang, '{when}在群聊里聊到的：{text}', { when: relDay(when, now, lang), text: t })
+      }
+      return t
+    }
     return tFor(lang, '{when}聊到的：{text}', { when: relDay(when, now, lang), text: t })
   }
 

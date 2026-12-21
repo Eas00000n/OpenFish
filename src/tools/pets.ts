@@ -152,5 +152,68 @@ export function petTools(app: App): Tool[] {
     },
   }
 
-  return [listPets, messagePet]
+  const listRooms: Tool = {
+    name: 'list_rooms',
+    description: '看看你加入了哪些群聊（群名、群 id、群里有哪些成员、最近什么时候聊过）。',
+    parameters: { type: 'object', properties: {} },
+    label: () => t('看看加入了哪些群聊'),
+    async run() {
+      const roomsApi = app.hub?.rooms
+      const myId = app.petId ?? 'main'
+      if (!roomsApi?.roomsFor) return { text: t('你目前还没有加入任何群聊。'), summary: t('没有群聊') }
+      const all = roomsApi.roomsFor(myId)
+      if (!all.length) return { text: t('你目前还没有加入任何群聊。'), summary: t('没有群聊') }
+      const active = all.filter((r) => r.active)
+      if (!active.length) {
+        const names = all.map((r) => r.name).join(t('、'))
+        return { text: t('当前没有活跃的群聊，但你之前待过：{names}', { names }), summary: t('当前不在群聊中') }
+      }
+      const petNames = new Map((app.hub?.pets.list() ?? []).map((p) => [p.id, p.profile?.name || p.id]))
+      const fmt = (ts: number) => new Date(ts).toLocaleString('zh-CN', { hour12: false })
+      const lines = active.map((r) => {
+        const members = r.members.map((id) => (id === myId ? t('你自己') : petNames.get(id) ?? id)).join(t('、'))
+        const last = r.lastMessageAt ? t('，最近聊过：{time}', { time: fmt(r.lastMessageAt) }) : t('，还没聊过')
+        return `- ${r.name}${t('（群 id: {id}）', { id: r.id })}${t('（成员：{names}）', { names: members })}${last}`
+      })
+      return {
+        text: `${t('加入的群聊（{n} 个）：', { n: active.length })}\n${lines.join('\n')}`,
+        summary: t('在 {n} 个群聊里', { n: active.length }),
+      }
+    },
+  }
+
+  const roomHistory: Tool = {
+    name: 'room_history',
+    description: '翻看你加入过的群聊记录（只包含你在群里期间看到的消息）。可以传 query 按关键词搜索，也可以不传 query 直接看最近的群聊消息；可用 room 指定群名或群 id。',
+    parameters: {
+      type: 'object',
+      properties: {
+        room: { type: 'string', description: '可选，群名或群 id；不填则查你加入过的所有群' },
+        query: { type: 'string', description: '可选，要搜索的关键词；不填则返回最近的群聊记录' },
+        limit: { type: 'integer', description: '最多返回几条，默认 15，最多 40' },
+      },
+    },
+    label: (a) => (a?.query ? t('翻群聊记录：{q}', { q: short(a.query, 16) }) : t('翻群聊记录')),
+    async run(a) {
+      const roomsApi = app.hub?.rooms
+      if (!roomsApi?.historyFor) return { text: t('当前没有群聊记录可查。'), summary: t('没查到群聊记录') }
+      const room = str(a?.room).trim() || undefined
+      const query = str(a?.query).trim() || undefined
+      const limit = Math.max(1, Math.min(40, Number(a?.limit) || 15))
+      const hits = roomsApi.historyFor(app.petId ?? 'main', { ...(room ? { room } : {}), ...(query ? { query } : {}), limit })
+      if (!hits.length) {
+        return {
+          text: query ? t('在群聊里没找到包含「{q}」的可见记录。', { q: query }) : t('没有你可见的群聊记录（可能还没加入群聊或期间没人说话）。'),
+          summary: t('没找到'),
+        }
+      }
+      const fmt = (ts: number) => new Date(ts).toLocaleString('zh-CN', { hour12: false })
+      return {
+        text: hits.map((h) => `[${h.roomName}] ${fmt(h.ts)} ${h.from}：${h.text.slice(0, 400)}`).join('\n'), // i18n-ok: tool output for the model
+        summary: t('找到 {n} 条', { n: hits.length }),
+      }
+    },
+  }
+
+  return [listPets, messagePet, listRooms, roomHistory]
 }

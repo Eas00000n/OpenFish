@@ -73,6 +73,10 @@ export function createStore(db: DatabaseSync) {
       const r = db.prepare('SELECT * FROM rooms WHERE id = ? AND deleted = 0').get(id)
       return r ? toRoom(r) : null
     },
+    roomAny: (id: string): RoomRow | null => {
+      const r = db.prepare('SELECT * FROM rooms WHERE id = ?').get(id)
+      return r ? toRoom(r) : null
+    },
     insertRoom: (r: { id: string; name: string; createdAt: number; chatter: Room['chatter'] }) =>
       void db.prepare('INSERT INTO rooms(id, name, created_at, chatter) VALUES(?,?,?,?)').run(r.id, r.name, r.createdAt, r.chatter),
     patchRoom(id: string, p: { name?: string; muted?: boolean; chatter?: Room['chatter']; lastReadTs?: number; lastUserTs?: number; deleted?: boolean }) {
@@ -96,6 +100,10 @@ export function createStore(db: DatabaseSync) {
     stays: (roomId: string): MemberRow[] =>
       (db.prepare('SELECT * FROM members WHERE room_id = ? ORDER BY joined_at, rowid').all(roomId) as any[])
         .map((r) => ({ petId: r.pet_id, joinedAt: Number(r.joined_at), joinedSeq: Number(r.joined_seq), leftAt: r.left_at == null ? null : Number(r.left_at), leftSeq: r.left_seq == null ? null : Number(r.left_seq) })),
+    /** Every room stay of one pet across all rooms (for 1:1 awareness and scoped room history). */
+    staysByPet: (petId: string): Array<MemberRow & { roomId: string }> =>
+      (db.prepare('SELECT room_id, pet_id, joined_at, joined_seq, left_at, left_seq FROM members WHERE pet_id = ? ORDER BY joined_at, rowid').all(petId) as any[])
+        .map((r) => ({ roomId: r.room_id, petId: r.pet_id, joinedAt: Number(r.joined_at), joinedSeq: Number(r.joined_seq), leftAt: r.left_at == null ? null : Number(r.left_at), leftSeq: r.left_seq == null ? null : Number(r.left_seq) })),
     join: (roomId: string, petId: string, ts: number, seq: number) =>
       void db.prepare('INSERT INTO members(room_id, pet_id, joined_at, joined_seq) VALUES(?,?,?,?)').run(roomId, petId, ts, seq),
     /** Leaves after everything said so far (seq = the last message she could have seen). */
