@@ -153,6 +153,9 @@
       "category": "Utility",
       "artifactName": "OpenFish-${version}-linux-${arch}.${ext}"
     },
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
     "electronFuses": {
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,

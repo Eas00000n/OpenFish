@@ -1,5 +1,6 @@
 # Builds the Linux arm64 AppImage of the desktop app and checks the server/Docker deployment path natively on
 # GitHub's arm64 Linux runner (Issue #10: deploying on 64-bit Raspberry Pi OS and Oracle ARM instances).
+# The built AppImage is also launched under Xvfb to verify it really starts and serves /api/ping.
 #   gh workflow run desktop-linux-arm64.yml
 #   (or Actions -> Linux arm64 服务端检查与桌面 AppImage -> Run workflow)
 # Artifacts: OpenFish-<version>-linux-arm64.AppImage.
@@ -96,6 +97,48 @@ jobs:
               console.log("arm64 OK:", f);
             }
           ' "$appimage" desktop/release/linux-arm64-unpacked/openfish-desktop
+      - name: 在 Xvfb 下启动 arm64 AppImage 并检查 /api/ping
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb \
+            libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libdrm2 libxshmfence1 \
+            libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libxkbcommon0 \
+            libatk-bridge2.0-0t64 libatspi2.0-0t64 libcups2t64 libpango-1.0-0 libcairo2 \
+            libx11-xcb1 libxss1 libxtst6 libdbus-1-3 libatk1.0-0t64 \
+            libgdk-pixbuf-2.0-0 libsecret-1-0 libnotify4 libxrender1 libxi6 libxcursor1 \
+            fonts-dejavu-core curl
+          appimage=$(ls desktop/release/OpenFish-*-linux-arm64.AppImage)
+          chmod +x "$appimage"
+          smoke="$RUNNER_TEMP/openfish-smoke"
+          rm -rf "$smoke"
+          mkdir -p "$smoke/app" "$smoke/home" "$smoke/data/home" "$smoke/data/files"
+          # Extract instead of using FUSE: GitHub runners do not always have /dev/fuse available.
+          (cd "$smoke/app" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null)
+          export HOME="$smoke/home"
+          export OPENFISH_HOME="$smoke/data/home"
+          export OPENFISH_WORKSPACE="$smoke/data/files"
+          xvfb-run -a -s "-screen 0 1280x800x24" "$smoke/app/squashfs-root/AppRun" \
+            --no-sandbox --disable-gpu --disable-dev-shm-usage > "$smoke/app.log" 2>&1 &
+          app_pid=$!
+          trap 'kill -TERM "$app_pid" 2>/dev/null || true; pkill -TERM -f "$smoke/app/squashfs-root/openfish-desktop" 2>/dev/null || true' EXIT
+          ok=0
+          for i in $(seq 1 60); do
+            if curl -fsS --max-time 2 http://127.0.0.1:5210/api/ping; then
+              ok=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then
+            echo "AppImage 启动失败，日志："
+            cat "$smoke/app.log"
+            exit 1
+          fi
+          echo
+          curl -fsS http://127.0.0.1:5210/ | grep -q '<!doctype html>' || { echo "首页不是 HTML"; exit 1; }
+          echo "arm64 AppImage 在 Xvfb 下启动成功"
       - uses: actions/upload-artifact@v4
         with:
           name: OpenFish-linux-arm64
