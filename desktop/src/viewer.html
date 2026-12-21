@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:">
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0b0c; user-select: none; -webkit-user-select: none; }
+  body { position: relative; }
+  #screen { position: absolute; display: block; background: #000; touch-action: none; outline: none; }
+  #wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #9aa0a6; font: 13px/1.4 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; pointer-events: none; transition: opacity .25s; }
+  #wait.off { opacity: 0; }
+  /* Invisible textarea kept focused so the system input method (Chinese/Japanese/Korean) can compose near the click. */
+  #ime { position: fixed; left: 0; top: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; background: transparent; color: transparent; caret-color: transparent; font-size: 16px; resize: none; outline: none; overflow: hidden; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="1280" height="800" tabindex="-1"></canvas>
+<textarea id="ime" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+<div id="wait"></div>
+<script>
+  const W = 1280, H = 800
+  const canvas = document.getElementById('screen')
+  const ctx = canvas.getContext('2d', { alpha: false })
+  const wait = document.getElementById('wait')
+  const ime = document.getElementById('ime')
+  const WAIT = { 'zh-CN': '正在同步画面…', zh: '正在同步画面…', 'zh-TW': '正在同步畫面…', ja: '画面を同期中…', en: 'Syncing the view…' }
+  wait.textContent = WAIT[navigator.language] || WAIT[String(navigator.language).split('-')[0]] || WAIT.en
+  function fit() {
+    const k = Math.min(window.innerWidth / W, window.innerHeight / H)
+    const w = Math.max(1, Math.floor(W * k)), h = Math.max(1, Math.floor(H * k))
+    canvas.style.width = w + 'px'
+    canvas.style.height = h + 'px'
+    canvas.style.left = Math.floor((window.innerWidth - w) / 2) + 'px'
+    canvas.style.top = Math.floor((window.innerHeight - h) / 2) + 'px'
+  }
+  window.addEventListener('resize', fit)
+  fit()
+
+  // Frames are JPEG images of her offscreen page at 1280x800: draw the newest, skip ones that arrive meanwhile.
+  let pending = null, drawing = false
+  async function pump() {
+    drawing = true
+    while (pending) {
+      const f = pending
+      pending = null
+      try {
+        const bin = atob(f.data)
+        const u8 = new Uint8Array(bin.length)
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i)
+        const bmp = await createImageBitmap(new Blob([u8], { type: 'image/jpeg' }))
+        ctx.drawImage(bmp, 0, 0, W, H)
+        bmp.close()
+        wait.classList.add('off')
+      } catch {}
+    }
+    drawing = false
+  }
+  window.herView.onFrame((f) => {
+    pending = f
+    if (!drawing) void pump()
+  })
+
+  const send = (ev) => window.herView.input(ev)
+  const clamp01 = (v) => Math.max(0, Math.min(1, v))
+  function pos(e) {
+    const r = canvas.getBoundingClientRect()
+    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }
+  }
+  const inside = (p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1
+  function focusIme(x, y) {
+    if (x !== undefined) {
+      ime.style.left = Math.round(Math.min(window.innerWidth - 2, Math.max(0, x))) + 'px'
+      ime.style.top = Math.round(Math.min(window.innerHeight - 2, Math.max(0, y))) + 'px'
+    }
+    try { ime.focus({ preventScroll: true }) } catch {}
+  }
+
+  let lastDown = { t: 0, x: 0, y: 0, button: -1, count: 0 }
+  let activePointer = null
+  canvas.addEventListener('pointerdown', (e) => {
+    const p = pos(e)
+    if (!inside(p)) return
+    e.preventDefault()
+    focusIme(e.clientX, e.clientY)
+    activePointer = e.pointerId
+    try { canvas.setPointerCapture(e.pointerId) } catch {}
+    const now = performance.now()
+    const same = lastDown.button === e.button && now - lastDown.t < 500 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 8
+    const count = same ? Math.min(3, lastDown.count + 1) : 1
+    lastDown = { t: now, x: e.clientX, y: e.clientY, button: e.button, count }
+    send({ type: 'mouse', action: 'move', ...p, button: e.button, buttons: e.buttons })
+    send({ type: 'mouse', action: 'down', ...p, button: e.button, clickCount: count })
+  })
+  canvas.addEventListener('pointermove', (e) => {
+    const p = pos(e)
+    const captured = activePointer === e.pointerId
+    if (!captured && !inside(p)) return
+    const q = captured ? { x: clamp01(p.x), y: clamp01(p.y) } : p
+    send({ type: 'mouse', action: 'move', ...q, button: e.button, buttons: e.buttons })
+  })
+  function endPointer(e) {
+    if (activePointer === null || e.pointerId !== activePointer) return
+    activePointer = null
+    const r = canvas.getBoundingClientRect()
+    const x = clamp01((e.clientX - r.left) / r.width)
+    const y = clamp01((e.clientY - r.top) / r.height)
+    send({ type: 'mouse', action: 'up', x, y, button: lastDown.button >= 0 ? lastDown.button : 0, clickCount: lastDown.count || 1 })
+    try { if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId) } catch {}
+  }
+  window.addEventListener('pointerup', endPointer)
+  window.addEventListener('pointercancel', endPointer)
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+  canvas.addEventListener('dragstart', (e) => e.preventDefault())
+  canvas.addEventListener('wheel', (e) => {
+    const p = pos(e)
+    if (!inside(p)) return
+    e.preventDefault()
+    const k = e.deltaMode === 1 ? 36 : e.deltaMode === 2 ? window.innerHeight : 1
+    send({ type: 'wheel', ...p, dx: e.deltaX * k, dy: e.deltaY * k })
+  }, { passive: false })
+
+  // System input method commits text here; plain keys also arrive as text via this hidden textarea.
+  let composing = false
+  let lastComposition = { text: '', at: 0 }
+  ime.addEventListener('compositionstart', () => { composing = true; ime.value = '' })
+  ime.addEventListener('compositionend', (e) => {
+    composing = false
+    const text = e.data || ime.value
+    ime.value = ''
+    if (!text) return
+    lastComposition = { text, at: performance.now() }
+    send({ type: 'text', text })
+  })
+  ime.addEventListener('input', (e) => {
+    if (composing || e.isComposing || !ime.value) return
+    const text = ime.value
+    ime.value = ''
+    if (e.inputType === 'insertCompositionText') return // already sent by compositionend
+    const now = performance.now()
+    if (text === lastComposition.text && now - lastComposition.at < 120) { lastComposition = { text: '', at: 0 }; return }
+    send({ type: 'text', text })
+  })
+  ime.addEventListener('blur', () => { composing = false })
+  window.addEventListener('focus', () => focusIme())
+  focusIme(0, 0)
+</script>
+</body>
+</html>

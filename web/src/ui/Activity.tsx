@@ -53,6 +53,7 @@ export function ActivityCard({ a }: { a: Activity }) {
   const now = useTick(true)
   const name = useStore(s => petName(s.profile))
   const allowAll = useStore(s => !!s.config?.computer?.allowAll)
+  const browserHidden = useStore(s => !!s.config?.computer?.browserHidden)
   const trusted = useTrusted(a.id)
   const waiting = a.state === 'waiting_user'
   const canShow = !!shell()?.showHerBrowser && a.kind !== 'desktop'
@@ -66,7 +67,7 @@ export function ActivityCard({ a }: { a: Activity }) {
         <div className="act-top"><b>{a.title || t(KIND[a.kind][0])}</b><span className="num"><Icon name="clock" size={14} /></span><span className="num">{elapsed(a, now)}</span></div>
         {waiting ? <p className="act-wait" role="alert">{a.note || t('{name}在等你操作一下', { name })}</p> : a.note && <p className="act-note">{a.note}</p>}
         <div className="act-actions">
-          {waiting && canShow && <button type="button" className="btn small" onClick={() => void shell()!.showHerBrowser!()}><Icon name="external" size={16} />{t('显示她的窗口')}</button>}
+          {canShow && (waiting || browserHidden) && <button type="button" className="btn small" onClick={() => void shell()!.showHerBrowser!()}><Icon name="external" size={16} />{t('显示她的窗口')}</button>}
           {waiting && <button type="button" className="btn small primary" onClick={() => void resumeActivity(a.id)}>{t('我弄好了，继续')}</button>}
           {!allowAll && (
             <button type="button" className="btn small" disabled={trusted} onClick={() => void trustActivitySession(a.id)} title={t('本次观看不再弹窗询问普通操作（付款和密码仍会拦住）')}>
@@ -84,6 +85,7 @@ export function ActivityCard({ a }: { a: Activity }) {
 export function ActivityBar() {
   const a = useStore(s => s.activity)
   const allowAll = useStore(s => !!s.config?.computer?.allowAll)
+  const browserHidden = useStore(s => !!s.config?.computer?.browserHidden)
   const trusted = useTrusted(a?.id)
   const now = useTick(!!a)
   if (!a) return null
@@ -102,6 +104,9 @@ export function ActivityBar() {
         <button type="button" className="btn small" onClick={() => void trustActivitySession(a.id)} title={t('本次观看不再弹窗询问普通操作（付款和密码仍会拦住）')}>
           {t('本次不再问')}
         </button>
+      )}
+      {!waiting && browserHidden && !!shell()?.showHerBrowser && a.kind !== 'desktop' && (
+        <button type="button" className="btn small" onClick={() => void shell()!.showHerBrowser!()}>{t('显示她的窗口')}</button>
       )}
       <button type="button" className="btn small danger" onClick={() => void stopActivity(a.id)}>{t('停下')}</button>
     </div>
