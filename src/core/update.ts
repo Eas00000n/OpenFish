@@ -55,7 +55,7 @@ export function readAppVersion(): string {
       return cachedAppVersion
     }
   } catch {}
-  cachedAppVersion = '0.6.0'
+  cachedAppVersion = '0.7.0'
   return cachedAppVersion
 }
 

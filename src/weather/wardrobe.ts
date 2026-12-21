@@ -19,17 +19,21 @@ interface Choice { id: string; by: 'weather' | 'season' | 'chat' | 'user'; day: 
 interface Pin { id: string; since: number }
 interface NoteMark { day: string; at: number; id: string; by: string; w: string }
 
-// ---------- which outfits have room art (web/public/art/live/index.json, written by the art package) ----------
-const INDEX_FILES = ['../../web/dist/art/live/index.json', '../../web/public/art/live/index.json'].map((p) => fileURLToPath(new URL(p, import.meta.url)))
-let artCache: { at: number; mtime: number; art: string[] | null } | null = null
-export function liveArt(): string[] | null {
-  const file = INDEX_FILES.find((f) => existsSync(f))
+// ---------- which outfits have room art (web/public/art/live/index.json & art/hakimi/live/index.json) ----------
+const INDEX_FILES: Record<'whale' | 'hakimi', string[]> = {
+  whale: ['../../web/dist/art/live/index.json', '../../web/public/art/live/index.json'].map((p) => fileURLToPath(new URL(p, import.meta.url))),
+  hakimi: ['../../web/dist/art/hakimi/live/index.json', '../../web/public/art/hakimi/live/index.json'].map((p) => fileURLToPath(new URL(p, import.meta.url))),
+}
+const artCache: Partial<Record<'whale' | 'hakimi', { at: number; mtime: number; art: string[] | null }>> = {}
+export function liveArt(char: 'whale' | 'hakimi' = 'whale'): string[] | null {
+  const file = INDEX_FILES[char].find((f) => existsSync(f))
   if (!file) return null
   try {
     const mtime = statSync(file).mtimeMs
-    if (artCache && artCache.mtime === mtime) return artCache.art
+    const cached = artCache[char]
+    if (cached && cached.mtime === mtime) return cached.art
     const art = artFromIndex(JSON.parse(readFileSync(file, 'utf8')))
-    artCache = { at: Date.now(), mtime, art }
+    artCache[char] = { at: Date.now(), mtime, art }
     return art
   } catch {
     return null
@@ -52,16 +56,24 @@ export function createWardrobe(app: App, o: WardrobeOpts = {}): Wardrobe {
   const del = (k: string) => void db.prepare('delete from wardrobe_kv where k=?').run(k)
   const weather = () => app.weather as (WeatherService | undefined)
 
-  /** 大肥鱼 (the preset) has room art; every other creature dresses in words. */
+  /** 大肥鱼 and 哈基米 (the presets) have room art; every other creature dresses in words. */
   function kind(): Kind {
     try {
       const row = db.prepare("select v from life_kv where k='sheet'").get() as { v: string } | undefined
       const s = row ? JSON.parse(row.v) : null
       if (s?.presetKey === 'dafeifish' || (!s?.presetKey && s?.species === '大肥鱼')) return 'whale' // i18n-ok: the preset's stored species
+      if (s?.presetKey === 'hakimi' || (!s?.presetKey && /^(hakimi|哈基米|ハキミ)$/i.test(s?.species ?? ''))) return 'hakimi' // i18n-ok: the preset's stored species
     } catch { /* no life table yet */ }
     return 'any'
   }
-  const available = () => outfitsFor(kind(), o.art !== undefined ? o.art : liveArt())
+  const hasArt = () => {
+    const k = kind()
+    return k === 'whale' || k === 'hakimi'
+  }
+  const available = () => {
+    const k = kind()
+    return outfitsFor(k, o.art !== undefined ? o.art : (k === 'hakimi' ? liveArt('hakimi') : liveArt('whale')))
+  }
   const byId = (list: Outfit[], id: string | undefined) => (id ? list.find((x) => x.id === id) : undefined)
   const herLang = (): Lang => { try { return app.life?.lang?.() ?? 'zh-CN' } catch { return 'zh-CN' } }
   const U = (lang: Lang) => { try { return app.life?.profile()?.userName || youWord(lang) } catch { return youWord(lang) } }
@@ -106,10 +118,10 @@ export function createWardrobe(app: App, o: WardrobeOpts = {}): Wardrobe {
     return out
   }
 
-  // ---------- the avatar follows the clothes (大肥鱼 only) ----------
-  const AUTO_AVATARS = new Set(['/art/avatar.webp', ...OUTFITS.map((x) => x.avatar).filter(Boolean)])
+  // ---------- the avatar follows the clothes (大肥鱼 & 哈基米) ----------
+  const AUTO_AVATARS = new Set(['/art/avatar.webp', '/art/hakimi/avatar.webp', ...OUTFITS.map((x) => x.avatar).filter(Boolean)])
   function follows(): boolean {
-    if (kind() !== 'whale') return false
+    if (!hasArt()) return false
     if (!get('follow', true)) return false
     const mine = get<string | null>('avatarSet', null)
     let cur: string | undefined
@@ -197,7 +209,7 @@ export function createWardrobe(app: App, o: WardrobeOpts = {}): Wardrobe {
     return out
   }
   function setAvatarFollows(on: boolean): WardrobeState {
-    if (kind() === 'whale') {
+    if (hasArt()) {
       set('follow', !!on)
       if (on) {
         del('avatarSet') // following again: her avatar is the outfit's from now on
@@ -246,7 +258,7 @@ export function createWardrobe(app: App, o: WardrobeOpts = {}): Wardrobe {
   // ---------- the tool ----------
   const tool: Tool = {
     name: 'change_outfit',
-    description: '换衣服。对方在聊天里让你换一件衣服穿、或者你们商量好换哪件的时候调用；你自己想换也可以，但别频繁换。outfit 填衣服的 id 或名字；scope 填 today（只今天穿，明天又看天气穿）或 always（以后一直穿这件，直到对方让你看天气穿）。想回到看天气穿衣服：outfit 填 weather。大肥鱼的衣服：whalehood 鲸鱼帽斗篷、snowcape 鲸鱼斗篷、tophat 小礼帽洋装、summer 夏天的白裙子、hoodie 灰色卫衣、cardigan 针织开衫、scarf 白大衣和红围巾。其他生物的衣服：down 羽绒服、sweater 毛衣和围巾、hoodie 卫衣、shirt 长袖衬衫、tee T 恤短裤、dress 连衣裙、raincoat 雨衣。只能穿你衣柜里有的，没有的会告诉你。',
+    description: '换衣服。对方在聊天里让你换一件衣服穿、或者你们商量好换哪件的时候调用；你自己想换也可以，但别频繁换。outfit 填衣服的 id 或名字；scope 填 today（只今天穿，明天又看天气穿）或 always（以后一直穿这件，直到对方让你看天气穿）。想回到看天气穿衣服：outfit 填 weather。大肥鱼的衣服：whalehood 鲸鱼帽斗篷、snowcape 鲸鱼斗篷、tophat 小礼帽洋装、summer 夏天的白裙子、hoodie 灰色卫衣、cardigan 针织开衫、scarf 白大衣和红围巾。哈基米的衣服：starry_winter 星夜毛绒斗篷、starry 星空猫娘裙、starry_summer 星光夏裙、starry_hoodie 紫星连帽卫衣、starry_cardigan 淡紫针织开衫、starry_scarf 星夜围巾大衣。其他生物的衣服：down 羽绒服、sweater 毛衣和围巾、hoodie 卫衣、shirt 长袖衬衫、tee T 恤短裤、dress 连衣裙、raincoat 雨衣。只能穿你衣柜里有的，没有的会告诉你。',
     parameters: {
       type: 'object',
       properties: {

@@ -14,6 +14,7 @@ export interface ImportExtractionResult {
   userName: string
   species: string
   isWhale: boolean
+  isHakimi: boolean
   tagline: string
   intro: string
   importedMemories: number
@@ -56,6 +57,7 @@ const LANG_LABEL: Record<Lang, string> = {
 }
 
 const WHALE_RE = /大肥[鱼魚]|鲸[鱼魚]女孩|whale\s*girl|big\s*fat\s*fish|\bdafeifish\b/i
+const HAKIMI_RE = /哈基米|\bhakimi\b|ハキミ/i
 const GENERIC_HEADING_RE = /^(?:人设|角色设定|角色信息|系统提示词?|记忆|记忆库|长期记忆|用户信息|备忘录?|system\s*prompt|persona|character|memory|memories|notes?|profile)$/i
 
 // i18n-ok: LLM system prompt for structured import
@@ -66,7 +68,7 @@ Schema:
 {
   "name": "character name, 1-16 chars",
   "userName": "what she calls the user, or empty string if unknown",
-  "species": "'dafeifish' ONLY if the persona explicitly identifies as 大肥鱼 / 鲸鱼女孩; otherwise a short 1-10 char role/character label inferred from the persona (e.g. 猫娘, 学姐, 青梅竹马, Catgirl, Childhood Friend)",
+  "species": "'dafeifish' ONLY if the persona explicitly identifies as 大肥鱼 / 鲸鱼女孩; 'hakimi' ONLY if it explicitly identifies as 哈基米 / Hakimi; otherwise a short 1-10 char role/character label inferred from the persona (e.g. 猫娘, 学姐, 青梅竹马, Catgirl, Childhood Friend)",
   "tagline": "short 1-line character summary (<= 40 chars) in the target language",
   "intro": "a warm, short, natural in-character reunion first message (1-3 sentences, like moving into a new home together) in the target language, matching the persona's voice and tone",
   "memories": [
@@ -114,6 +116,10 @@ function cleanName(v: unknown, max = 20): string {
 
 export function isExplicitWhale(persona: string): boolean {
   return WHALE_RE.test(persona)
+}
+
+export function isExplicitHakimi(persona: string): boolean {
+  return HAKIMI_RE.test(persona)
 }
 
 export function normalizeKind(raw: unknown, text = ''): MemoryKind {
@@ -267,7 +273,7 @@ export function extractFallbackMemories(rawMemory: string, cap = MAX_FALLBACK_ME
   return dedupeAndCapMemories(items, cap)
 }
 
-function inferName(persona: string, rawMemory: string, lang: Lang, isWhale: boolean): string {
+function inferName(persona: string, rawMemory: string, lang: Lang, isWhale: boolean, isHakimi = false): string {
   const combined = persona + '\n' + rawMemory.slice(0, 1500)
   const patterns = [
     /你是[「“"]([^」”"\n]{1,16})[」”"]/,
@@ -284,6 +290,7 @@ function inferName(persona: string, rawMemory: string, lang: Lang, isWhale: bool
   const cleanHeading = cleanName(heading)
   if (cleanHeading && !GENERIC_HEADING_RE.test(cleanHeading)) return cleanHeading
   if (isWhale) return localName(lang, '大肥鱼') // i18n-ok: preset key
+  if (isHakimi) return localName(lang, '哈基米') // i18n-ok: preset key
   return tFor(lang, '小雪')
 }
 
@@ -300,8 +307,9 @@ function inferUserName(persona: string, rawMemory: string): string {
   return ''
 }
 
-function inferSpecies(persona: string, lang: Lang, isWhale: boolean): string {
+function inferSpecies(persona: string, lang: Lang, isWhale: boolean, isHakimi = false): string {
   if (isWhale) return 'dafeifish'
+  if (isHakimi) return 'hakimi'
   const m = persona.match(/(?:^|[\n，,；;。])\s*(?:[-*]\s*)?(?:身份|种族|设定|职业|角色定位|Species|Role)\s*[:：]\s*([^\s，。！？,.\n]{1,12})/im)
   const hit = cleanShort(m?.[1], 12)
   if (hit && !GENERIC_HEADING_RE.test(hit)) return hit
@@ -391,6 +399,7 @@ export async function runImportOnboarding(
   const suppliedName = cleanName(input.name, 20)
   const suppliedUserName = cleanName(input.userName, 20)
   const whale = isExplicitWhale(personaText)
+  const hakimi = !whale && isExplicitHakimi(personaText)
 
   let llmName = ''
   let llmUserName = ''
@@ -427,7 +436,7 @@ export async function runImportOnboarding(
     }
 
     if (primaryOk && chunks.length > 1) {
-      const charName = suppliedName || llmName || inferName(personaText, rawMemory, lang, whale)
+      const charName = suppliedName || llmName || inferName(personaText, rawMemory, lang, whale, hakimi)
       const uName = suppliedUserName || llmUserName || inferUserName(personaText, rawMemory)
       for (let i = 1; i < chunks.length; i++) {
         const chunkUser = [
@@ -445,12 +454,13 @@ export async function runImportOnboarding(
     }
   }
 
-  const name = suppliedName || llmName || inferName(personaText, rawMemory, lang, whale)
+  const name = suppliedName || llmName || inferName(personaText, rawMemory, lang, whale, hakimi)
   const userName = suppliedUserName || llmUserName || inferUserName(personaText, rawMemory)
 
-  // Only allow 'dafeifish' when persona explicitly identifies as 大肥鱼 / 鲸鱼女孩
+  // Only allow 'dafeifish' / 'hakimi' when persona explicitly identifies as them
   const isWhale = whale
-  let species = isWhale ? 'dafeifish' : (llmSpecies && !/^dafeifish$/i.test(llmSpecies) ? llmSpecies : inferSpecies(personaText, lang, false))
+  const isHakimi = hakimi
+  let species = isWhale ? 'dafeifish' : isHakimi ? 'hakimi' : (llmSpecies && !/^(?:dafeifish|hakimi)$/i.test(llmSpecies) ? llmSpecies : inferSpecies(personaText, lang, false, false))
   if (!species) species = tFor(lang, '角色')
 
   const tagline = llmTagline || inferTagline(personaText, lang)
@@ -472,5 +482,5 @@ export async function runImportOnboarding(
     }
   }
 
-  return { name, userName, species, isWhale, tagline, intro, importedMemories }
+  return { name, userName, species, isWhale, isHakimi, tagline, intro, importedMemories }
 }

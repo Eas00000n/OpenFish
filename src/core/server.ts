@@ -297,12 +297,22 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
   /** {providerId, baseUrl?, apiKey?, headers?, profileId?} -> where to ask and with which key/headers. */
   const target = (b: any) => resolveTarget(app.config.get().provider, b)
 
-  async function avatars(): Promise<{ id: string; url: string; name: string }[]> {
+  const isHakimiApp = (a: App | null): boolean => {
+    try {
+      const p = a?.life?.profile?.()
+      if (!p) return false
+      return /^(hakimi|哈基米|ハキミ)$/i.test((p.species ?? '').trim()) || (p.avatar ?? '').startsWith('/art/hakimi/')
+    } catch { return false }
+  }
+
+  async function avatars(character: 'whale' | 'hakimi' = 'whale'): Promise<{ id: string; url: string; name: string }[]> {
+    const sub = character === 'hakimi' ? ['art', 'hakimi', 'avatars'] : ['art', 'avatars']
+    const urlBase = character === 'hakimi' ? '/art/hakimi/avatars' : '/art/avatars'
     for (const dir of [WEB_DIST, WEB_PUBLIC]) {
       try {
-        const list = JSON.parse(await readFile(join(dir, 'art', 'avatars', 'index.json'), 'utf8'))
+        const list = JSON.parse(await readFile(join(dir, ...sub, 'index.json'), 'utf8'))
         if (Array.isArray(list))
-          return list.filter((x) => x && typeof x.id === 'string' && /^[\w-]+$/.test(x.id)).map((x) => ({ id: x.id, name: String(x.name ?? x.id), url: `/art/avatars/${x.id}.webp` }))
+          return list.filter((x) => x && typeof x.id === 'string' && /^[\w-]+$/.test(x.id)).map((x) => ({ id: x.id, name: String(x.name ?? x.id), url: `${urlBase}/${x.id}.webp` }))
       } catch {}
     }
     return []
@@ -542,14 +552,20 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         const thinking = THINKING.includes(b.thinking) ? b.thinking : pet().config.get().human.thinking
         return send(res, 200, await (pet().llm as CoreLlm).testKey({ ...t, model: String(b.model || (t.providerId === c.id ? c.model : presetOf(t.providerId)?.models[0]?.id) || ''), thinking }))
       }
-      case 'GET /api/avatars':
-        return send(res, 200, await avatars())
+      case 'GET /api/avatars': {
+        const qc = q.get('character')
+        const char: 'whale' | 'hakimi' = qc === 'hakimi' ? 'hakimi' : qc === 'whale' ? 'whale' : (isHakimiApp(q.get('pet') ? pet() : hub.pets.get(hub.defaultPet() || 'main')) ? 'hakimi' : 'whale')
+        return send(res, 200, await avatars(char))
+      }
       case 'PUT /api/avatar': {
         const b = await json(req)
         let url = ''
         if (typeof b.id === 'string') {
-          if (!(await avatars()).some((x) => x.id === b.id)) throw new HttpError(404, t('没有这个头像'))
-          url = `/art/avatars/${b.id}.webp`
+          const prefixed = b.id.startsWith('hakimi:')
+          const rawId = prefixed ? b.id.slice('hakimi:'.length) : b.id
+          const char: 'whale' | 'hakimi' = prefixed || b.character === 'hakimi' ? 'hakimi' : b.character === 'whale' ? 'whale' : (isHakimiApp(pet()) ? 'hakimi' : 'whale')
+          if (!(await avatars(char)).some((x) => x.id === rawId)) throw new HttpError(404, t('没有这个头像'))
+          url = char === 'hakimi' ? `/art/hakimi/avatars/${rawId}.webp` : `/art/avatars/${rawId}.webp`
         } else if (typeof b.fileId === 'string') {
           const f = readFileRef(pet(), b.fileId)
           if (!f || !f.mime.startsWith('image/')) throw new HttpError(400, t('头像只能用图片'))

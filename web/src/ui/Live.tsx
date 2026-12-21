@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { set, setLiveOpen, useStore, loadCareMenu, refreshToday, refreshWardrobe, refreshWeather } from '../store.ts'
 import { ActivityCard } from './Activity.tsx'
 import { Icon } from '../icons.tsx'
-import { ago, hm, isWhale, petName } from '../util.ts'
+import { ago, hm, isHakimi, isWhale, petName } from '../util.ts'
 import { Avatar } from './Avatar.tsx'
 import { t } from '../i18n.ts'
 import { band, BAND_LABEL, type BodyKind } from '../../../src/life/bands.ts'
@@ -49,7 +49,7 @@ export function Live({ side }: { side: boolean }) {
   const activity = useStore(s => s.activity)
   const now = useClock(30_000)
   const name = petName(profile)
-  const hasRoom = isWhale(profile)
+  const hasRoom = isWhale(profile) || isHakimi(profile)
   const stage = useRef<StageHandle>(null)
   const [closet, setCloset] = useState(false)
   useEffect(() => {

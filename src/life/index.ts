@@ -489,7 +489,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     plans.clear()
     const t = now()
     S = { ...FRESH, affection: AFFECTION_START[effectiveRelation(s)] ?? 60, bornAt: t, nextProAt: t + 3 * HOUR }
-    const profile: PetProfile = { name: localName(l, s.name), species: localName(l, s.species), avatar: s.presetKey === 'dafeifish' ? '/art/avatar.webp' : s.emoji, userName: s.userName, bornAt: t,
+    const profile: PetProfile = { name: localName(l, s.name), species: localName(l, s.species), avatar: s.presetKey === 'hakimi' ? '/art/hakimi/avatar.webp' : s.presetKey === 'dafeifish' ? '/art/avatar.webp' : s.emoji, userName: s.userName, bornAt: t,
       tagline: taglineFor(s) }
     setKv('sheet', s); setKv('answers', answers ?? {}); setKv('persona', renderPersona(s, character)); setKv('personaEdited', false)
     setKv('character', character); setKv('characterLang', l); setKv('personaVersion', PERSONA_VERSION); setKv('langChecked', true)
@@ -506,10 +506,11 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const l: Lang = (LANGS as string[]).includes(want) ? want as Lang : lang()
     const extracted = await runImportOnboarding(app, { ...input, persona: personaText, lang: l }, { lang: l, now })
     const seed = Math.floor(rand() * 2 ** 32) >>> 0
+    const presetKey = extracted.isWhale ? 'dafeifish' : extracted.isHakimi ? 'hakimi' : 'custom'
     const base = buildSheet(
       {
-        species: extracted.isWhale ? 'dafeifish' : 'custom',
-        speciesCustom: extracted.isWhale ? '' : extracted.species,
+        species: presetKey,
+        speciesCustom: presetKey === 'custom' ? extracted.species : '',
         name: extracted.name,
         userName: extracted.userName,
       },
@@ -520,9 +521,9 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       ...base,
       name: extracted.name,
       userName: extracted.userName,
-      species: extracted.isWhale ? '大肥鱼' : extracted.species, // i18n-ok: stored preset species key
-      presetKey: extracted.isWhale ? 'dafeifish' : 'custom',
-      emoji: extracted.isWhale ? '🐳' : '✨',
+      species: extracted.isWhale ? '大肥鱼' : extracted.isHakimi ? '哈基米' : extracted.species, // i18n-ok: stored preset species key
+      presetKey,
+      emoji: extracted.isWhale ? '🐳' : extracted.isHakimi ? '🐱' : '✨',
     }
     sheet = s
     plans.clear()
@@ -530,8 +531,8 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     S = { ...FRESH, affection: 72, bornAt: t0, nextProAt: t0 + 3 * HOUR }
     const profile: PetProfile = {
       name: extracted.name,
-      species: extracted.isWhale ? localName(l, '大肥鱼') : extracted.species, // i18n-ok: preset key
-      avatar: extracted.isWhale ? '/art/avatar.webp' : '✨',
+      species: extracted.isWhale ? localName(l, '大肥鱼') : extracted.isHakimi ? localName(l, '哈基米') : extracted.species, // i18n-ok: preset key
+      avatar: extracted.isWhale ? '/art/avatar.webp' : extracted.isHakimi ? '/art/hakimi/avatar.webp' : '✨',
       tagline: extracted.tagline,
       userName: extracted.userName,
       bornAt: t0,

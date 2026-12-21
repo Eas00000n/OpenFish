@@ -113,14 +113,19 @@ export function Setup() {
     )
   }
 
+  useEffect(() => { setAvatar(null) }, [answers.species])
+
+  const hakimi = answers.species === 'hakimi'
   const whale = !answers.species || answers.species === 'dafeifish'
+  const illustrated = whale || hakimi
+  const char: 'whale' | 'hakimi' = hakimi ? 'hakimi' : 'whale'
   return (
     <main className="onb">
       <SwimFish />
       <div className="setup">
         {step === 'look' && <div className="onb-banner" aria-hidden="true"><img src="/art/banner.webp" alt="" /></div>}
         <header className="setup-top">
-          {step !== 'look' && <img src="/art/avatar.webp" alt="" />}
+          {step !== 'look' && <img src={hakimi ? '/art/hakimi/avatar.webp' : '/art/avatar.webp'} alt="" />}
           <div><h1>{step === 'ask' ? t('她还在蛋里') : t('先把她的小窝准备好')}</h1><p>{step === 'look' ? t('她马上就要从蛋里出来了。四步就好，之后都能在设置里改。') : t('四步就好，之后都能在设置里改。')}</p></div>
         </header>
         {step === 'look' && (
@@ -176,8 +181,8 @@ export function Setup() {
         {step === 'avatar' && (
           <section className="setup-card" aria-labelledby="st-av">
             <h2 id="st-av">{t('她长什么样')}</h2>
-            <p className="set-desc">{whale ? t('选一个头像，或者用你自己的图。以后点她的头像还能再换。') : t('选一个 emoji 或者图片当她的头像。以后点她的头像还能再换。')}</p>
-            <AvatarChooser value={avatar ? (avatar.url || ('emoji' in avatar ? avatar.emoji : '')) : ''} emoji={!whale} onPick={setAvatar} />
+            <p className="set-desc">{illustrated ? t('选一个头像，或者用你自己的图。以后点她的头像还能再换。') : t('选一个 emoji 或者图片当她的头像。以后点她的头像还能再换。')}</p>
+            <AvatarChooser value={avatar ? (avatar.url || ('emoji' in avatar ? avatar.emoji : '')) : ''} character={char} emoji={!illustrated} onPick={setAvatar} />
             {err && <p className="state error" role="alert">{err}</p>}
           </section>
         )}

@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { closeView, decide, discard, get, listMatters, loadCareMenu, loadOlder, retry, set, setLiveOpen, useStore, type Msg } from '../store.ts'
-import type { Approval, CareEvent, CareRef, ImageRef, ToolRun } from '../api.ts'
+import type { Approval, CareEvent, CareRef, ImageRef, PetProfile, ToolRun } from '../api.ts'
 import { Icon, type IconName } from '../icons.tsx'
 import { ViaMark } from './Channels.tsx'
-import { dayLabel, hm, isWhale, petName, stickerAlt, stickerName, STICKERS, stickerUrl } from '../util.ts'
+import { dayLabel, hm, isHakimi, isWhale, petName, stickerAlt, stickerName, STICKERS, stickerUrl } from '../util.ts'
 import { t, tk } from '../i18n.ts'
 import { RichText } from './RichText.tsx'
 import { Composer } from './Composer.tsx'
@@ -196,11 +196,11 @@ const wide = () => matchMedia('(min-width: 900px)').matches
 /** Desktop with the side column closed: the way back to it, inside the header (so it never covers anything). */
 export function ReopenLive({ room }: { room?: boolean }) {
   const liveOpen = useStore(s => s.liveOpen)
-  const whale = useStore(s => isWhale(s.profile))
+  const hasRoom = useStore(s => isWhale(s.profile) || isHakimi(s.profile))
   if (!wide() || liveOpen) return null
   return (
     <button type="button" className="btn small live-reopen" onClick={() => setLiveOpen(true)}>
-      <Icon name="panel" size={16} /><span>{room ? t('大家的房间') : whale ? t('她的房间') : t('状态')}</span>
+      <Icon name="panel" size={16} /><span>{room ? t('大家的房间') : hasRoom ? t('她的房间') : t('状态')}</span>
     </button>
   )
 }
@@ -249,7 +249,7 @@ function EmptyChat() {
   const profile = useStore(s => s.profile)
   return (
     <div className="empty-chat">
-      {isWhale(profile) ? <img src={stickerUrl('hi')} alt="" width={128} height={128} /> : <Avatar profile={profile} size={96} />}
+      {(isWhale(profile) || isHakimi(profile)) ? <img src={stickerUrl('hi', profile)} alt="" width={128} height={128} /> : <Avatar profile={profile} size={96} />}
       <p>{t('这里还空空的。跟{name}打个招呼吧，她在等你说第一句话。', { name: petName(profile) })}</p>
     </div>
   )
@@ -296,8 +296,8 @@ export function Thought({ text }: { text: string }) {
 }
 
 /** Picture, sticker and the send state of one message; shared by the pet chat and the groups. */
-export function MsgBody({ text, images, sticker, mine, whale, open, children }: {
-  text: string; images: ImageRef[]; sticker?: string; mine: boolean; whale: boolean; open: (v: { images: ImageRef[]; i: number }) => void; children?: ReactNode
+export function MsgBody({ text, images, sticker, mine, whale, profile, open, children }: {
+  text: string; images: ImageRef[]; sticker?: string; mine: boolean; whale: boolean; profile?: PetProfile | null; open: (v: { images: ImageRef[]; i: number }) => void; children?: ReactNode
 }) {
   const st = sticker || (mine ? stickerFromText(text) : undefined)
   const showText = text && !(st && stickerFromText(text))
@@ -311,7 +311,7 @@ export function MsgBody({ text, images, sticker, mine, whale, open, children }: 
         </div>
       )}
       {st && (whale
-        ? <img className="sticker" src={stickerUrl(st)} alt={stickerAlt(st)} width={128} height={128} loading="lazy" />
+        ? <img className="sticker" src={stickerUrl(st, profile)} alt={stickerAlt(st)} width={128} height={128} loading="lazy" />
         : <span className="sticker-text">{t('（{name}）', { name: stickerName(st) })}</span>)}
     </>
   )
@@ -330,14 +330,15 @@ export function SendState({ m, onRetry, onDiscard }: { m: { local?: 'sending' | 
 }
 
 function Bubble({ m, open, firstOfActivity }: { m: Msg; open: (v: { images: ImageRef[]; i: number }) => void; firstOfActivity?: boolean }) {
-  const whale = useStore(s => isWhale(s.profile)) // the sticker pictures are of the whale girl
+  const profile = useStore(s => s.profile)
+  const hasStickers = isWhale(profile) || isHakimi(profile)
   const showThinking = useStore(s => s.config?.ui.showThinking !== false)
   const act = useStore(s => m.activityId ? s.activities[m.activityId] : undefined)
   return (
     <div className={'msg ' + m.role + (m.local ? ' ' + m.local : '') + (m.activityId ? ' remark' : '')}>
       {m.role === 'pet' && m.thinking?.trim() && showThinking && <Thought text={m.thinking} />}
       {firstOfActivity && <span className="remark-mark"><Icon name="eye" size={14} />{act ? t(KIND[act.kind][1]) : t('边看边说的')}</span>}
-      {m.care ? <CareCard m={m} care={m.care} /> : <MsgBody text={m.text} images={m.images} sticker={m.sticker} mine={m.role === 'user'} whale={whale} open={open} />}
+      {m.care ? <CareCard m={m} care={m.care} /> : <MsgBody text={m.text} images={m.images} sticker={m.sticker} mine={m.role === 'user'} whale={hasStickers} profile={profile} open={open} />}
       {m.via && <ViaMark via={m.via} />}
       <SendState m={m} onRetry={() => retry(m.clientId!)} onDiscard={() => discard(m.clientId!)} />
     </div>

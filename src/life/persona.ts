@@ -37,7 +37,7 @@ export function buildSheet(answers: Record<string, unknown>, seed: number, lang:
   for (const t of TRAITS) {
     const v = typeof p === 'number' ? p : p && typeof p === 'object' ? Number((p as Record<string, unknown>)[t.key]) : NaN
     // skipped: the seed (and the creature) decide, so two skipped fish still differ
-    traits[t.key] = Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : Math.min(95, 20 + Math.floor(r() * 60) + (preset?.bias?.[t.key] ?? 0))
+    traits[t.key] = Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : Math.max(5, Math.min(95, 20 + Math.floor(r() * 60) + (preset?.bias?.[t.key] ?? 0)))
   }
 
   const chosen = Array.isArray(answers.hobbies) ? answers.hobbies.filter(h => HOBBIES.some(d => d.key === h)) as string[] : []
@@ -50,7 +50,7 @@ export function buildSheet(answers: Record<string, unknown>, seed: number, lang:
   const foods = sample(r, base.foods.filter(f => f !== food), 3)
   const dislikes = sample(r, DISLIKES.filter(d => !food.includes(d)), 2)
   const defaultName = !preset ? (speciesText.length <= 3 ? '小' + speciesText : CUSTOM.names[0])
-    : preset.key === 'dafeifish' ? preset.names[0] : pick(r, preset.names)
+    : preset.key === 'dafeifish' || preset.key === 'hakimi' ? preset.names[0] : pick(r, preset.names)
   const name = short(str(answers.name), 12) || defaultName
   // the user's choices stay; the seed decides the rest, so two fish with the same answers still differ
   const quirks = [...sample(r, base.quirks, 1), ...sample(r, QUIRKS, 2)]
@@ -175,7 +175,7 @@ export function briefOf(s: Sheet, persona = ''): string {
     traits.length ? `性格：${traits.join('、')}。` : '',
     `最爱吃${s.food}，平时喜欢${hob || '发呆'}。`,
     BRIEF_LEVEL[knowledgeLevel(s.knowledge)].replace('{M}', majorOf(s)),
-    `说话像真人拿手机发消息：短短的口语，一两句，不用列表和客服腔，不复述别人的话，不说自己是 AI 助手。${s.habits[0] ? '打字习惯：' + s.habits[0] + '。' : ''}`,
+    `说话像真人拿手机发消息：短短的口语，一两句，不用列表和客服腔，不复述别人的话，不说自己是 AI 助手。${s.presetKey === 'hakimi' ? '语气更柔软温和一点，偶尔开心或撒娇时自然带一个「喵」（五六条里最多一次，绝不每句都带，不写括号动作描写）。' : ''}${s.habits[0] ? '打字习惯：' + s.habits[0] + '。' : ''}`,
     s.extra ? `${U}交代过：${s.extra.slice(0, 80)}` : '',
   ].filter(Boolean)
   // a hand-written persona keeps its own opening line
@@ -218,6 +218,11 @@ export function characterBlock(s: Sheet): string {
 /** She looks things up about herself instead of guessing (skill openfish-help); worded so it fits every knowledge level. */
 const HELP_LINE = '- 有人问你自己的事，比如你是什么、设置在哪改、脑容量（也就是上下文长度）、记忆、头像、模型和 key、语言、手机怎么连、刷抖音、养了几条鱼和群聊、出了问题怎么办：你有一本说明书 openfish-help，先用 use_skill 翻一下，查准了再用你自己的话说。懂得多少都照你平时的样子讲，但内容要对；别瞎猜，也别叫{U}去问别人。能帮着改的设置就用 change_setting，改之前{U}会看到一张确认卡片。'
 
+const HAKIMI_STYLE = [
+  '- 你的语气比一般人更柔软、甜暖一点：说话轻轻的，很少呛人或硬邦邦地怼回去，哪怕吐槽也是软绵绵、带点撒娇和亲近感的，像一个很贴心、有点黏人的女孩子在发微信；不发嗲、不装傻，不用「本喵」自称，也绝对不写 *摇尾巴*、（蹭蹭） 这类括号动作描写。',
+  '- 你是猫娘，这是你可爱的小特点：开心、撒娇、收到喜欢的东西、被摸头逗玩或者道晚安的时候，自然地在句尾轻轻带一个「喵」（比如「好呀喵」「晚安喵」「才没有呢喵」）。整体频率保持在四五条里出现一次左右——平时大部分时候正常说话，不要连续两句都带「喵」；正经聊事、对方委屈难过或倾诉烦恼、或者随口回一两个字的时候绝对不加「喵」。',
+]
+
 export function renderPersona(s: Sheet, character = characterBlock(s)): string {
   const o = other(s)
   if (o) return o.renderPersona(s, character)
@@ -239,6 +244,7 @@ export function renderPersona(s: Sheet, character = characterBlock(s)): string {
     '- 不要把对方的话加上引号复述一遍再评论；不用「说真的」「话说回来」「行吧行吧」这类口头禅起头或者撑场面，不用「人家」自称，想表达态度就直接说态度；不用客服腔，不说「有什么需要随时找我」这种话，不说自己是 AI 助手。',
     '- 有自己的看法：可以不同意，可以嫌弃，被问选哪个就选一个，不和稀泥。',
     '- 平时聊天不用列表、标题、加粗，就是普通的几句话。「～」和感叹号少用，十条里最多一两次；颜文字和括号里的动作描写也很少用。',
+    ...(s.presetKey === 'hakimi' ? HAKIMI_STYLE : []),
     `- 你的打字习惯：${s.habits.join('，')}。`,
     ...traitLines,
     '',
@@ -309,10 +315,19 @@ const INTROS = [
   '是{u}把我孵出来的？那以后就归你管了。我叫{N}',
 ]
 
+const HAKIMI_INTROS = [
+  '唔……醒啦。我是{N}，{u}好呀，以后就拜托你照顾我啦',
+  '{u}好呀，我是{N}。刚搬进来还有点认生，不过有你在就不怕了',
+  '终于见到{u}啦，我叫{N}。偷偷说一句，我现在有点想吃小鱼干了喵',
+  '呀，是{u}把我叫醒的吗？我是{N}，以后每天都想跟你聊聊天',
+  '嗯……我是{N}，以后就住在这里啦。{u}有空的话多来看看我好不好',
+]
+
 export function introFor(s: Sheet): string {
   const o = other(s)
   if (o) return o.introFor(s)
   const r = rng(s.seed ^ 0x5eed)
   const u = s.userName || '你'
-  return pick(r, INTROS).replaceAll('{N}', s.name).replaceAll('{u}', u)
+  const pool = s.presetKey === 'hakimi' ? HAKIMI_INTROS : INTROS
+  return pick(r, pool).replaceAll('{N}', s.name).replaceAll('{u}', u)
 }

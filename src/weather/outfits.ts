@@ -12,6 +12,13 @@ export const OUTFITS: Outfit[] = [
   { id: 'hoodie', name: tk('灰色卫衣'), emoji: '🎧', for: 'whale', art: 'hoodie', avatar: '/art/avatars/gamer.webp' },
   { id: 'cardigan', name: tk('针织开衫'), emoji: '📖', for: 'whale', art: 'cardigan', avatar: '/art/avatars/reading.webp' },
   { id: 'scarf', name: tk('白大衣和红围巾'), emoji: '🧣', for: 'whale', art: 'scarf', avatar: '/art/avatars/scarf.webp' },
+  // 哈基米: room art with starry outfit
+  { id: 'starry_winter', name: tk('星夜毛绒斗篷'), emoji: '❄️', for: 'hakimi', maxC: 12, art: 'starry', avatar: '/art/hakimi/avatars/classic.webp' },
+  { id: 'starry', name: tk('星空猫娘裙'), emoji: '✨', for: 'hakimi', minC: 13, maxC: 22, art: 'starry', avatar: '/art/hakimi/avatars/smug.webp' },
+  { id: 'starry_summer', name: tk('星光夏裙'), emoji: '🌟', for: 'hakimi', minC: 23, art: 'starry', avatar: '/art/hakimi/avatars/summer.webp' },
+  { id: 'starry_hoodie', name: tk('紫星连帽卫衣'), emoji: '🎧', for: 'hakimi', art: 'starry', avatar: '/art/hakimi/avatars/gamer.webp' },
+  { id: 'starry_cardigan', name: tk('淡紫针织开衫'), emoji: '📖', for: 'hakimi', art: 'starry', avatar: '/art/hakimi/avatars/reading.webp' },
+  { id: 'starry_scarf', name: tk('星夜围巾大衣'), emoji: '🧣', for: 'hakimi', art: 'starry', avatar: '/art/hakimi/avatars/scarf.webp' },
   // every other creature: words and an emoji only
   { id: 'down', name: tk('羽绒服'), emoji: '🧥', for: 'any', maxC: 3 },
   { id: 'sweater', name: tk('毛衣和围巾'), emoji: '🧣', for: 'any', minC: 4, maxC: 11 },
@@ -22,13 +29,17 @@ export const OUTFITS: Outfit[] = [
   { id: 'raincoat', name: tk('雨衣'), emoji: '☔', for: 'any' },
 ]
 
-export type Kind = 'whale' | 'any'
+export type Kind = 'whale' | 'hakimi' | 'any'
 
 /** Room art present when nothing says otherwise (an install without art/live/index.json): the site's two outfits. */
 export const DEFAULT_ART = ['snowcape', 'tophat']
 
-/** The outfits this pet can wear. whale: only those whose room art exists (the window scene is the test). */
+/** The outfits this pet can wear. whale: only those whose room art exists (the window scene is the test); hakimi: starry outfits. */
 export function outfitsFor(kind: Kind, art: Iterable<string> | null): Outfit[] {
+  if (kind === 'hakimi') {
+    const have = new Set(art ?? ['starry'])
+    return OUTFITS.filter((o) => o.for === 'hakimi' && (!o.art || o.art === 'starry' || have.has(o.art)))
+  }
   const have = new Set(art ?? DEFAULT_ART)
   return OUTFITS.filter((o) => o.for === kind && (kind !== 'whale' || (o.art && have.has(o.art))))
 }

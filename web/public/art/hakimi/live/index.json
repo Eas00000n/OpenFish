@@ -1,0 +1,100 @@
+{
+ "keys": [
+  "anime-starry",
+  "cook-starry",
+  "eat-starry",
+  "game_pc-starry",
+  "game_tv-starry",
+  "grumpy-pj",
+  "music-starry",
+  "phone-starry",
+  "plant-starry",
+  "sick-pj",
+  "sleep-pj",
+  "snack-starry",
+  "sticker-starry",
+  "tidy-starry",
+  "wake-pj",
+  "window-starry"
+ ],
+ "faces": {
+  "anime-starry": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "cook-starry": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "eat-starry": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "game_pc-starry": [],
+  "game_tv-starry": [],
+  "grumpy-pj": [],
+  "music-starry": [],
+  "phone-starry": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "plant-starry": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "sick-pj": [],
+  "sleep-pj": [],
+  "snack-starry": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "sticker-starry": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "tidy-starry": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "wake-pj": [
+   "surprise",
+   "happy",
+   "angry"
+  ],
+  "window-starry": [
+   "surprise",
+   "happy",
+   "angry"
+  ]
+ },
+ "outfits": [
+  "pj",
+  "starry"
+ ],
+ "bg": {
+  "anime-starry": "/art/live/anime-tophat.bg.webp",
+  "cook-starry": "/art/live/cook-tophat.bg.webp",
+  "eat-starry": "/art/live/eat-tophat.bg.webp",
+  "game_pc-starry": "/art/live/game_pc-tophat.bg.webp",
+  "game_tv-starry": "/art/live/game_tv-tophat.bg.webp",
+  "grumpy-pj": "/art/live/grumpy-pj.bg.webp",
+  "music-starry": "/art/live/music-tophat.bg.webp",
+  "phone-starry": "/art/live/phone-tophat.bg.webp",
+  "plant-starry": "/art/live/plant-tophat.bg.webp",
+  "sick-pj": "/art/live/sick-pj.bg.webp",
+  "sleep-pj": "/art/live/sleep-pj.bg.webp",
+  "snack-starry": "/art/live/snack-tophat.bg.webp",
+  "sticker-starry": "/art/live/sticker-tophat.bg.webp",
+  "tidy-starry": "/art/live/tidy-tophat.bg.webp",
+  "wake-pj": "/art/live/wake-pj.bg.webp",
+  "window-starry": "/art/live/window-tophat.bg.webp"
+ }
+}

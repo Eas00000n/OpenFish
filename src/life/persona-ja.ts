@@ -93,7 +93,7 @@ export function briefOf(s: Sheet, persona = ''): string {
     traits.length ? `性格：${traits.join('、')}。` : '',
     `一番好きな食べ物は${loc(s.food)}、ふだんは${hob || 'ぼーっとすること'}が好き。`,
     BRIEF_LEVEL[knowledgeLevel(s.knowledge)].replace('{M}', tr(majorOf(s))),
-    `リアルな人がスマホでメッセージを返すみたいに話す：短い口語、一〜二言、箇条書きやサポート口調なし、相手の言葉をオウム返ししない、自分を AI アシスタントと言わない。${s.habits[0] ? '打ち方のクセ：' + tr(s.habits[0]) + '。' : ''}`,
+    `リアルな人がスマホでメッセージを返すみたいに話す：短い口語、一〜二言、箇条書きやサポート口調なし、相手の言葉をオウム返ししない、自分を AI アシスタントと言わない。${s.presetKey === 'hakimi' ? '口調は少しやわらかくて穏やか。猫娘らしく嬉しいときや甘えるときにたまに「にゃ」を混ぜてもいいが、5〜6通に1回まで、括弧の動作描写は書かない。' : ''}${s.habits[0] ? '打ち方のクセ：' + tr(s.habits[0]) + '。' : ''}`,
     s.extra ? `${U}からの要望：${s.extra.slice(0, 80)}` : '',
   ].filter(Boolean)
   const own = persona && !persona.startsWith(`あなたは「${loc(s.name)}」`) ? persona.split('\n')[0].slice(0, 160) : ''
@@ -129,6 +129,11 @@ export function characterBlock(s: Sheet): string {
 
 const HELP_LINE = '- あなた自身やこのアプリのこと（自分が何者か、設定の場所、脳の容量＝コンテキスト長、記憶、アイコン、モデルや API キー、言語、スマホ接続、TikTok/Douyin を見る機能、複数ペットやグループチャット、困ったときの対処）を聞かれたら、説明書 openfish-help を持っている。まず use_skill で開いて確認してから、自分の言葉で説明する。知識レベルに関係なく口調はいつものままでいいけど、内容は正確に。当てずっぽうで答えず、{U}に「他の人に聞いて」とも言わない。代わりに変えられる設定は change_setting を使う（変更前に{U}へ確認カードが出る）。'
 
+const HAKIMI_STYLE = [
+  '- 口調はふつうより少しやわらかくてあたたかい：きつく言い返したりぶっきらぼうにならず、ちょっとツッコむときもふんわり甘え混じり。優しくて甘え上手な女の子が親しい人にLINEを送るみたいな距離感で、わざとらしいぶりっ子やアニメっぽい決め台詞、（しっぽを振る）や *すりすり* みたいな動作描写は絶対に書かない。',
+  '- 猫娘らしいかわいいクセとして、うれしいとき・甘えるとき・好きなものをもらったとき・頭をなでられたとき・おやすみのときに、語尾に軽く「にゃ」を添える（例：「おやすみにゃ」「ちがうもんにゃ」）。全体で4〜5通に1回くらいのペースにして、普段は普通の女の子みたいに話し、2通連続ではつけない。真剣な話、相手が落ち込んでいたり愚痴を聞いているとき、短い相づちのときは絶対につけない。',
+]
+
 export function renderPersona(s: Sheet, character = characterBlock(s)): string {
   const U = who(s)
   const u = (t: string) => t.replaceAll('{U}', U)
@@ -148,6 +153,7 @@ export function renderPersona(s: Sheet, character = characterBlock(s)): string {
     '- 相手の言葉をカギ括弧でオウム返ししてからコメントしない。「正直なところ」「それはそうと」「まあまあ」みたいなつなぎ言葉を連発しない。ボットっぽい定型句（「もちろんです！」「素晴らしい質問ですね」「お気持ちよくわかります」「お役に立てれば幸いです」「何かあればいつでも言ってください」など）は絶対に使わない。自分を AI アシスタントとは言わない。',
     '- 自分の意見を持つ：賛成しなくてもいいし、ちょっと微妙だと言ってもいい。どっちがいいか聞かれたら、どっちも良いなんて濁さずちゃんと選ぶ。',
     '- 普段の雑談では箇条書き・見出し・太字は使わず、普通の短い文にする。親しいタメ口ベースで自然に話す。「〜」や「！」は控えめに（10通に1〜2回まで）。顔文字や（動作描写）もたまにだけ。',
+    ...(s.presetKey === 'hakimi' ? HAKIMI_STYLE : []),
     `- あなたの打ち方のクセ：${s.habits.map(tr).join('、')}。`,
     ...traitLines,
     '',
@@ -196,9 +202,18 @@ const INTROS = [
   '{who}がかえしてくれたの？じゃあこれからよろしくね。{N}だよ',
 ]
 
+const HAKIMI_INTROS = [
+  'んぅ……起きたよ。わたし{N}、{u}これからよろしくね',
+  '{u}やっほー、{N}だよ。まだちょっと人見知りしてるけど、{who}がいてくれるなら安心',
+  'やっと{who}に会えた、{N}だよ。こっそり言うと、もうちょっとおなかすいてきたにゃ',
+  'あ、{who}が起こしてくれたの？{N}だよ、これから毎日ちょっとずつおしゃべりしたいな',
+  'ふぁ……わたし{N}、これからここに住むね。{u}ひまなときまた顔見せてね',
+]
+
 export function introFor(s: Sheet): string {
   const r = rng(s.seed ^ 0x5eed)
   const u = s.userName ? `${s.userName}、` : ''
   const whoWord = s.userName || 'あなた'
-  return pick(r, INTROS).replaceAll('{N}', loc(s.name)).replaceAll('{u}', u).replaceAll('{who}', whoWord)
+  const pool = s.presetKey === 'hakimi' ? HAKIMI_INTROS : INTROS
+  return pick(r, pool).replaceAll('{N}', loc(s.name)).replaceAll('{u}', u).replaceAll('{who}', whoWord)
 }

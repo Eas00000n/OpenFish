@@ -5,7 +5,7 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, us
 import type { CareEvent, CareItem, Lang, PetStatus, PokeReport, WeatherCond } from '../../api.ts'
 import { r4 } from '../../api-r4.ts'
 import { errText, toast, useStore } from '../../store.ts'
-import { isWhale, petName, reducedMotion } from '../../util.ts'
+import { isHakimi, isWhale, petName, reducedMotion } from '../../util.ts'
 import { t } from '../../i18n.ts'
 import { Avatar } from '../Avatar.tsx'
 import { bgUrl, footOrigin, isPj, monthArt, partAt, pick, sceneOf, spot, url, useLiveArt, type LiveArt, type Part } from './art.ts'
@@ -45,21 +45,24 @@ export const Stage = forwardRef<StageHandle, { petId: string; onWardrobe?: () =>
   const wardrobe = useStore(s => s.per[petId]?.wardrobe ?? null)
   const weather = useStore(s => s.weather)
   const lang = useStore(s => (s.pets.find(p => p.id === petId)?.lang ?? s.per[petId]?.config?.lang ?? 'zh-CN') as Lang)
-  const art = useLiveArt()
+  const char: 'whale' | 'hakimi' | 'other' = isHakimi(profile) ? 'hakimi' : isWhale(profile) ? 'whale' : 'other'
+  const artChar: 'whale' | 'hakimi' = char === 'hakimi' ? 'hakimi' : 'whale'
+  const art = useLiveArt(artChar)
   const now = useClock()
   const name = petName(profile)
 
   // ---- what to draw ----
   const [ov, setOv] = useState(false) // woken by pokes: grumpy for 25 s, then back to sleep
   const outfit = status?.outfit
-  const whale = outfit ? !!outfit.art : isWhale(profile)
+  const hasArt = outfit ? !!outfit.art : char !== 'other'
+  const defaultArt = char === 'hakimi' ? 'starry' : monthArt()
   const real = sceneOf(status)
   const scene = ov ? 'grumpy' : real
   const asleep = !!status?.asleep && !ov
   let pic: Pic | null = null
-  if (whale && art) {
-    const k = ov ? pick(art, 'grumpy', '') ?? pick(art, 'wake', '') ?? pick(art, real, outfit?.art ?? monthArt()) : pick(art, scene, isPj(scene) ? '' : outfit?.art ?? monthArt())
-    if (k) pic = art.flat.has(k) || !art.lay[k] ? { k, bg: url(k), me: '', layered: false } : { k, bg: bgUrl(art, k), me: url(k, 'base'), layered: true }
+  if (hasArt && art) {
+    const k = ov ? pick(art, 'grumpy', '') ?? pick(art, 'wake', '') ?? pick(art, real, outfit?.art ?? defaultArt) : pick(art, scene, isPj(scene) ? '' : outfit?.art ?? defaultArt)
+    if (k) pic = art.flat.has(k) || !art.lay[k] ? { k, bg: url(k, undefined, art.base), me: '', layered: false } : { k, bg: bgUrl(art, k), me: url(k, 'base', art.base), layered: true }
   }
   const guest = art !== undefined && !pic // other creatures, a scene without art, or no layered art: the empty room and her avatar
 
@@ -81,7 +84,7 @@ export const Stage = forwardRef<StageHandle, { petId: string; onWardrobe?: () =>
       const back = cur ? 1 - front : front
       setSlots(s => { const n: [Pic | null, Pic | null] = [...s]; n[back] = p; return n })
       setFront(back)
-      if (art && p.layered) for (const f of art.faces[p.k] ?? art.lay[p.k]?.faces ?? []) new Image().src = url(p.k, f)
+      if (art && p.layered) for (const f of art.faces[p.k] ?? art.lay[p.k]?.faces ?? []) new Image().src = url(p.k, f, art.base)
     }
     for (const s of srcs) { const im = new Image(); im.onload = im.onerror = go; im.src = s }
   }, [target])
@@ -99,7 +102,7 @@ export const Stage = forwardRef<StageHandle, { petId: string; onWardrobe?: () =>
     if (!p?.layered || !face || !art) return p?.me ?? ''
     const have = art.faces[p.k] ?? art.lay[p.k]?.faces ?? []
     const f = face.list.find(x => have.includes(x))
-    return f ? url(p.k, f) : p.me
+    return f ? url(p.k, f, art.base) : p.me
   }
 
   // ---- size of the stage (the crop decides where she is) ----
@@ -117,10 +120,12 @@ export const Stage = forwardRef<StageHandle, { petId: string; onWardrobe?: () =>
   // ---- her lines (her own language) ----
   const talk = useRef<Talk>({ site: null, lang, last: '' })
   useEffect(() => {
+    let stale = false
     talk.current.lang = lang
     talk.current.site = null
-    if (whale) void siteLines(lang).then(l => { if (talk.current.lang === lang) talk.current.site = l })
-  }, [lang, whale])
+    if (char === 'whale' || char === 'hakimi') void siteLines(lang, char).then(l => { if (!stale && talk.current.lang === lang) talk.current.site = l })
+    return () => { stale = true }
+  }, [lang, char])
   const [bubble, setBubble] = useState<{ text: string; n: number; on: boolean }>({ text: '', n: 0, on: false })
   const sayT = useRef(0)
   const speak = (text: string) => {
@@ -230,13 +235,13 @@ export const Stage = forwardRef<StageHandle, { petId: string; onWardrobe?: () =>
     p.report.push({ part: guest ? 'any' : part ?? (shown?.layered ? 'off' : 'any'), ts: nowMs })
     if (sc === 'sleep' && !ov && n >= 6) { // poked awake: up for a little while, then back to sleep
       setOv(true); p.ovUntil = nowMs + 25_000; p.times = []; p.woke = true
-      bump('mad'); sfx('mad'); speak(say(talk.current, pokePools('grumpy', null, false, whale))); showFace(['peek', 'angry'], 25_000)
+      bump('mad'); sfx('mad'); speak(say(talk.current, pokePools('grumpy', null, false, char))); showFace(['peek', 'angry'], 25_000)
       clearTimeout(p.ovTimer)
-      p.ovTimer = window.setTimeout(() => { setOv(false); showFace(null, 0); speak(say(talk.current, pokePools('sleep', null, false, whale))) }, 25_000)
+      p.ovTimer = window.setTimeout(() => { setOv(false); showFace(null, 0); speak(say(talk.current, pokePools('sleep', null, false, char))) }, 25_000)
       return
     }
     if (!ov && sc !== 'sleep' && n >= 8) {
-      bump('mad'); sfx('mad'); showFace(['angry'], 2600); speak(say(talk.current, whale ? ['angry', 'g:angry'] : ['g:angry']))
+      bump('mad'); sfx('mad'); showFace(['angry'], 2600); speak(say(talk.current, char !== 'other' ? ['angry', 'g:angry'] : ['g:angry']))
       p.times = []; p.quiet = nowMs + 2500; p.annoyed = true
       return
     }
@@ -249,7 +254,7 @@ export const Stage = forwardRef<StageHandle, { petId: string; onWardrobe?: () =>
     else if (part === 'feet') showFace(r < .6 ? ['happy', 'surprise'] : ['surprise', 'happy'], 1900)
     else if (part === 'tail') showFace(r < .5 ? ['angry', 'surprise'] : ['surprise', 'angry'], 1900)
     else showFace(n === 1 ? ['surprise', 'happy'] : r < .5 ? ['happy', 'surprise'] : ['surprise', 'happy'], 1900)
-    speak(say(talk.current, pokePools(sc, part, ov, whale)))
+    speak(say(talk.current, pokePools(sc, part, ov, char)))
   }
   const onPointer = (e: React.PointerEvent) => {
     if (e.button !== 0) return
@@ -304,7 +309,7 @@ export const Stage = forwardRef<StageHandle, { petId: string; onWardrobe?: () =>
   }
   /** What she does once it reached her (the server already said what). quiet: no line (it came from the chat). */
   const react = (ev: CareEvent, x: number, y: number, quiet: boolean): Then => {
-    const cross = ov, line = () => { if (!quiet) speak(say(talk.current, carePools(ev, scene, cross, whale), { food: ev.name })) }
+    const cross = ov, line = () => { if (!quiet) speak(say(talk.current, carePools(ev, scene, cross, char), { food: ev.name })) }
     if (ev.kind === 'gift') {
       if (ev.outcome === 'asleep') { bump('poke'); sfx('sleep'); showFace(['smile', 'frown'], 1900); line(); return 'rest' }
       if (ev.outcome === 'declined') {

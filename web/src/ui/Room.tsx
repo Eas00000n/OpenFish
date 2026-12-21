@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { mobileFetch, type ImageRef, type PetStatus, type Room } from '../api.ts'
+import { mobileFetch, type ImageRef, type PetProfile, type PetStatus, type Room } from '../api.ts'
 import {
   closeView, discardRoom, errText, listMatters, loadOlderRoom, openPet, patchRoom, profileOf, removeRoom, retryRoom, set, setLiveOpen, setRoom, stopRoom, toast, useStore,
   type RMsg,
@@ -10,7 +10,7 @@ import { Composer, type Member } from './Composer.tsx'
 import { Viewer, Dialog } from './Viewer.tsx'
 import { Divider, DIVIDER_GAP, GROUP_GAP, MsgBody, ReopenLive, SendState, Thought, TypingDots, useTimelineScroll } from './Chat.tsx'
 import { RoomAvatar, roomName } from './Convos.tsx'
-import { hm, isWhale, petName } from '../util.ts'
+import { hm, isHakimi, isWhale, petName } from '../util.ts'
 import { scenePic, useLiveArt } from './room/art.ts'
 import { coarsePointer } from '../util.ts'
 import { statusLine } from './Live.tsx'
@@ -150,7 +150,7 @@ function Run({ run, tone, roomId, all, open, jump }: {
   const showThinking = useStore(s => s.config?.ui.showThinking !== false)
   const gone = useStore(s => !mine && !s.rooms.find(r => r.id === roomId)?.members.includes(run.from))
   const name = mine ? t('你') : petName(profile)
-  const whale = mine || isWhale(profile)
+  const whale = mine || isWhale(profile) || isHakimi(profile)
   return (
     <div className={'group ' + (mine ? 'user' : 'pet') + ' tone-' + (tone ?? 0)}>
       {!mine && (
@@ -160,15 +160,15 @@ function Run({ run, tone, roomId, all, open, jump }: {
       )}
       <div className="bubbles">
         {!mine && <span className="run-name">{name}{gone && <small>{t('（已经不在群里）')}</small>}</span>}
-        {run.msgs.map(m => <RoomBubble key={m.clientId || m.id} m={m} mine={mine} whale={whale} showThinking={showThinking} all={all} open={open} jump={jump} />)}
+        {run.msgs.map(m => <RoomBubble key={m.clientId || m.id} m={m} mine={mine} whale={whale} profile={profile} showThinking={showThinking} all={all} open={open} jump={jump} />)}
         <div className="meta">{hm(run.msgs[run.msgs.length - 1].ts)}</div>
       </div>
     </div>
   )
 }
 
-function RoomBubble({ m, mine, whale, showThinking, all, open, jump }: {
-  m: RMsg; mine: boolean; whale: boolean; showThinking: boolean; all: RMsg[]; open: (v: { images: ImageRef[]; i: number }) => void; jump: (id: string) => void
+function RoomBubble({ m, mine, whale, profile, showThinking, all, open, jump }: {
+  m: RMsg; mine: boolean; whale: boolean; profile: PetProfile | null; showThinking: boolean; all: RMsg[]; open: (v: { images: ImageRef[]; i: number }) => void; jump: (id: string) => void
 }) {
   const [picked, setPicked] = useState(false)
   const target = m.replyTo ? all.find(x => x.id === m.replyTo) : undefined
@@ -184,7 +184,7 @@ function RoomBubble({ m, mine, whale, showThinking, all, open, jump }: {
       {!mine && m.thinking?.trim() && showThinking && <Thought text={m.thinking} />}
       <div className="msg-row">
         <div className="msg-col">
-          <MsgBody text={m.text} images={m.images} sticker={m.sticker} mine={mine} whale={whale} open={open}>{quote}</MsgBody>
+          <MsgBody text={m.text} images={m.images} sticker={m.sticker} mine={mine} whale={whale} profile={profile} open={open}>{quote}</MsgBody>
         </div>
         {!m.local && (
           <button type="button" className="reply-btn" onClick={reply} aria-label={t('回复这条')} title={t('回复')}><Icon name="reply" size={16} /></button>
@@ -302,15 +302,16 @@ function Window({ id, now, typing, tone }: { id: string; now: number; typing: bo
   const profile = useStore(() => profileOf(id))
   const status: PetStatus | null = useStore(s => s.per[id]?.status ?? s.pets.find(p => p.id === id)?.status ?? null)
   const name = petName(profile)
-  const pic = scenePic(useLiveArt(), status, isWhale(profile), new Date(now))
-  const whale = !!pic
+  const char = isHakimi(profile) ? 'hakimi' : isWhale(profile) ? 'whale' : 'other'
+  const pic = scenePic(useLiveArt(char === 'hakimi' ? 'hakimi' : 'whale'), status, char !== 'other', new Date(now))
+  const hasRoomArt = !!pic
   return (
     <li className={'window tone-' + tone + (status?.asleep ? ' asleep' : '') + (typing ? ' typing' : '')}>
       <button type="button" className="window-btn" onClick={() => openPet(id)} aria-label={t('{line}。点一下和她单独聊', { line: statusLine(name, status) })}>
         <span className={'window-pane ' + (status?.asleep ? 'night' : dayPhase(new Date(now)))}>
           <img src={pic?.bg ?? '/art/scenes/room.webp'} alt="" loading="lazy" draggable={false} />
           {pic?.me && <img src={pic.me} alt="" loading="lazy" draggable={false} />}
-          {!whale && <span className="window-guest"><Avatar profile={profile} size={40} /></span>}
+          {!hasRoomArt && <span className="window-guest"><Avatar profile={profile} size={40} /></span>}
           <i className="window-tint" />
           {typing && <span className="window-dots" aria-hidden="true"><i /><i /><i /></span>}
           {status?.asleep && <span className="window-z" aria-hidden="true">z</span>}

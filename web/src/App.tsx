@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { boot, closeView, dismissToast, get, listMatters, onIncoming, openPet, openRoom, profileOf, set, setListOpen, setLiveOpen, toast, useStore, type Tab } from './store.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { avatarUrl, isWhale, petName } from './util.ts'
+import { avatarUrl, isHakimi, isWhale, petName } from './util.ts'
 import { t, tk } from './i18n.ts'
 import { onBack } from './back.ts'
 import { Avatar } from './ui/Avatar.tsx'
@@ -188,7 +188,7 @@ function Shell() {
 
   const shown: Tab = desktop && tab === 'live' ? 'chat' : tab
   const tabs = desktop ? DESKTOP_TABS : PHONE_TABS
-  const whale = isWhale(profile)
+  const hasRoom = isWhale(profile) || isHakimi(profile)
   const phoneList = !desktop && many && shown === 'chat' && !view
   const inChat = !desktop && many && shown === 'chat' && !!view
   const room = view?.kind === 'room' ? view.id : ''
@@ -206,7 +206,7 @@ function Shell() {
           <button key={id} type="button" className={'nav-btn' + (shown === id || (!desktop && id === 'settings' && (shown === 'contact' || shown === 'stats')) ? ' on' : '')} aria-current={shown === id ? 'page' : undefined}
             onClick={() => { if (id === 'chat' && shown === 'chat' && !desktop && many && view) closeView(); else set({ tab: id }) }}>
             <span className="nav-ic"><Icon name={icon} size={22} />{id === 'chat' && shown !== 'chat' && (unread > 0 || asking) && <i className="badge" aria-label={t('有新消息')} />}</span>
-            <span>{id === 'live' && !whale ? t('状态') : t(label)}</span>
+            <span>{id === 'live' && !hasRoom ? t('状态') : t(label)}</span>
           </button>
         ))}
         {desktop && !many && (

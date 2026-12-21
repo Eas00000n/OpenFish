@@ -11,23 +11,34 @@ export const STICKERS: [string, string][] = Object.entries({
 export const stickerName = (id: string) => { const n = STICKERS.find(s => s[0] === id)?.[1]; return n ? t(n) : id }
 /** The pictures have Chinese lettering; for English readers the alt text says what it means. */
 export const stickerAlt = (id: string) => t('表情：{name}', { name: stickerName(id) })
-export const stickerUrl = (id: string) => `/art/stickers/${encodeURIComponent(id)}.webp`
+export const stickerUrl = (id: string, p?: PetProfile | null) =>
+  `${isHakimi(p ?? null) ? '/art/hakimi/stickers' : '/art/stickers'}/${encodeURIComponent(id)}.webp`
 
 export const isUrl = (a: string) => /^(\/|https?:|data:)/.test(a)
-/** Picture of her, or '' when her avatar is an emoji (creatures other than the whale). */
+/** Picture of her, or '' when her avatar is an emoji (creatures other than the whale/hakimi). */
 export function avatarUrl(p: PetProfile | null): string {
   const a = p?.avatar
   if (!a) return '/art/avatar.webp'
   return isUrl(a) ? a : ''
 }
 const WHALE_SPECIES = /^(dafeifish|大肥鱼|大肥魚|big fat fish|whale|whale girl|鲸鱼女孩|ビッグファットフィッシュ|おデブ魚)$/i
-/** The room art shows the illustrated whale girl; custom characters do not use her room art. */
+const HAKIMI_SPECIES = /^(hakimi|哈基米|ハキミ)$/i
+export const isHakimi = (p: PetProfile | null): boolean => {
+  if (!p) return false
+  const sp = (p.species ?? '').trim()
+  if (sp && HAKIMI_SPECIES.test(sp)) return true
+  return (p.avatar ?? '').startsWith('/art/hakimi/')
+}
+/** The room art shows the illustrated whale girl; custom characters and hakimi do not use the whale room art. */
 export const isWhale = (p: PetProfile | null) => {
   if (!p) return true
+  if (isHakimi(p)) return false
   const sp = (p.species ?? '').trim()
   if (sp && !WHALE_SPECIES.test(sp)) return false
   return !!avatarUrl(p)
 }
+export const characterOf = (p: PetProfile | null): 'whale' | 'hakimi' | 'other' =>
+  isHakimi(p) ? 'hakimi' : isWhale(p) ? 'whale' : 'other'
 export const petName = (p: PetProfile | null) => p?.name || t('大肥鱼')
 
 // ---------- time (in the page language) ----------

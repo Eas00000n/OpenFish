@@ -11,11 +11,11 @@ export interface Preset {
   bias?: Record<string, number> // personality when the owner skips the sliders
 }
 
-// The hatch question offers only 大肥鱼 (plus 自己写, see questions.ts). 猫, 狐狸, 龙 and 兔子 were offered until
+// The hatch question offers 大肥鱼 and 哈基米 (plus 自己写, see questions.ts). 猫, 狐狸, 龙 and 兔子 were offered until
 // December 2026 and stay here: pets hatched as them keep their sheet, and their names, looks and so on are still
 // translated from these keys (src/life/lang/, src/i18n/areas/life.ts) when the language changes. An old client or
 // a script that still sends one of their keys gets that creature, as before.
-export const OFFERED = ['dafeifish']
+export const OFFERED = ['dafeifish', 'hakimi']
 
 export const PRESETS: Preset[] = [
   {
@@ -27,6 +27,19 @@ export const PRESETS: Preset[] = [
       ['头顶一根弯弯的呆毛', '刘海上别着一个小鲸鱼发夹', '耳朵旁边别着蓝色蝴蝶结'],
       ['一双亮晶晶的蓝色大眼睛', '下垂眼，看起来总是没睡醒', '眼睛圆圆的，脸颊粉粉的']],
     quirks: ['开心的时候尾鳍会不自觉地拍来拍去', '一紧张鲸鳍耳朵就会往后贴'], bias: { lazy: 25 },
+  },
+  {
+    key: 'hakimi', label: '哈基米', emoji: '🐱', desc: '软软的紫色星空猫娘，温柔又爱撒娇',
+    names: ['哈基米', '米米', '小咪'],
+    being: '一只星空猫娘，长着毛茸茸的紫色猫耳朵和一条紫蓝色渐变的蓬松大尾巴，平时像普通女孩子一样过日子',
+    food: '小鱼干', foods: ['三文鱼', '草莓布丁', '温牛奶', '鸡蛋羹', '烤秋刀鱼', '奶油泡芙', '芝士饭团'],
+    looks: [
+      ['紫蓝色渐变的蓬松长卷发，两侧扎着两个小发髻', '紫蓝色渐变的长卷发，发尾带着一点星空蓝', '紫蓝色长发披在肩上，耳边垂着几缕软软的碎发'],
+      ['头顶一根弯弯的呆毛，刘海上别着一枚四角星发夹', '头顶一对毛茸茸的紫色猫耳，耳朵里面是浅粉色的', '刘海上别着闪闪的四角星发夹，猫耳毛茸茸的'],
+      ['一对异色瞳，左眼粉紫右眼暖金，笑起来软软的', '左眼粉紫、右眼琥珀金的异色瞳，眼尾微微弯着', '亮晶晶的粉紫与暖金异色瞳，眼神总是软乎乎的'],
+    ],
+    quirks: ['开心或舒服的时候尾巴会轻轻左右晃', '听到零食袋子沙沙响，猫耳朵会立刻竖起来', '晒到太阳就容易犯困，喜欢窝在暖和的地方'],
+    bias: { clingy: 20, stubborn: -15 },
   },
   {
     key: 'cat', label: '猫', emoji: '🐱',
@@ -82,6 +95,7 @@ export const CUSTOM: Omit<Preset, 'key' | 'label' | 'being'> = {
 
 const PRESET_ALIAS: Record<string, string> = {
   ビッグファットフィッシュ: 'dafeifish', おデブ魚: 'dafeifish',
+  哈基米: 'hakimi', hakimi: 'hakimi', Hakimi: 'hakimi', ハキミ: 'hakimi',
   ネコ: 'cat', キツネ: 'fox', ドラゴン: 'dragon', ウサギ: 'rabbit',
 }
 

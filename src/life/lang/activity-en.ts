@@ -115,4 +115,10 @@ export default {
   'B站首页是视频格子，点进去看，看完返回。没登录也能看，偶尔有登录提示，关掉就行。': 'Bilibili\'s home page is a grid of videos; click one, go back when done. Works without logging in; close the occasional login prompt.',
   '贴吧': 'Tieba',
   '贴吧：帖子列表点进去看楼层，滚轮往下翻。百度常常先出「安全验证」，那个得{U}来。': 'Tieba: click a thread to read the replies, scroll down. Baidu often shows a 安全验证 check first; that one is for {U}.',
+  'YouTube': 'YouTube',
+  'YouTube 首页是视频格子，左边栏还有 Shorts 短视频；点进视频就可以看，空格暂停，看完返回。有广告出现「Skip」/「跳过广告」可以点掉，Cookie 或登录提示直接关掉就行；别未经同意点赞、订阅或评论。': 'YouTube\'s home page is a grid of videos, with Shorts in the left sidebar; click a video to watch, press space to pause, and go back when done. Click "Skip" on ads if it appears, and dismiss any cookie or sign-in prompts; never like, subscribe, or comment without asking.',
+  'X': 'X',
+  'X（Twitter）：滚轮往下刷时间线帖子和长串讨论，点进帖子可以看回复，看完返回。如果弹出登录墙看不了，就让{U}在你的浏览器窗口里登录一下。别乱按字母快捷键（L 点赞、T 转发、R 回复）。': 'X (Twitter): scroll down to read timeline posts and threads, click a post to read replies, and go back when done. If a login wall blocks browsing, ask {U} to log in inside your browser window. Avoid letter shortcuts (L like, T repost, R reply).',
+  'Instagram': 'Instagram',
+  'Instagram：滚轮刷动态或看 Reels，点帖子或左右箭头可以翻看多图。出现「Not Now」或通知弹窗直接关掉；如果弹登录墙，就让{U}登录一下。未经同意绝不点赞、关注、评论或发私信。': 'Instagram: scroll the feed or watch Reels, and click posts or arrows to flip through carousel photos. Dismiss "Not Now" or notification popups; if a login wall appears, ask {U} to log in. Never like, follow, comment, or DM without asking.',
 } satisfies Dict

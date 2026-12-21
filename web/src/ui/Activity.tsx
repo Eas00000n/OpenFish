@@ -117,6 +117,9 @@ const GO: [string, IconName, string, string, { kind: Activity['kind']; goal: str
   ['douyin', 'play', tk('刷抖音'), tk('边看边跟你说感受'), { kind: 'douyin', goal: tk('刷一会儿抖音，看到什么有意思的就跟我说说你的感受') }],
   ['bili', 'tv', tk('逛 B 站'), tk('看看首页推荐'), { kind: 'browse', goal: tk('逛逛 B 站，看到好玩的跟我说说'), url: 'https://www.bilibili.com' }],
   ['tieba', 'list', tk('看贴吧'), tk('看看大家在聊什么'), { kind: 'browse', goal: tk('看看贴吧里大家在聊什么，跟我说说'), url: 'https://tieba.baidu.com' }],
+  ['youtube', 'play', tk('看 YouTube'), tk('看看推荐视频和 Shorts'), { kind: 'browse', goal: tk('看看 YouTube 首页推荐和 Shorts，看到有意思的跟我说说'), url: 'https://www.youtube.com' }],
+  ['x', 'x', tk('刷 X'), tk('看看时间线和热议'), { kind: 'browse', goal: tk('刷刷 X 时间线，看看大家在聊什么有意思的，跟我说说'), url: 'https://x.com' }],
+  ['instagram', 'camera', tk('刷 Instagram'), tk('看看动态和 Reels'), { kind: 'browse', goal: tk('刷刷 Instagram 动态和 Reels，看到好看的或有意思的跟我说说'), url: 'https://www.instagram.com' }],
 ]
 
 /** 「让她去…」: send her off to scroll or read something; she tells you about it in the chat. */

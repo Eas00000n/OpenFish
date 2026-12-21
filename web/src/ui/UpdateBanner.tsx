@@ -168,7 +168,7 @@ export function UpdateBanner() {
 
 export function UpdateSettingsCard() {
   const { info, checking } = useUpdateState()
-  const currentVersion = info?.currentVersion || webVersion || '0.6.0'
+  const currentVersion = info?.currentVersion || webVersion || '0.7.0'
   const latest = info?.latestVersion
   const notes = info?.releaseNotes?.trim() || ''
 

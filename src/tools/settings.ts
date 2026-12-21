@@ -24,10 +24,19 @@ export function skillsOf(app: App): SkillsApi {
 
 const ROOT = new URL('../../', import.meta.url)
 
-export function avatarList(): { id: string; name: string }[] {
+const isHakimiApp = (app: App): boolean => {
+  try {
+    const p = app.life?.profile?.()
+    if (!p) return false
+    return /^(hakimi|哈基米|ハキミ)$/i.test((p.species ?? '').trim()) || (p.avatar ?? '').startsWith('/art/hakimi/')
+  } catch { return false }
+}
+
+export function avatarList(character: 'whale' | 'hakimi' = 'whale'): { id: string; name: string }[] {
+  const rel = character === 'hakimi' ? 'art/hakimi/avatars/index.json' : 'art/avatars/index.json'
   for (const dir of ['web/dist', 'web/public']) {
     try {
-      const list = JSON.parse(fs.readFileSync(fileURLToPath(new URL(`${dir}/art/avatars/index.json`, ROOT)), 'utf8'))
+      const list = JSON.parse(fs.readFileSync(fileURLToPath(new URL(`${dir}/${rel}`, ROOT)), 'utf8'))
       if (Array.isArray(list)) return list.filter((x) => x && typeof x.id === 'string' && /^[\w-]+$/.test(x.id)).map((x) => ({ id: x.id, name: String(x.name ?? x.id) }))
     } catch {}
   }
@@ -244,13 +253,15 @@ async function plan(app: App, setting: string, value: unknown, lang: Lang): Prom
       return { what: tFor(lang, '模型'), from: c.provider.model, to: hit.id, effect: tFor(lang, '下一句话开始用新的模型。不同的模型说话的感觉、速度和价钱都不一样。'), patch: c.petProvider ? { petProvider: { ...c.petProvider, model: hit.id } } : { provider: { model: hit.id } } }
     }
     case 'avatar': {
-      const list = avatarList()
+      const char = isHakimiApp(app) ? 'hakimi' : 'whale'
+      const prefix = char === 'hakimi' ? '/art/hakimi/avatars/' : '/art/avatars/'
+      const list = avatarList(char)
       const hit = list.find((a) => a.id.toLowerCase() === v || norm(a.name) === v || norm(tFor(lang, a.name)) === v)
       if (!hit) return { refuse: tFor(lang, '现成的头像有：{list}。自己的图要主人点头像去换。', { list: list.map((a) => `${tFor(lang, a.name)} (${a.id})`).join(', ') || '-' }) }
       const curUrl = app.life?.profile?.()?.avatar ?? ''
-      const cur = list.find((a) => curUrl === `/art/avatars/${a.id}.webp`)
+      const cur = list.find((a) => curUrl === `${prefix}${a.id}.webp`)
       if (cur?.id === hit.id) return { same: tFor(lang, '现在用的本来就是「{name}」这张。', { name: tFor(lang, hit.name) }) }
-      return { what: tFor(lang, '头像'), from: cur ? tFor(lang, cur.name) : tFor(lang, '现在这张'), to: tFor(lang, hit.name), effect: tFor(lang, '马上就换。'), avatar: hit.id }
+      return { what: tFor(lang, '头像'), from: cur ? tFor(lang, cur.name) : tFor(lang, '现在这张'), to: tFor(lang, hit.name), effect: tFor(lang, '马上就换。'), avatar: `${prefix}${hit.id}.webp` }
     }
   }
   if (/bed|wake|作息|几点睡|幾點睡|就寝|起床|睡眠|生活リズム/i.test(setting)) return { refuse: tFor(lang, '几点睡、几点起不用这个改：用 set_bedtime（今晚或者以后每天），不用弹卡片。') } // i18n-ok: words of a setting name
@@ -327,7 +338,9 @@ export function selfTools(app: App): Tool[] {
       const c = app.config.get()
       const onOff = (b: boolean) => (b ? tFor(lang, '开') : tFor(lang, '关'))
       const avatarUrl = app.life?.profile?.()?.avatar ?? ''
-      const av = avatarList().find((a) => avatarUrl === `/art/avatars/${a.id}.webp`)
+      const avChar = isHakimiApp(app) ? 'hakimi' : 'whale'
+      const avPrefix = avChar === 'hakimi' ? '/art/hakimi/avatars/' : '/art/avatars/'
+      const av = avatarList(avChar).find((a) => avatarUrl === `${avPrefix}${a.id}.webp`)
       let knowledge = ''
       try {
         knowledge = app.life?.knowledge?.() ?? ''
@@ -382,7 +395,7 @@ export function selfTools(app: App): Tool[] {
       try {
         if (p.avatar) {
           if (!app.life?.setAvatar) return { text: tFor(lang, '这个版本还不能换头像。'), isError: true }
-          app.life.setAvatar(`/art/avatars/${p.avatar}.webp`)
+          app.life.setAvatar(p.avatar.startsWith('/') ? p.avatar : `/art/avatars/${p.avatar}.webp`)
         } else if (p.patch) {
           const next = await apply(app, p.patch)
           if (p.patch.context && next.context.maxTokens !== p.patch.context.maxTokens)

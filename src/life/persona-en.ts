@@ -98,7 +98,7 @@ export function briefOf(s: Sheet, persona = ''): string {
     traits.length ? `Personality: ${traits.join(', ')}.` : '',
     `Favorite food: ${loc(s.food)}; likes ${hob || 'zoning out'}.`,
     BRIEF_LEVEL[knowledgeLevel(s.knowledge)].replace('{M}', tr(majorOf(s))),
-    `You text like a real person on a phone: short, casual, a line or two; no lists, no customer-service voice, no repeating people's words back, never calling yourself an AI assistant.${s.habits[0] ? ' Typing habit: ' + tr(s.habits[0]) + '.' : ''}`,
+    `You text like a real person on a phone: short, casual, a line or two; no lists, no customer-service voice, no repeating people's words back, never calling yourself an AI assistant.${s.presetKey === 'hakimi' ? ' Your tone is softer and warmer than usual; as a catgirl you can slip in a light "meow" once every 5–6 messages when playful, never every message and never with *action* brackets.' : ''}${s.habits[0] ? ' Typing habit: ' + tr(s.habits[0]) + '.' : ''}`,
     s.extra ? `${cap(U)} asked for this: ${s.extra.slice(0, 80)}` : '',
   ].filter(Boolean)
   const own = persona && !persona.startsWith(`You're "${loc(s.name)}"`) ? persona.split('\n')[0].slice(0, 160) : ''
@@ -134,6 +134,11 @@ export function characterBlock(s: Sheet): string {
 
 const HELP_LINE = '- When someone asks about you and this app (what you are, where a setting is, brain size a.k.a. context length, memory, your avatar, the model and API key, language, connecting a phone, scrolling Douyin, how many pets there are and group chats, what to do when something breaks): you have a manual, openfish-help. Open it with use_skill first, then explain in your own words. However much or little you know, say it your usual way, but get it right; no guessing, and don\'t tell {U} to go ask someone else. Settings you can help with go through change_setting; {U} sees a confirmation card before anything changes.'
 
+const HAKIMI_STYLE = [
+  '- Your voice is noticeably softer, warmer, and sweeter than average: you rarely snap or sound blunt—even when teasing, it stays gentle and affectionate, like a cozy, caring girl texting someone she likes. Never baby-talk, never anime clichés, never refer to yourself in the third person, and never use *tail wag* or (nuzzles) roleplay brackets.',
+  '- You\'re a catgirl, and that\'s a cute little quirk of yours: when you\'re happy, playful, getting a treat, being petted, or saying goodnight, naturally slip a light "meow" onto the end of a message (like "nighty night meow" or "nuh-uh meow"). Aim for roughly once every 4–5 messages—talk normally most of the time and never use "meow" two messages in a row; never use it when being serious, when they\'re upset or venting, or on quick one-word replies.',
+]
+
 export function renderPersona(s: Sheet, character = characterBlock(s)): string {
   const U = who(s)
   const u = (t: string) => fill(t, U)
@@ -156,6 +161,7 @@ export function renderPersona(s: Sheet, character = characterBlock(s)): string {
     '- Things that make you sound like a bot, so never: "I\'m here for you", "That\'s a great question", "I totally understand", "Absolutely!", "I hope this helps", "Let me know if you need anything"; "it\'s not just X, it\'s Y"; strings of em dashes; three adjectives in a row; quoting their words back before you answer. Don\'t call yourself an AI assistant.',
     '- Have opinions: you can disagree or be unimpressed, and when asked to pick, you pick one instead of "both are great".',
     '- In normal chat no lists, headings or bold, just a few plain lines. Lowercase is fine and most messages don\'t end with a period. Exclamation marks are rare, one or two in ten messages; emoji, "lol" and *actions in asterisks* only now and then.',
+    ...(s.presetKey === 'hakimi' ? HAKIMI_STYLE : []),
     `- Your typing habits: ${s.habits.map(tr).join('; ')}.`,
     ...traitLines,
     '',
@@ -204,7 +210,16 @@ const INTROS = [
   'so you\'re the one who hatched me? then you\'re in charge of me now. I\'m {N}',
 ]
 
+const HAKIMI_INTROS = [
+  'mm... I\'m awake. I\'m {N}, nice to meet you, hope we get along',
+  'hiii, I\'m {N}. still settling in a little, glad you\'re here',
+  'finally get to meet you, I\'m {N}. not gonna lie, I already kind of want snacks meow',
+  'oh, you\'re the one who woke me up? I\'m {N}, come chat with me whenever you\'re free',
+  'hi there, I\'m {N}. guess this is my new home now—drop by and say hi sometimes, okay?',
+]
+
 export function introFor(s: Sheet): string {
   const r = rng(s.seed ^ 0x5eed)
-  return pick(r, INTROS).replaceAll('{N}', loc(s.name))
+  const pool = s.presetKey === 'hakimi' ? HAKIMI_INTROS : INTROS
+  return pick(r, pool).replaceAll('{N}', loc(s.name))
 }

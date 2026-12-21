@@ -80,9 +80,13 @@ test('stop words in all three languages; long messages and other talk pass throu
 
 test('verdicts, prompts and site tips exist in every language', () => {
   const site = siteFor('douyin')
-  for (const lang of ['zh-CN', 'zh-TW', 'en'] as const) {
-    const p = systemPrompt({ persona: 'P', user: 'U', kind: 'browse', goal: 'g', site: siteFor('browse', 'https://tieba.baidu.com/'), width: 1, height: 1, lang })
-    assert.doesNotMatch(p, /\{[A-Za-z]+\}/)
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja'] as const) {
+    for (const u of ['https://tieba.baidu.com/', 'https://www.youtube.com/', 'https://x.com/', 'https://www.instagram.com/']) {
+      const p = systemPrompt({ persona: 'P', user: 'U', kind: 'browse', goal: 'g', site: siteFor('browse', u), width: 1, height: 1, lang })
+      assert.doesNotMatch(p, /\{[A-Za-z]+\}/)
+      if (lang === 'en') assert.doesNotMatch(p.replace(SITE_WORDS, ''), CJK, `${u} en prompt leaked CJK`)
+      if (lang === 'zh-TW') assert.deepEqual(simplified(p.replace(SITE_WORDS, '')), [], `${u} zh-TW prompt leaked simplified`)
+    }
     assert.doesNotMatch(wrapUpPrompt('U', true, lang), /\{[A-Za-z]+\}/)
     assert.doesNotMatch(systemPrompt({ persona: 'P', user: 'U', kind: 'douyin', goal: '', site, width: 1, height: 1, lang }), /\{[A-Za-z]+\}/)
   }

@@ -20,19 +20,38 @@ test('questions: 8-10, all skippable with a default', () => {
   assert.equal(new Set(qs.map(q => q.id)).size, qs.length)
 })
 
-test('「你想养什么」offers only 大肥鱼 and 自己写, in every language', () => {
-  const want = { 'zh-CN': ['大肥鱼', '自己写'], 'zh-TW': ['大肥魚', '自己寫'], en: ['Big Fat Fish', 'Write my own'] } as const
+test('「她是什么样的角色？」offers 大肥鱼, 哈基米 and 自己写, in every language', () => {
+  const want = {
+    'zh-CN': ['大肥鱼', '哈基米', '自己写'],
+    'zh-TW': ['大肥魚', '哈基米', '自己寫'],
+    en: ['Big Fat Fish', 'Hakimi', 'Write my own'],
+    ja: ['ビッグファットフィッシュ', 'ハキミ', '自分で書く'],
+  } as const
   try {
     for (const [l, labels] of Object.entries(want)) {
       setLang(l as keyof typeof want)
       const q = fakeApp().life.questions().find(x => x.id === 'species')!
-      assert.deepEqual(q.options!.map(o => o.value), ['dafeifish', 'custom'], l)
+      assert.deepEqual(q.options!.map(o => o.value), ['dafeifish', 'hakimi', 'custom'], l)
       assert.deepEqual(q.options!.map(o => o.label), labels, l)
       assert.equal(q.default, 'dafeifish')
       for (const o of q.options!) assert.ok(o.emoji && o.desc, `${l} ${o.value} has an emoji and a line under it`)
-      if (l !== 'zh-CN') assert.doesNotMatch(JSON.stringify(q), l === 'en' ? /[㐀-鿿]/ : /养|鱼|写/, l)
+      if (l === 'en') assert.doesNotMatch(JSON.stringify(q), /[㐀-鿿]/, l)
+      if (l === 'zh-TW') assert.doesNotMatch(JSON.stringify(q), /养|鱼|写/, l)
     }
   } finally { setLang('zh-CN') }
+})
+
+test('hakimi hatches cleanly with her own avatar and soft catgirl persona', async () => {
+  const { life } = fakeApp()
+  const { profile, intro } = await life.hatch({ species: 'hakimi' })
+  assert.equal(profile.name, '哈基米')
+  assert.equal(profile.species, '哈基米')
+  assert.equal(profile.avatar, '/art/hakimi/avatar.webp')
+  assert.ok(intro.length > 0)
+  const persona = life.persona()!
+  assert.doesNotMatch(persona, LEFTOVER)
+  assert.match(persona, /猫娘/)
+  assert.match(persona, /喵/)
 })
 
 test('removed creatures still hatch whole when an old client sends their key', async () => {

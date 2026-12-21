@@ -517,10 +517,10 @@ export interface WeatherInfo { place: Place | null; now: WeatherNow | null; stal
 /** The outfit catalog lives in src/weather/outfits.ts. name is a zh-CN key (t()/tFor() it). */
 export interface Outfit {
   id: string; name: string; emoji: string
-  for: 'whale' | 'any' // whale: the 大肥鱼 preset (has room art); any: every other creature (text + emoji only)
+  for: 'whale' | 'hakimi' | 'any' // whale: the 大肥鱼 preset; hakimi: the 哈基米 preset (both have room art); any: every other creature (text + emoji only)
   minC?: number; maxC?: number // daily feels-like band that picks it when she follows the weather; none = wardrobe only
-  art?: string // whale: the outfit id of the room art to draw ('whalehood' uses 'snowcape')
-  avatar?: string // whale: '/art/avatars/<id>.webp' to show while she wears it (if avatarFollows)
+  art?: string // whale/hakimi: the outfit id of the room art to draw ('whalehood' uses 'snowcape')
+  avatar?: string // whale/hakimi: '/art/avatars/<id>.webp' or '/art/hakimi/avatars/<id>.webp' to show while she wears it (if avatarFollows)
 }
 export interface OutfitNow {
   id: string; name: string; emoji: string // name in HER language (the model and her status speak it)

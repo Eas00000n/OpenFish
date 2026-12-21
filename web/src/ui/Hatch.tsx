@@ -42,7 +42,7 @@ export function Hatch({ id }: { id: string }) {
     try {
       let r = await api.hatch(cleanAnswers(answers), id)
       if (avatar) {
-        try { await applyAvatar(avatar); r = { ...r, profile: { ...r.profile, avatar: avatar.url || ('emoji' in avatar ? avatar.emoji : r.profile.avatar) } } }
+        try { await applyAvatar(avatar, id); r = { ...r, profile: { ...r.profile, avatar: avatar.url || ('emoji' in avatar ? avatar.emoji : r.profile.avatar) } } }
         catch (e) { toast(t('头像没换成：{why}', { why: errText(e) }), 'error') }
       }
       await new Promise(res => setTimeout(res, Math.max(0, 2200 - (Date.now() - started))))
@@ -52,7 +52,12 @@ export function Hatch({ id }: { id: string }) {
 
   if (hatching) return <div className="hatch-layer"><Hatching born={born} onGo={() => void hatched(id)} /></div>
 
+  useEffect(() => { setAvatar(null) }, [answers.species])
+
+  const hakimi = answers.species === 'hakimi'
   const whale = !answers.species || answers.species === 'dafeifish'
+  const illustrated = whale || hakimi
+  const char: 'whale' | 'hakimi' = hakimi ? 'hakimi' : 'whale'
   const importLocked = mode === 'import' && (importStage === 'importing' || importStage === 'done')
   return (
     <div className="hatch-layer">
@@ -60,7 +65,7 @@ export function Hatch({ id }: { id: string }) {
         <SwimFish />
         <div className="setup">
           <header className="setup-top">
-            <img src="/art/avatar.webp" alt="" />
+            <img src={hakimi ? '/art/hakimi/avatar.webp' : '/art/avatar.webp'} alt="" />
             <div>
               <h1>{mode === 'import' ? t('从其他软件把她接过来') : t('又有一颗蛋')}</h1>
               <p>{mode === 'import' ? t('只需 2 题带入原来的人设和记忆；外观和模型跟大家共用，不用再设一遍。') : t('回答几个问题，她就会长成你想要的样子。外观和模型跟大家共用，不用再设一遍。')}</p>
@@ -102,8 +107,8 @@ export function Hatch({ id }: { id: string }) {
               {step === 'avatar' && (
                 <section className="setup-card" aria-labelledby="hatch-av">
                   <h2 id="hatch-av">{t('她长什么样')}</h2>
-                  <p className="set-desc">{whale ? t('选一个头像，或者用你自己的图。以后点她的头像还能再换。') : t('选一个 emoji 或者图片当她的头像。以后点她的头像还能再换。')}</p>
-                  <AvatarChooser value={avatar ? (avatar.url || ('emoji' in avatar ? avatar.emoji : '')) : ''} emoji={!whale} onPick={setAvatar} />
+                  <p className="set-desc">{illustrated ? t('选一个头像，或者用你自己的图。以后点她的头像还能再换。') : t('选一个 emoji 或者图片当她的头像。以后点她的头像还能再换。')}</p>
+                  <AvatarChooser value={avatar ? (avatar.url || ('emoji' in avatar ? avatar.emoji : '')) : ''} character={char} emoji={!illustrated} onPick={setAvatar} />
                   {err && <p className="state error" role="alert">{err}</p>}
                 </section>
               )}

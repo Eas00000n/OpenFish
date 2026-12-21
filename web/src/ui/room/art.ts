@@ -4,32 +4,46 @@
 import { useEffect, useState } from 'react'
 import type { PetStatus } from '../../api.ts'
 
+export type LiveChar = 'whale' | 'hakimi'
 export interface Lay { faces: string[]; foot: [number, number]; ar: number; z?: { w: number; h: number; r: string } }
-// bg: scenes that share another key's room picture (a new outfit in the same room) say whose: {"anime-summer": "anime-tophat"}
-export interface LiveArt { keys: Set<string>; faces: Record<string, string[]>; flat: Set<string>; lay: Record<string, Lay>; bg: Record<string, string> }
+// bg: scenes that share another key's room picture (a new outfit in the same room) say whose: {"anime-summer": "anime-tophat"} or an absolute "/art/live/..." path
+export interface LiveArt { base: string; keys: Set<string>; faces: Record<string, string[]>; flat: Set<string>; lay: Record<string, Lay>; bg: Record<string, string> }
 
-let loading: Promise<LiveArt | null> | null = null
-let art: LiveArt | null | undefined
-/** The index and layout, fetched once per page. null: no layered art (an older build, or it failed): the old pictures are used. */
-export function loadLiveArt(): Promise<LiveArt | null> {
-  loading ??= (async () => {
+const BASE: Record<LiveChar, string> = { whale: '/art/live', hakimi: '/art/hakimi/live' }
+const loading: Partial<Record<LiveChar, Promise<LiveArt | null>>> = {}
+const artCache: Partial<Record<LiveChar, LiveArt | null>> = {}
+/** The index and layout, fetched once per character. null: no layered art (an older build, or it failed). */
+export function loadLiveArt(char: LiveChar = 'whale'): Promise<LiveArt | null> {
+  const base = BASE[char]
+  loading[char] ??= (async () => {
     try {
-      const [ix, lay] = await Promise.all(['/art/live/index.json', '/art/live/layout.json'].map(u => fetch(u).then(r => r.ok ? r.json() : null)))
+      const [ix, lay] = await Promise.all([`${base}/index.json`, `${base}/layout.json`].map(u => fetch(u).then(r => r.ok ? r.json() : null)))
       if (!ix?.keys?.length) return null
-      return { keys: new Set<string>(ix.keys), faces: ix.faces ?? {}, flat: new Set<string>(ix.flat ?? []), lay: lay ?? {}, bg: ix.bg ?? {} }
+      return { base, keys: new Set<string>(ix.keys), faces: ix.faces ?? {}, flat: new Set<string>(ix.flat ?? []), lay: lay ?? {}, bg: ix.bg ?? {} }
     } catch { return null }
-  })().then(a => (art = a))
-  return loading
+  })().then(a => (artCache[char] = a))
+  return loading[char]!
 }
-export function useLiveArt(): LiveArt | null | undefined {
-  const [a, setA] = useState(art)
-  useEffect(() => { if (a === undefined) void loadLiveArt().then(setA) }, [])
+export function useLiveArt(char: LiveChar = 'whale'): LiveArt | null | undefined {
+  const [a, setA] = useState<LiveArt | null | undefined>(artCache[char])
+  useEffect(() => {
+    let stale = false
+    if (char in artCache) { setA(artCache[char]); return }
+    setA(undefined)
+    void loadLiveArt(char).then(v => { if (!stale) setA(v) })
+    return () => { stale = true }
+  }, [char])
   return a
 }
 
-export const url = (k: string, layer?: string) => `/art/live/${k}${layer ? '.' + layer : ''}.webp`
-/** The room picture of a layered key (shared with another key when the index says so). */
-export const bgUrl = (a: LiveArt, k: string) => url(a.bg?.[k] ?? k, 'bg')
+export const url = (k: string, layer?: string, base = '/art/live') =>
+  k.startsWith('/') ? k : `${base}/${k}${layer ? '.' + layer : ''}.webp`
+/** The room picture of a layered key (shared with another key or an absolute /art/... path when the index says so). */
+export const bgUrl = (a: LiveArt, k: string, base?: string) => {
+  const ref = a.bg?.[k]
+  if (ref && ref.startsWith('/')) return ref
+  return url(ref ?? k, 'bg', base ?? a.base)
+}
 
 // ---------- which picture ----------
 const PJ = new Set(['sleep', 'wake', 'sick', 'grumpy'])
@@ -46,13 +60,14 @@ export function sceneOf(status: PetStatus | null): string {
 const NEAR: Record<string, string[]> = {
   snowcape: ['snowcape', 'scarf', 'tophat'], whalehood: ['snowcape', 'scarf', 'tophat'], tophat: ['tophat', 'cardigan', 'snowcape'],
   summer: ['summer', 'tophat', 'snowcape'], hoodie: ['hoodie', 'tophat', 'snowcape'], cardigan: ['cardigan', 'tophat', 'snowcape'], scarf: ['scarf', 'snowcape', 'tophat'],
+  starry: ['starry'],
 }
 /** Outfit art by the month, for a server that does not say what she wears (before round 4). */
 export const monthArt = (d = new Date()) => { const m = d.getMonth(); return m >= 10 || m <= 2 ? 'snowcape' : 'tophat' }
 
 /** The key of the picture for a scene and an outfit, like the live page's pick(): pyjamas first, then her outfit, then the nearest. */
 export function pick(a: LiveArt, scene: string, outfitArt: string): string | null {
-  for (const s of ['pj', ...(NEAR[outfitArt] ?? [outfitArt, 'tophat', 'snowcape'])]) if (a.keys.has(scene + '-' + s)) return scene + '-' + s
+  for (const s of ['pj', ...(NEAR[outfitArt] ?? [outfitArt, 'starry', 'tophat', 'snowcape'])]) if (a.keys.has(scene + '-' + s)) return scene + '-' + s
   return null
 }
 export const isPj = (scene: string) => PJ.has(scene)
@@ -62,13 +77,14 @@ const grids: Record<string, { w: number; h: number; g: Uint8Array } | null> = {}
 export const PART = [null, 'body', 'head', 'feet', 'tail'] as const
 export type Part = 'body' | 'head' | 'feet' | 'tail'
 export function grid(a: LiveArt, k: string) {
-  if (k in grids) return grids[k]
+  const gk = `${a.base}:${k}`
+  if (gk in grids) return grids[gk]
   const z = a.lay[k]?.z
-  if (!z) return (grids[k] = null)
+  if (!z) return (grids[gk] = null)
   const g = new Uint8Array(z.w * z.h)
   let i = 0
   for (const m of z.r.matchAll(/(\d+)([.bhft])/g)) { const n = +m[1]; g.fill('.bhft'.indexOf(m[2]), i, i + n); i += n }
-  return (grids[k] = { w: z.w, h: z.h, g })
+  return (grids[gk] = { w: z.w, h: z.h, g })
 }
 /** The picture is cropped to the stage (object-fit: cover): its size there and how much is cut off each side. */
 export function cover(ar: number, w: number, h: number) {
@@ -109,10 +125,11 @@ export function footOrigin(a: LiveArt, k: string, w: number, h: number): string 
 }
 
 /** Her picture for a small window (the group's windows): room + her, or null for the empty room with her avatar. */
-export function scenePic(a: LiveArt | null | undefined, status: PetStatus | null, whale: boolean, now = new Date()): { bg: string; me: string } | null {
-  if (!a || !(status?.outfit ? status.outfit.art : whale)) return null
+export function scenePic(a: LiveArt | null | undefined, status: PetStatus | null, hasArt: boolean, now = new Date()): { bg: string; me: string } | null {
+  if (!a || !(status?.outfit ? status.outfit.art : hasArt)) return null
   const sc = sceneOf(status)
-  const k = pick(a, sc, isPj(sc) ? '' : status?.outfit?.art ?? monthArt(now))
+  const fallbackArt = a.base.includes('/hakimi/') ? 'starry' : monthArt(now)
+  const k = pick(a, sc, isPj(sc) ? '' : status?.outfit?.art ?? fallbackArt)
   if (!k) return null
-  return a.flat.has(k) || !a.lay[k] ? { bg: url(k), me: '' } : { bg: bgUrl(a, k), me: url(k, 'base') }
+  return a.flat.has(k) || !a.lay[k] ? { bg: url(k, undefined, a.base), me: '' } : { bg: bgUrl(a, k), me: url(k, 'base', a.base) }
 }

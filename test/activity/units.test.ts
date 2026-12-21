@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { deflateSync } from 'node:zlib'
 import { decode, decodePng, diff, encodeJpeg, fitSize, prepare, resize, thumb, toDriver, toModel } from '../../src/activity/image.ts'
 import { parseDecision, extractJson } from '../../src/activity/parse.ts'
-import { judgeKey, judgeTarget, judgeTyping, judgeUrl } from '../../src/activity/safety.ts'
+import { judgeKey, judgeTarget, judgeTyping, judgeUrl, POPUP_TEXT } from '../../src/activity/safety.ts'
 import { detectCaptcha, detectLogin, siteFor, videoInfo } from '../../src/activity/sites.ts'
 import { pointToPx, pxToPoint } from '../../src/computer/geometry.ts'
 import { sendKeys, escapeText } from '../../src/computer/windows.ts'
@@ -139,7 +139,21 @@ test('sites: douyin text parsing, login and captcha markers (as seen on the real
   assert.equal(detectCaptcha('[iframe] https://rmc.bytedance.com/verifycenter/captcha/v2'), true)
   assert.equal(siteFor('douyin').url, 'https://www.douyin.com/?recommend=1')
   assert.equal(siteFor('browse', 'https://tieba.baidu.com/f?kw=猫').name, '贴吧')
+  assert.equal(siteFor('browse', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ').id, 'youtube')
+  assert.equal(siteFor('browse', 'https://youtu.be/dQw4w9WgXcQ').id, 'youtube')
+  assert.equal(siteFor('browse', 'https://x.com/home').id, 'x')
+  assert.equal(siteFor('browse', 'https://twitter.com/openfish').id, 'x')
+  assert.equal(siteFor('browse', 'https://www.instagram.com/reels/').id, 'instagram')
   assert.equal(siteFor('browse', 'https://example.com/').name, '网页')
+  // YouTube header "Sign in" must not trigger login wall; X & Instagram walls should
+  assert.equal(detectLogin('Home\nShorts\nSubscriptions\nSign in\nSign in to like videos, comment, and subscribe.'), false)
+  assert.equal(detectLogin('Happening now\nJoin today.\nSign in to X'), true)
+  assert.equal(detectLogin("Don't miss what's happening\nPeople on X are the first to know."), true)
+  assert.equal(detectLogin('Log in to Instagram'), true)
+  assert.equal(detectLogin('Sign up to see photos and videos from your friends.'), true)
+  assert.equal(detectLogin('Log in to continue'), true)
+  for (const p of ['Not Now', 'Accept all', 'Reject all', 'Turn on notifications', 'Open in app', 'Skip Ad', '跳过广告'])
+    assert.ok(POPUP_TEXT.test(p), p)
 })
 
 test('windows: SendKeys mapping (untested on a real Windows machine)', () => {

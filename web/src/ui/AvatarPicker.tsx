@@ -2,25 +2,31 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type AvatarOption } from '../api.ts'
 import { errText, set, setProfile, toast, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
-import { isUrl } from '../util.ts'
+import { isHakimi, isUrl } from '../util.ts'
 import { Dialog } from './Viewer.tsx'
 import { t } from '../i18n.ts'
 
-export type AvatarChoice = { id: string; url: string } | { fileId: string; url: string } | { emoji: string; url: string }
+export type AvatarChoice = { id: string; url: string; character?: 'whale' | 'hakimi' } | { fileId: string; url: string } | { emoji: string; url: string }
 const EMOJI = ['🐱', '🐶', '🐰', '🦊', '🐼', '🐧', '🐻', '🐹', '🦖', '🐸', '🐙', '🦄', '🐳', '🍄', '🐤', '🦦']
 
 /** Ready-made pictures, an own photo (cropped round), or an emoji for other creatures. */
-export function AvatarChooser({ value, onPick, emoji }: { value: string; onPick: (c: AvatarChoice) => void; emoji?: boolean }) {
+export function AvatarChooser({ value, onPick, emoji, character = 'whale' }: { value: string; onPick: (c: AvatarChoice) => void; emoji?: boolean; character?: 'whale' | 'hakimi' }) {
   const [list, setList] = useState<AvatarOption[] | null>(null)
   const [err, setErr] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [own, setOwn] = useState('')
   const fileIn = useRef<HTMLInputElement>(null)
-  useEffect(() => { api.avatars().then(setList).catch(e => { setErr(errText(e)); setList([]) }) }, [])
+  useEffect(() => {
+    let stale = false
+    setList(null)
+    setErr('')
+    api.avatars(character).then(d => { if (!stale) setList(d) }).catch(e => { if (!stale) { setErr(errText(e)); setList([]) } })
+    return () => { stale = true }
+  }, [character])
 
   if (file) return <Cropper file={file} onCancel={() => setFile(null)} onDone={c => { setFile(null); onPick(c) }} />
   const pics = list ?? []
-  const same = (p: AvatarOption) => p.url === value || (p.id === 'classic' && value === '/art/avatar.webp') // the first-round default
+  const same = (p: AvatarOption) => p.url === value || (p.id === 'classic' && (value === '/art/avatar.webp' || value === '/art/hakimi/avatar.webp'))
   const current = isUrl(value) && list && !pics.some(same) ? value : ''
   return (
     <div>
@@ -30,7 +36,7 @@ export function AvatarChooser({ value, onPick, emoji }: { value: string; onPick:
         {err && <p className="hint">{err}</p>}
         <div className="av-grid" role="radiogroup" aria-label={t('头像')}>
           {current && <AvOpt url={current} name={t('现在用的')} on onClick={() => {}} />}
-          {pics.map(p => <AvOpt key={p.id} url={p.url} name={p.name} on={same(p)} onClick={() => onPick({ id: p.id, url: p.url })} />)}
+          {pics.map(p => <AvOpt key={p.id} url={p.url} name={p.name} on={same(p)} onClick={() => onPick({ id: p.id, url: p.url, character })} />)}
           <button type="button" className="av-upload" onClick={() => fileIn.current?.click()}>
             <span style={{ display: 'grid', justifyItems: 'center', gap: 2 }}><Icon name="upload" size={22} />{t('自己的图')}</span>
           </button>
@@ -128,9 +134,9 @@ function Cropper({ file, onCancel, onDone }: { file: File; onCancel: () => void;
   )
 }
 
-export async function applyAvatar(c: AvatarChoice) {
-  const body = 'id' in c ? { id: c.id } : 'fileId' in c ? { fileId: c.fileId } : { emoji: c.emoji }
-  setProfile(await api.setAvatar(body))
+export async function applyAvatar(c: AvatarChoice, pet?: string) {
+  const body = 'id' in c ? { id: c.id, ...(c.character ? { character: c.character } : {}) } : 'fileId' in c ? { fileId: c.fileId } : { emoji: c.emoji }
+  setProfile(await api.setAvatar(body, pet))
 }
 
 export function AvatarDialog() {
@@ -138,10 +144,11 @@ export function AvatarDialog() {
   const profile = useStore(s => s.profile)
   if (!open || !profile) return null
   const close = () => set({ avatarPicker: false })
-  const value = profile.avatar || '/art/avatar.webp'
+  const character = isHakimi(profile) ? 'hakimi' : 'whale'
+  const value = profile.avatar || (character === 'hakimi' ? '/art/hakimi/avatar.webp' : '/art/avatar.webp')
   return (
     <Dialog title={t('给{name}换个头像', { name: profile.name })} onClose={close} wide actions={<button type="button" className="btn" onClick={close}>{t('关掉')}</button>}>
-      <AvatarChooser value={value} emoji={!isUrl(value)} onPick={async c => {
+      <AvatarChooser value={value} character={character} emoji={!isUrl(value)} onPick={async c => {
         try { await applyAvatar(c); toast(t('头像换好了')); close() } catch (e) { toast(errText(e), 'error') }
       }} />
     </Dialog>

@@ -35,6 +35,27 @@ const SITES: (Site & { host: RegExp })[] = [
   { ...DOUYIN, host: /(^|\.)douyin\.com$/ },
   { id: 'bilibili', name: tk('B站'), url: 'https://www.bilibili.com/', host: /(^|\.)bilibili\.com$/, tips: tk('B站首页是视频格子，点进去看，看完返回。没登录也能看，偶尔有登录提示，关掉就行。') },
   { id: 'tieba', name: tk('贴吧'), url: 'https://tieba.baidu.com/', host: /(^|\.)tieba\.baidu\.com$/, tips: tk('贴吧：帖子列表点进去看楼层，滚轮往下翻。百度常常先出「安全验证」，那个得{U}来。') },
+  {
+    id: 'youtube',
+    name: tk('YouTube'),
+    url: 'https://www.youtube.com/',
+    host: /(^|\.)(youtube\.com|youtu\.be)$/,
+    tips: tk('YouTube 首页是视频格子，左边栏还有 Shorts 短视频；点进视频就可以看，空格暂停，看完返回。有广告出现「Skip」/「跳过广告」可以点掉，Cookie 或登录提示直接关掉就行；别未经同意点赞、订阅或评论。'),
+  },
+  {
+    id: 'x',
+    name: tk('X'),
+    url: 'https://x.com/',
+    host: /(^|\.)(x|twitter)\.com$/,
+    tips: tk('X（Twitter）：滚轮往下刷时间线帖子和长串讨论，点进帖子可以看回复，看完返回。如果弹出登录墙看不了，就让{U}在你的浏览器窗口里登录一下。别乱按字母快捷键（L 点赞、T 转发、R 回复）。'),
+  },
+  {
+    id: 'instagram',
+    name: tk('Instagram'),
+    url: 'https://www.instagram.com/',
+    host: /(^|\.)instagram\.com$/,
+    tips: tk('Instagram：滚轮刷动态或看 Reels，点帖子或左右箭头可以翻看多图。出现「Not Now」或通知弹窗直接关掉；如果弹登录墙，就让{U}登录一下。未经同意绝不点赞、关注、评论或发私信。'),
+  },
 ]
 
 export const siteName = (s: Site, lang: Lang) => tFor(lang, s.name)
@@ -54,7 +75,8 @@ export function siteFor(kind: Activity['kind'], url?: string): Site {
 // Not bare 验证码: douyin's login box says 「验证码登录」.
 const CAPTCHA = /安全验证|请完成(下列|下方)?验证|拖动.{0,10}(滑块|拼图)|完成.{0,4}拼图|人机验证|滑动验证|captcha|verifycenter|are you a robot|verify you are human/i
 // Not 「登录后可发布弹幕」: that line is always under a douyin video.
-const LOGIN_WALL = /登录后(免费畅享|查看更多|才能|继续)|扫码登录|请先登录|login to continue|sign in to continue/i
+// Not bare "Sign in": YouTube always shows a header "Sign in" button.
+const LOGIN_WALL = /登录后(免费畅享|查看更多|才能|继续)|扫码登录|请先登录|log ?in to continue|sign in to continue|sign in to x\b|log in to x\b|don['’]t miss what['’]s happening|log in to instagram|sign up to see photos and videos/i
 
 export function detectCaptcha(text: string, title = ''): boolean {
   return CAPTCHA.test(title) || CAPTCHA.test(text)

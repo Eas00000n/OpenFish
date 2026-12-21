@@ -5,7 +5,7 @@ import { Icon } from '../icons.tsx'
 import { GoMenu } from './Activity.tsx'
 import { Avatar } from './Avatar.tsx'
 import { onBack } from '../back.ts'
-import { coarsePointer, isWhale, petName, prepareImage, STICKERS, stickerUrl } from '../util.ts'
+import { coarsePointer, isHakimi, isWhale, petName, prepareImage, STICKERS, stickerUrl } from '../util.ts'
 import { t } from '../i18n.ts'
 import { CareTray } from './room/CareTray.tsx'
 import './r4.css'
@@ -54,7 +54,7 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
   const [feed, setFeed] = useState(false) // 喂她: the food and gift tray (one-to-one chats only)
   const [mention, setMention] = useState<{ start: number; q: string; i: number } | null>(null)
   const narrow = useNarrow()
-  const whale = room || isWhale(profile)
+  const hasStickers = room || isWhale(profile) || isHakimi(profile)
   const ta = useRef<HTMLTextAreaElement>(null)
   const fileIn = useRef<HTMLInputElement>(null)
   const camIn = useRef<HTMLInputElement>(null)
@@ -169,10 +169,10 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
       )}
       {stickers && (
         <div className="popover" role="dialog" aria-label={t('选一个表情')}>
-          <div className={'sticker-grid' + (whale ? '' : ' words')}>
+          <div className={'sticker-grid' + (hasStickers ? '' : ' words')}>
             {STICKERS.map(([id, label]) => (
               <button type="button" key={id} className="sticker-btn" onClick={() => sendSticker(id, label)} aria-label={t(label)}>
-                {whale && <img src={stickerUrl(id)} alt="" width={64} height={64} loading="lazy" />}
+                {hasStickers && <img src={stickerUrl(id, profile)} alt="" width={64} height={64} loading="lazy" />}
                 <span>{t(label)}</span>
               </button>
             ))}

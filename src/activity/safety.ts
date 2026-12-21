@@ -26,7 +26,7 @@ const short = (s?: string) => (s ?? '').replace(/\s+/g, ' ').trim()
 // Bare icons say nothing about what they do (on douyin the like heart is an unlabeled svg); the video itself is fine to click.
 const ICONISH = /^(svg|path|use|g|img|i|span|button|a|input|axbutton|axlink|axcheckbox|axmenuitem|axradiobutton|axgroup|axunknown)$/i
 const PLAIN = /^(video|canvas|axwebarea|axscrollarea)$/i
-export const POPUP_TEXT = /默认首页设置|cookie|隐私政策|下载客户端|打开App|开启通知|我知道了/i
+export const POPUP_TEXT = /默认首页设置|cookie|隐私政策|下载客户端|打开App|开启通知|我知道了|跳过广告|not now|accept all|reject all|turn on notifications|open in app|skip ad/i
 
 /**
  * Judges the element under a click. null = the driver could not tell: fail closed.

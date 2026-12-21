@@ -18,7 +18,7 @@ export function stage2Tools(app: App): Tool[] {
   const desk = desktopSupported()
   const startActivity: Tool = {
     name: 'start_activity',
-    description: '开始一段比较长的电脑活动，在你自己的浏览器窗口里慢慢看，边看边在聊天里随口说感受：douyin 是刷抖音，browse 是逛一个网站（给 url，比如 B站、贴吧）' + (desk ? '，desktop 是用主人的电脑屏幕（要主人在设置里打开并同意）' : '') + '。开始后你会自己看、自己说，不用再调用别的工具。',
+    description: '开始一段比较长的电脑活动，在你自己的浏览器窗口里慢慢看，边看边在聊天里随口说感受：douyin 是刷抖音，browse 是逛一个网站（给 url，比如 B站、贴吧、YouTube、X、Instagram）' + (desk ? '，desktop 是用主人的电脑屏幕（要主人在设置里打开并同意）' : '') + '。开始后你会自己看、自己说，不用再调用别的工具。',
     parameters: {
       type: 'object',
       properties: {

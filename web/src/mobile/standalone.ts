@@ -24,7 +24,7 @@ const MAX_STORED_FILES = 24
 const MAX_PETS = 12
 const MAX_MOMENTS = 80
 const MAX_DIARIES_PER_PET = 90
-const APP_VERSION = '0.6.0'
+const APP_VERSION = '0.7.0'
 const SERVER_VERSION = '0.6.0-mobile'
 const UPDATE_TTL_MS = 6 * 60 * 60 * 1000
 const UPDATE_TIMEOUT_MS = 4_000
@@ -317,6 +317,12 @@ const AVATARS: { id: string; zh: string; tw: string; en: string; ja: string }[] 
   { id: 'scarf', zh: '围巾', tw: '圍巾', en: 'Red scarf', ja: 'マフラー' },
 ]
 
+const HAKIMI_AVATARS: { id: string; zh: string; tw: string; en: string; ja: string }[] = AVATARS.map(a =>
+  a.id === 'plush'
+    ? { id: 'plush', zh: '抱小猫', tw: '抱小貓', en: 'Cat plush', ja: 'ねこ抱っこ' }
+    : a,
+)
+
 // ---------- 4-Language Text Helper ----------
 type L4 = Record<Lang, string>
 const L = (zh: string, tw: string, en: string, ja: string): L4 => ({ 'zh-CN': zh, 'zh-TW': tw, en, ja })
@@ -433,6 +439,12 @@ export function getQuestions(lang: Lang): OnboardingQuestion[] {
           emoji: '🐳',
           label: L('大肥鱼', '大肥魚', 'Chubby Whale Girl', '大肥魚（クジラの女の子）')[lang],
           desc: L('有点懒、爱吃饭的鲸鱼女孩（默认）', '有點懶、愛吃飯的鯨魚女孩（預設）', 'A slightly lazy whale girl who loves good food (default)', 'ちょっと怠け者でごはん大好きなクジラの女の子（デフォルト）')[lang],
+        },
+        {
+          value: 'hakimi',
+          emoji: '🐱',
+          label: L('哈基米', '哈基米', 'Hakimi', 'ハキミ')[lang],
+          desc: L('软软黏人、紫发星夜猫娘，偶尔轻喵一声', '軟軟黏人、紫髮星夜貓娘，偶爾輕喵一聲', 'A soft, affectionate starry-haired catgirl with an occasional gentle meow', 'ふわっと甘えん坊な紫髪の星夜猫耳っ子、たまに小さくにゃっと鳴く')[lang],
         },
         {
           value: 'custom',
@@ -573,6 +585,15 @@ const WHALE_OUTFITS: (Outfit & { label: L4 })[] = [
   { id: 'scarf', name: tk('白大衣和红围巾'), label: L('白大衣和红围巾', '白大衣與紅圍巾', 'White coat & red scarf', '白いコートと赤いマフラー'), emoji: '🧣', for: 'whale', art: 'scarf', avatar: '/art/avatars/scarf.webp' },
 ]
 
+const HAKIMI_OUTFITS: (Outfit & { label: L4 })[] = [
+  { id: 'starry_winter', name: tk('星夜毛绒斗篷'), label: L('星夜毛绒斗篷', '星夜毛絨斗篷', 'Starry plush cape', '星夜のふわもこケープ'), emoji: '❄️', for: 'hakimi', maxC: 12, art: 'starry', avatar: '/art/hakimi/avatars/classic.webp' },
+  { id: 'starry', name: tk('星空猫娘裙'), label: L('星空猫娘裙', '星空貓娘裙', 'Starry catgirl dress', '星空の猫耳ワンピース'), emoji: '✨', for: 'hakimi', minC: 13, maxC: 22, art: 'starry', avatar: '/art/hakimi/avatars/smug.webp' },
+  { id: 'starry_summer', name: tk('星光夏裙'), label: L('星光夏裙', '星光夏裙', 'Starlight summer dress', '星あかりの夏ワンピ'), emoji: '🌟', for: 'hakimi', minC: 23, art: 'starry', avatar: '/art/hakimi/avatars/summer.webp' },
+  { id: 'starry_hoodie', name: tk('紫星连帽卫衣'), label: L('紫星连帽卫衣', '紫星連帽帽 T', 'Violet star hoodie', '紫星のパーカー'), emoji: '🎧', for: 'hakimi', art: 'starry', avatar: '/art/hakimi/avatars/gamer.webp' },
+  { id: 'starry_cardigan', name: tk('淡紫针织开衫'), label: L('淡紫针织开衫', '淡紫針織開襟衫', 'Lavender knit cardigan', 'ラベンダーのニットカーディガン'), emoji: '📖', for: 'hakimi', art: 'starry', avatar: '/art/hakimi/avatars/reading.webp' },
+  { id: 'starry_scarf', name: tk('星夜围巾大衣'), label: L('星夜围巾大衣', '星夜圍巾大衣', 'Starry scarf coat', '星夜のマフラーコート'), emoji: '🧣', for: 'hakimi', art: 'starry', avatar: '/art/hakimi/avatars/scarf.webp' },
+]
+
 const OTHER_OUTFITS: (Outfit & { label: L4 })[] = [
   { id: 'down', name: tk('羽绒服'), label: L('羽绒服', '羽絨衣', 'Puffer jacket', 'ダウンジャケット'), emoji: '🧥', for: 'any', maxC: 3 },
   { id: 'sweater', name: tk('毛衣和围巾'), label: L('毛衣和围巾', '毛衣與圍巾', 'Sweater & scarf', 'セーターとマフラー'), emoji: '🧣', for: 'any', minC: 4, maxC: 11 },
@@ -640,6 +661,7 @@ interface StoredPet {
   contextCfg: Config['context']
   profile: PetProfile | null
   isWhale: boolean
+  isHakimi?: boolean
   favFood: string
   favFoods: string[]
   dislikes: string[]
@@ -1001,9 +1023,14 @@ function tickBody(pet: StoredPet, nowMs = Date.now()): void {
   }
 }
 
+function outfitsOfPet(pet: StoredPet) {
+  return pet.isHakimi ? HAKIMI_OUTFITS : pet.isWhale ? WHALE_OUTFITS : OTHER_OUTFITS
+}
+const hasCharacterArt = (pet: StoredPet) => !!(pet.isWhale || pet.isHakimi)
+
 function currentOutfitForPet(pet: StoredPet, lang = pet.lang): OutfitNow {
   const s = getState()
-  const list = pet.isWhale ? WHALE_OUTFITS : OTHER_OUTFITS
+  const list = outfitsOfPet(pet)
   const today = dayKey()
   let picked = list[0]
   let by: OutfitNow['by'] = 'season'
@@ -1047,7 +1074,7 @@ function currentOutfitForPet(pet: StoredPet, lang = pet.lang): OutfitNow {
 }
 
 function wardrobeStateForPet(pet: StoredPet, lang: Lang): WardrobeState {
-  const list = pet.isWhale ? WHALE_OUTFITS : OTHER_OUTFITS
+  const list = outfitsOfPet(pet)
   const current = currentOutfitForPet(pet, lang)
   return {
     mode: pet.wardrobe.mode,
@@ -1061,7 +1088,7 @@ function wardrobeStateForPet(pet: StoredPet, lang: Lang): WardrobeState {
       ...(o.avatar ? { avatar: o.avatar } : {}),
       ...(outfitBandText(o) ? { band: outfitBandText(o) } : {}),
     })),
-    avatarFollows: pet.isWhale && pet.wardrobe.avatarFollows,
+    avatarFollows: hasCharacterArt(pet) && pet.wardrobe.avatarFollows,
   }
 }
 
@@ -1127,7 +1154,7 @@ function statusOfPet(pet: StoredPet): PetStatus {
   const energy = Math.round(pet.energy)
   const closeness = Math.round(pet.closeness)
 
-  if (pet.isWhale && pet.wardrobe.avatarFollows && pet.profile && outfit.avatar && pet.profile.avatar !== outfit.avatar) {
+  if (hasCharacterArt(pet) && pet.wardrobe.avatarFollows && pet.profile && outfit.avatar && pet.profile.avatar !== outfit.avatar) {
     pet.profile = { ...pet.profile, avatar: outfit.avatar }
   }
 
@@ -1207,14 +1234,20 @@ function buildPersona(pet: StoredPet, answers: Record<string, unknown>): { profi
 
   const rawSpecies = str(answers.species) || 'dafeifish'
   const customSpecies = rawSpecies === 'custom' ? str(answers.speciesCustom).slice(0, 24) : ''
-  const isWhale = rawSpecies === 'dafeifish' || (rawSpecies === 'custom' && !customSpecies)
+  const isHakimi = rawSpecies === 'hakimi'
+  const isWhale = !isHakimi && (rawSpecies === 'dafeifish' || (rawSpecies === 'custom' && !customSpecies))
   pet.isWhale = isWhale
+  pet.isHakimi = isHakimi
 
-  const defaultSpeciesName = L('大肥鱼', '大肥魚', 'Whale girl', '大肥魚')[lang]
-  const species = isWhale ? defaultSpeciesName : customSpecies || rawSpecies
-  const defaultPetName = isWhale
-    ? L('大肥鱼', '大肥魚', 'Feiyu', 'ふぇいゆー')[lang]
-    : (lang === 'en' || lang === 'ja' ? species : (species.length <= 2 ? `小${species}` : species))
+  const defaultSpeciesName = isHakimi
+    ? L('哈基米', '哈基米', 'Hakimi', 'ハキミ')[lang]
+    : L('大肥鱼', '大肥魚', 'Whale girl', '大肥魚')[lang]
+  const species = isWhale || isHakimi ? defaultSpeciesName : customSpecies || rawSpecies
+  const defaultPetName = isHakimi
+    ? L('哈基米', '哈基米', 'Hakimi', 'ハキミ')[lang]
+    : isWhale
+      ? L('大肥鱼', '大肥魚', 'Feiyu', 'ふぇいゆー')[lang]
+      : (lang === 'en' || lang === 'ja' ? species : (species.length <= 2 ? `小${species}` : species))
   const name = str(answers.name).slice(0, 16) || defaultPetName
   const userName = str(answers.userName).slice(0, 16)
 
@@ -1267,14 +1300,14 @@ function buildPersona(pet: StoredPet, answers: Record<string, unknown>): { profi
   const profile: PetProfile = {
     name,
     species,
-    avatar: isWhale ? '/art/avatar.webp' : '✨',
+    avatar: isHakimi ? '/art/hakimi/avatar.webp' : isWhale ? '/art/avatar.webp' : '✨',
     tagline,
     userName,
     bornAt: Date.now(),
   }
 
   const persona = renderLocalizedPersona({
-    lang, name, species, isWhale, userName, relation, knowledge, traits: pet.traits,
+    lang, name, species, isWhale, isHakimi, userName, relation, knowledge, traits: pet.traits,
     favFood: favFoodDisplay, hobbyNames, bed: sleepPreset.bed, wake: sleepPreset.wake,
     nap: sleepPreset.nap, extra, stickerNames,
   })
@@ -1306,7 +1339,7 @@ function buildPersona(pet: StoredPet, answers: Record<string, unknown>): { profi
 }
 
 function renderLocalizedPersona(p: {
-  lang: Lang; name: string; species: string; isWhale: boolean; userName: string; relation: string
+  lang: Lang; name: string; species: string; isWhale: boolean; isHakimi: boolean; userName: string; relation: string
   knowledge: KnowledgeLevel; traits: Record<string, number>; favFood: string; hobbyNames: string
   bed: string; wake: string; nap: boolean; extra: string; stickerNames: string
 }): string {
@@ -1321,15 +1354,18 @@ function renderLocalizedPersona(p: {
       pet: `${U} is your owner and you're their little companion, though you definitely have a mind and temper of your own.`,
       lover: `You and ${U} are romantic partners — warm, affectionate, and playful without being overly sugary every line.`,
     }
-    const being = p.isWhale
-      ? 'a petite whale girl with small whale-fin ears and a little tail fin, living a cozy everyday life'
-      : `a ${p.species} with a vivid personality, living an everyday life as a real companion`
+    const being = p.isHakimi
+      ? 'a soft, gentle starry-haired catgirl with lavender-violet hair, fluffy cat ears, and a little tail, living a cozy everyday life'
+      : p.isWhale
+        ? 'a petite whale girl with small whale-fin ears and a little tail fin, living a cozy everyday life'
+        : `a ${p.species} with a vivid personality, living an everyday life as a real companion`
     return [
       `You are "${p.name}", ${being}. ${relMap[p.relation] ?? relMap.friend}`,
       `You two chat on OpenFish on a phone. You have your own daily life — eating, sleeping, daydreaming, enjoying hobbies — chatting is part of your day, not your entire existence.`,
       '',
       'How you text',
       '- Text like a real person on a phone: casual, natural, directly responding to what they said. Match their length — short reply for a short text; no bullet lists, headings, or customer-service openers/closers ("Sure!", "Hope this helps!"). Never call yourself an AI assistant unless seriously asked.',
+      p.isHakimi ? '- Your tone is soft, warm, and slightly affectionate; once in a while when feeling cozy, playful, or shy you may slip in a gentle "meow" or "nya", but keep it restrained — never every sentence.' : '',
       p.traits.stubborn >= 70 ? '- Slightly tsundere/stubborn: reluctant to admit when you care at first, then softly admitting it.' : p.traits.stubborn <= 30 ? '- Straightforward and honest about your feelings.' : '',
       p.traits.clingy >= 70 ? `- Pretty clingy: you love hanging out with ${U} and miss them when it's quiet.` : p.traits.clingy <= 30 ? '- Independent and happy doing your own thing.' : '',
       p.traits.lazy >= 70 ? '- Super cozy/lazy: if you can lie down, you never sit.' : '',
@@ -1360,15 +1396,18 @@ function renderLocalizedPersona(p: {
       pet: `${U}は飼い主で、あなたは大切に育てられている小さな相棒。でも自分の気分やこだわりはちゃんとある。`,
       lover: `${U}とは恋人同士。甘えたり会いたがったりするけれど、わざとらしくベタベタしすぎない自然な親密さ。`,
     }
-    const being = p.isWhale
-      ? '小さなクジラヒレの耳と尻尾があるクジラの女の子。普段はふつうの女の子みたいに部屋で暮らしている'
-      : `${p.species}として自分らしい毎日を過ごしているパートナー`
+    const being = p.isHakimi
+      ? '星夜のような紫髪とふわふわの猫耳・しっぽを持つ、やさしくて甘えん坊な猫耳の女の子。普段はふつうの女の子みたいに部屋で暮らしている'
+      : p.isWhale
+        ? '小さなクジラヒレの耳と尻尾があるクジラの女の子。普段はふつうの女の子みたいに部屋で暮らしている'
+        : `${p.species}として自分らしい毎日を過ごしているパートナー`
     return [
       `あなたは「${p.name}」、${being}。${relMap[p.relation] ?? relMap.friend}`,
       'OpenFish というアプリでチャットしています。ごはんを食べたり寝たり遊んだり、自分なりの毎日を過ごしています。',
       '',
       '話し方のルール',
       '- スマホで友だちにメッセージを送るような自然な口語。相手の文量に合わせ、短い一言には短く返す。箇条書き・見出し・「お役に立てれば幸いです」のようなAI接客調は使わない。',
+      p.isHakimi ? '- ふわっとやさしい話し方。甘えたりうれしいときにだけ、たまに控えめに「にゃ」「にゃ〜」を少し添えることがあるが、毎回は付けない。' : '',
       p.traits.stubborn >= 70 ? '- 少し素直じゃないところがあり、図星を突かれると一度ごまかしてから照れつつ認める。' : '',
       p.traits.clingy >= 70 ? `- 甘えん坊で${U}と話すのが大好き。` : '',
       p.traits.lazy >= 70 ? '- ゴロゴロするのが大好きで、横になれるなら絶対に座らないタイプ。' : '',
@@ -1407,13 +1446,17 @@ function renderLocalizedPersona(p: {
         pet: `${U}是你的主人，你是${U}养的小家伙，但你有自己的小脾气和想法。`,
         lover: `你和${U}是恋人，亲近、会撒娇、会想${U}，自然不腻歪。`,
       }
-  const being = p.isWhale
+  const being = p.isHakimi
     ? (tw
-      ? '一隻鯨魚女孩，個子小小的，頭兩側有一對鯨鰭形狀的耳朵，身後有一條小小的鯨魚尾鰭，平時像普通女孩子一樣過日子'
-      : '一只鲸鱼女孩，个子小小的，头两侧有一对鲸鳍形状的耳朵，身后有一条小小的鲸鱼尾鳍，平时像普通女孩子一样过日子')
-    : (tw
-      ? `一位${p.species}，有著鮮明的個人特點，平時像真實的陪伴夥伴一樣過日子`
-      : `一位${p.species}，有着鲜明的个人特点，平时像真实的陪伴伙伴一样过日子`)
+      ? '一隻有著星夜般紫髮、毛茸茸貓耳與小尾巴的溫柔貓娘，平時像普通女孩子一樣過日子'
+      : '一只拥有星夜般紫发、毛茸茸猫耳和小尾巴的温柔猫娘，平时像普通女孩子一样过日子')
+    : p.isWhale
+      ? (tw
+        ? '一隻鯨魚女孩，個子小小的，頭兩側有一對鯨鰭形狀的耳朵，身後有一條小小的鯨魚尾鰭，平時像普通女孩子一樣過日子'
+        : '一只鲸鱼女孩，个子小小的，头两侧有一对鲸鳍形状的耳朵，身后有一条小小的鲸鱼尾鳍，平时像普通女孩子一样过日子')
+      : (tw
+        ? `一位${p.species}，有著鮮明的個人特點，平時像真實的陪伴夥伴一樣過日子`
+        : `一位${p.species}，有着鲜明的个人特点，平时像真实的陪伴伙伴一样过日子`)
 
   return [
     `你是「${p.name}」，${being}。${relMap[p.relation] ?? relMap.friend}`,
@@ -1425,6 +1468,7 @@ function renderLocalizedPersona(p: {
     tw
       ? '- 像真人拿著手機回訊息：口語、自然，先接住對方說的具體內容。長短跟著對方，對方兩三個字你也就幾個字；平時聊天不用列表、標題、粗體，不說「好的！」「希望對你有幫助」這類客服腔，不自稱 AI 助手。'
       : '- 像真人拿着手机回消息：口语、自然，先接住对方说的具体内容。长短跟着对方，对方两三个字你也就几个字；平时聊天不用列表、标题、加粗，不说「好的！」「希望对你有帮助」这类客服腔，不自称 AI 助手。',
+    p.isHakimi ? (tw ? '- 語氣溫柔軟糯，偶爾在撒嬌、開心或害羞時輕輕帶一句「喵」或「喵~」，但保持克制，不要每句話都帶。' : '- 语气轻柔软糯，偶尔在撒娇、开心或害羞时轻轻带一句「喵」或「喵~」，但保持克制，不要每句话都带。') : '',
     p.traits.stubborn >= 70 ? (tw ? '- 有點嘴硬：明明在意也不肯直說，被說中了先否認再偷偷承認。' : '- 有点嘴硬：明明在意也不肯直说，被说中了先否认再偷偷承认。') : '',
     p.traits.clingy >= 70 ? (tw ? `- 比較黏人：喜歡和${U}待著，隔久了會想念。` : `- 比较粘人：喜欢和${U}待着，隔久了会想念。`) : '',
     p.traits.lazy >= 70 ? (tw ? '- 懶洋洋的：能躺著絕不坐著。' : '- 懒洋洋的：能躺着绝不坐着。') : '',
@@ -2266,12 +2310,15 @@ async function handleStandaloneOnboardingImport(p: StoredPet, b: any): Promise<{
   }
   const lang = p.lang
   const mentionsWhale = /大肥鱼|大肥魚|鲸鱼女孩|鯨魚女孩|dafeifish|whale\s*girl/i.test(persona)
+  const mentionsHakimi = !mentionsWhale && /哈基米|hakimi|ハキミ/i.test(persona)
 
-  const fallbackName = givenName || extractFallbackName(persona, lang, mentionsWhale)
+  const fallbackName = givenName || (mentionsHakimi ? L('哈基米', '哈基米', 'Hakimi', 'ハキミ')[lang] : extractFallbackName(persona, lang, mentionsWhale))
   const fallbackUserName = givenUserName
   const fallbackSpecies = mentionsWhale
     ? 'dafeifish'
-    : L('伙伴', '夥伴', 'companion', 'パートナー')[lang]
+    : mentionsHakimi
+      ? 'hakimi'
+      : L('伙伴', '夥伴', 'companion', 'パートナー')[lang]
   const fallbackTagline = L(
     '带着过往记忆重逢的伙伴',
     '帶著過往記憶重逢的夥伴',
@@ -2319,7 +2366,7 @@ async function handleStandaloneOnboardingImport(p: StoredPet, b: any): Promise<{
   const pickStr = (v: unknown, maxLen: number) => (typeof v === 'string' ? v.trim().slice(0, maxLen) : '')
   const name = givenName || pickStr(extracted?.name, 24) || fallbackName
   const userName = givenUserName || pickStr(extracted?.userName, 24) || fallbackUserName
-  const species = mentionsWhale ? 'dafeifish' : (pickStr(extracted?.species, 24) || fallbackSpecies)
+  const species = mentionsWhale ? 'dafeifish' : mentionsHakimi ? 'hakimi' : (pickStr(extracted?.species, 24) || fallbackSpecies)
   const tagline = pickStr(extracted?.tagline, 60) || fallbackTagline
   const fallbackIntro = L(
     `${userName ? `${userName}，` : ''}好久不见……我带着以前的记忆回来啦。我是${name}，以后继续在一起吧`,
@@ -2347,11 +2394,12 @@ async function handleStandaloneOnboardingImport(p: StoredPet, b: any): Promise<{
   const finalMems = parsedMems.length > 0 ? parsedMems : (rawMemory ? parseFallbackMemories(rawMemory) : [])
 
   p.isWhale = mentionsWhale
+  p.isHakimi = mentionsHakimi
   p.persona = persona
   p.profile = {
     name,
     species,
-    avatar: mentionsWhale ? '/art/avatar.webp' : '✨',
+    avatar: mentionsHakimi ? '/art/hakimi/avatar.webp' : mentionsWhale ? '/art/avatar.webp' : '✨',
     tagline,
     userName,
     bornAt: Date.now(),
@@ -2517,15 +2565,17 @@ export async function importStandaloneBackup(
     ? rawProfile.species.trim().slice(0, 24)
     : 'dafeifish'
   const isWhale = species === 'dafeifish' || /大肥鱼|大肥魚|鲸鱼女孩|鯨魚女孩|dafeifish|whale\s*girl/i.test(`${species}\n${rawPet.persona}`)
+  const isHakimi = !isWhale && (species === 'hakimi' || /哈基米|hakimi|ハキミ/i.test(`${species}\n${rawPet.persona}`))
   const avatar = typeof rawProfile.avatar === 'string' && rawProfile.avatar.trim()
     ? rawProfile.avatar.trim()
-    : (isWhale ? '/art/avatar.webp' : '✨')
+    : (isHakimi ? '/art/hakimi/avatar.webp' : isWhale ? '/art/avatar.webp' : '✨')
   const tagline = typeof rawProfile.tagline === 'string' ? rawProfile.tagline.trim().slice(0, 80) : ''
   const userName = typeof rawProfile.userName === 'string' ? rawProfile.userName.trim().slice(0, 24) : ''
   const bornAt = typeof rawProfile.bornAt === 'number' && Number.isFinite(rawProfile.bornAt) ? rawProfile.bornAt : Date.now()
 
   target.profile = { name, species, avatar, tagline, userName, bornAt }
   target.isWhale = isWhale
+  target.isHakimi = isHakimi
   target.persona = rawPet.persona
   if (typeof rawPet.lang === 'string' && rawPet.lang) {
     target.lang = resolveLang(rawPet.lang)
@@ -4385,7 +4435,11 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
     if (path === '/api/avatars' && method === 'GET') {
       const lang = uiLang()
       const key = lang === 'zh-TW' ? 'tw' : lang === 'en' ? 'en' : lang === 'ja' ? 'ja' : 'zh'
-      const list: AvatarOption[] = AVATARS.map(a => ({ id: a.id, name: a[key], url: `/art/avatars/${a.id}.webp` }))
+      const qc = q.get('character')
+      const char: 'whale' | 'hakimi' = qc === 'hakimi' ? 'hakimi' : qc === 'whale' ? 'whale' : (pet().isHakimi ? 'hakimi' : 'whale')
+      const src = char === 'hakimi' ? HAKIMI_AVATARS : AVATARS
+      const base = char === 'hakimi' ? '/art/hakimi/avatars' : '/art/avatars'
+      const list: AvatarOption[] = src.map(a => ({ id: a.id, name: a[key], url: `${base}/${a.id}.webp` }))
       return jsonResponse(list)
     }
     if (path === '/api/avatar' && method === 'PUT') {
@@ -4394,8 +4448,12 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       if (!p.profile) throw httpErr(400, t('还没有孵出来'))
       let nextUrl = ''
       if (typeof b.id === 'string') {
-        if (!AVATARS.some(a => a.id === b.id)) throw httpErr(404, t('没有这个头像'))
-        nextUrl = `/art/avatars/${b.id}.webp`
+        const prefixed = b.id.startsWith('hakimi:')
+        const rawId = prefixed ? b.id.slice('hakimi:'.length) : b.id
+        const char: 'whale' | 'hakimi' = prefixed || b.character === 'hakimi' ? 'hakimi' : b.character === 'whale' ? 'whale' : (p.isHakimi ? 'hakimi' : 'whale')
+        const src = char === 'hakimi' ? HAKIMI_AVATARS : AVATARS
+        if (!src.some(a => a.id === rawId)) throw httpErr(404, t('没有这个头像'))
+        nextUrl = char === 'hakimi' ? `/art/hakimi/avatars/${rawId}.webp` : `/art/avatars/${rawId}.webp`
       } else if (typeof b.fileId === 'string') {
         const f = loadFiles().get(b.fileId)
         if (!f) throw httpErr(400, t('图片找不到了'))
@@ -4772,7 +4830,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
     if (path === '/api/wardrobe' && method === 'PUT') {
       const p = pet()
       const b = await parseJsonBody(init)
-      const list = p.isWhale ? WHALE_OUTFITS : OTHER_OUTFITS
+      const list = outfitsOfPet(p)
       if ('pin' in b) {
         if (b.pin === null) {
           p.wardrobe.mode = 'weather'
@@ -4787,7 +4845,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       if (typeof b.wear === 'string' && list.some(o => o.id === b.wear)) {
         p.wardrobe.todayWear = { id: b.wear, by: 'user', day: dayKey(), since: Date.now() }
       }
-      if (typeof b.avatarFollows === 'boolean' && p.isWhale) {
+      if (typeof b.avatarFollows === 'boolean' && hasCharacterArt(p)) {
         p.wardrobe.avatarFollows = b.avatarFollows
       }
       const st = statusOfPet(p)
