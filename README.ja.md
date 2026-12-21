@@ -258,6 +258,12 @@ OpenFish 本体は無料ですが、彼女が考えて話すための AI モデ�
 
 使用量を知りたいとき：左の「統計」で日別のトークン数を確認できます。実際の金額は DeepSeek 側の請求画面で確認してください。
 
+### Magpie でモデルを管理する（任意）
+
+ローカルのモデルゲートウェイ兼ルーター [Magpie](https://github.com/yetone/magpie) に OpenFish のモデル設定を任せることもできます。Magpie にコミュニティプラグイン [`agent-openfish`](https://github.com/magpie-community/plugins/tree/main/packages/agent-openfish)（[`magpie-community/plugins`](https://github.com/magpie-community/plugins) リポジトリ）を追加すると、OpenFish を検出して直接設定できるようになります。
+
+プラグインは `~/.openfish/config.json` を検出し、OpenFish のプロバイダーを「カスタム（OpenAI互換API）」に設定します。URL は `http://127.0.0.1:3425/v1`、API キーは `magpie-openfish` で、メインモデルとバックグラウンドモデルは Magpie で選んだモデルまたはルーティンググループになります。Magpie はローカルで動かしたままにし、モデルを切り替えたあとは OpenFish を再起動してください。すると OpenFish は Magpie 経由でモデルにリクエストを送るようになります。
+
 ### ふだんの使い方
 
 - **ウィンドウを閉じても彼女は起きています。** バックグラウンドで過ごしていて、時間になると声をかけてくれます。Mac は画面右上メニューバーのクジラ、Windows は右下タスクトレイのクジラ（`^` の中に隠れていることもあります）から再表示できます。クジラのメニュー（Windows は右クリック）では「向こうからのメッセージを一時停止」「ログイン時に起動」「OpenFish を終了」も選べます。

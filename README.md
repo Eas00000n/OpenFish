@@ -256,6 +256,12 @@ OpenFish 本身是免费的，但她要用一个 AI 模型来思考和说话，�
 
 想知道花了多少：左边的「统计」能看到每天用了多少 token；具体花了多少钱，去 DeepSeek 网站上看账单。
 
+### 用 Magpie 管理模型（可选）
+
+也可以让本机的模型网关和路由器 [Magpie](https://github.com/yetone/magpie) 来管理 OpenFish 的模型配置。在 Magpie 里装上社区插件 [`agent-openfish`](https://github.com/magpie-community/plugins/tree/main/packages/agent-openfish)（位于 [`magpie-community/plugins`](https://github.com/magpie-community/plugins) 仓库），Magpie 就能直接识别并配置 OpenFish。
+
+插件会识别 `~/.openfish/config.json`，把 OpenFish 的服务商设为「自定义（OpenAI 兼容接口）」，地址填 `http://127.0.0.1:3425/v1`，API key 填 `magpie-openfish`，并把主模型和后台模型设成你在 Magpie 里选的模型或路由组。保持 Magpie 在本机运行，换完模型后重启 OpenFish，她就会通过 Magpie 来思考和说话。
+
 ### 平时用
 
 - **关掉窗口她还在。** 她会在后台醒着，到点会来找你。Mac 点屏幕右上角菜单栏里的小鲸鱼，Windows 点右下角托盘里的小鲸鱼（可能藏在 `^` 里面），就能再打开。小鲸鱼菜单（Windows 上要用右键点它）里还能「暂停她主动找你」、设「开机时自动打开」、「退出 OpenFish」。

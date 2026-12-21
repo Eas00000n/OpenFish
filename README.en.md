@@ -258,6 +258,12 @@ OpenFish itself is free, but she needs an AI model to think and talk, and the mo
 
 To see how much you've spent: "Stats" on the left shows how many tokens you used each day. For the actual cost, check your bill on the DeepSeek website.
 
+### Managing models with Magpie (optional)
+
+You can also let [Magpie](https://github.com/yetone/magpie), a local model gateway and router, manage OpenFish's model settings. Install the community [`agent-openfish`](https://github.com/magpie-community/plugins/tree/main/packages/agent-openfish) plugin from [`magpie-community/plugins`](https://github.com/magpie-community/plugins), and Magpie can detect and configure OpenFish directly.
+
+The plugin detects `~/.openfish/config.json` and sets OpenFish's provider to Custom (OpenAI-compatible), with the address `http://127.0.0.1:3425/v1` and the API key `magpie-openfish`. It also sets the main model and background model to the Magpie model or routing group you choose. Keep Magpie running locally and restart OpenFish after changing models; OpenFish will then send its model requests through Magpie.
+
 ### Everyday use
 
 - **She's still there when you close the window.** She stays awake in the background and comes to find you when it's time. To open her again, click the little whale in the menu bar at the top right of the screen on a Mac, or the little whale in the system tray at the bottom right on Windows (it may be hidden under the `^`). The little whale's menu (on Windows, right-click it) also has "Pause her messages to you", "Open at Login" and "Quit OpenFish".
