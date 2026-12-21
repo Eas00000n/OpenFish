@@ -33,7 +33,12 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
   const recaller = new Recaller(app, store, cohesion, () => names().user, () => petLang(app))
 
   // pick up what was said while we were not running (crash, restart)
-  setTimeout(() => { if (extractor.cursor < maxSeq(app)) extractor.schedule(5_000) }, 0).unref?.()
+  let closed = false
+  const initTimer = setTimeout(() => {
+    if (closed) return
+    safe(() => { if (extractor.cursor < maxSeq(app)) extractor.schedule(5_000) })
+  }, 0)
+  initTimer.unref?.()
 
   let registered = false
   const api: Memory = {
@@ -69,6 +74,27 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
       return pub(store.tx(() => store.insert({ kind: m.kind, text, importance: m.importance ?? 7, confidence: m.confidence ?? 1,
         eventAt: m.eventAt, pinned: m.pinned ?? false, source: m.source ?? [], ts: now() })))
     },
+    restore(m, opts) {
+      if (!KINDS.includes(m.kind)) throw new Error(t('记忆类型不对'))
+      const text = m.text.trim()
+      if (!text) throw new Error(t('记忆内容是空的'))
+      const emit = opts?.emit ?? false
+      const run = () => store.insert({
+        kind: m.kind,
+        text,
+        slot: m.slot ?? '',
+        importance: m.importance ?? 6,
+        confidence: m.confidence ?? 0.95,
+        eventAt: m.eventAt,
+        pinned: m.pinned ?? false,
+        source: m.source ?? [],
+        ts: now(),
+        createdAt: m.createdAt,
+        updatedAt: m.updatedAt,
+        emit,
+      })
+      return pub(emit ? store.tx(run) : run())
+    },
     update(id, p) {
       const allowed: Partial<MemoryItem> = {}
       if (p.text !== undefined) allowed.text = String(p.text).trim()
@@ -80,16 +106,17 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
     remove(id) {
       store.tx(() => { if (!store.delete(id)) throw new Error(t('没有这条记忆')) })
     },
-    close() { extractor.stop() },
+    close() { closed = true; clearTimeout(initTimer); clearTimeout(regTimer); extractor.stop() },
   }
   // the tool list is part of the cached prefix: register before the first chat, as soon as the registry exists
   const register = () => {
-    if (registered || !app.tools) return
+    if (closed || registered || !app.tools) return
     registered = true
     try { registerMemoryTools(app, api) } catch (e) { app.log('memory', '记忆工具注册失败：' + (e as Error).message) }
   }
   register()
-  setTimeout(register, 0)
+  const regTimer = setTimeout(register, 0)
+  regTimer.unref?.()
   return api
 }
 

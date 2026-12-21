@@ -103,6 +103,7 @@ export function ImportFlow({ petId, needsKey = false, onKeySaved, onBack, onDone
   const [persona, setPersona] = useState('')
   const [name, setName] = useState('')
   const [userName, setUserName] = useState('')
+  const [roomStyle, setRoomStyle] = useState<'dafeifish' | 'hakimi' | 'none'>('dafeifish')
   const [rawMemory, setRawMemory] = useState('')
   const [copied, setCopied] = useState(false)
   const [err, setErr] = useState('')
@@ -146,6 +147,7 @@ export function ImportFlow({ petId, needsKey = false, onKeySaved, onBack, onDone
         name: name.trim() || undefined,
         userName: userName.trim() || undefined,
         lang: uiLang(),
+        roomStyle,
       }, petId)
       setResult(res)
       setStage('done')
@@ -246,6 +248,29 @@ export function ImportFlow({ petId, needsKey = false, onKeySaved, onBack, onDone
               />
             </label>
           </div>
+
+          <fieldset className="field" style={{ marginTop: 14 }}>
+            <legend className="field-label">{t('房间形象')}</legend>
+            <div className="presets" role="radiogroup" aria-label={t('房间形象')}>
+              {([
+                ['dafeifish', t('大肥鱼房间')],
+                ['hakimi', t('哈基米房间')],
+                ['none', t('不显示房间')],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={roomStyle === id}
+                  className={'preset' + (roomStyle === id ? ' on' : '')}
+                  onClick={() => setRoomStyle(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <small className="hint">{t('给搬过来的她配一个房间形象，之后随时都能换')}</small>
+          </fieldset>
 
           {err && <p className="state error" role="alert">{err}</p>}
 

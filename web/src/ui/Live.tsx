@@ -58,7 +58,11 @@ export function Live({ side }: { side: boolean }) {
     if (enablingRoom) return
     setEnablingRoom(character)
     try {
-      const next = await api.setAvatar({ id: 'classic', character }, petId)
+      const next = await api.setAvatar({
+        id: 'classic',
+        character,
+        roomStyle: character === 'hakimi' ? 'hakimi' : 'dafeifish',
+      }, petId)
       setProfile(next)
       void refreshWardrobe(petId)
       toast(t('房间已开启'))

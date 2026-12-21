@@ -7,7 +7,7 @@ import { absolutize, parseWhen, fmtDay, weekday, partOfDay, isoDay, dayStart, we
 import { t, tFor } from '../i18n/index.ts'
 import { gramSet, jaccard, coverage, clip, parseJsonLoose } from './text.ts'
 import { makeQuery, scoreDoc } from './search.ts'
-import { hasPolarityConflict, subjectTerms } from './polarity.ts'
+import { detectPolarityConflict, hasPolarityConflict, sameConflictTarget, subjectTerms } from './polarity.ts'
 
 export const DEDUP_PREFILTER_THRESHOLD = 2000
 
@@ -275,19 +275,26 @@ export class Extractor {
     for (const m of pool) {
       if (m.kind !== c.kind && !(isAboutUser(m.kind) && isAboutUser(c.kind))) continue
       if (m.slot && c.slot && m.slot !== c.slot) continue
-      const conflict = negated(m.text) !== negated(c.text) || hasPolarityConflict(m.text, c.text)
+      const pc = detectPolarityConflict(m.text, c.text)
+      const conflict = negated(m.text) !== negated(c.text) || pc.isConflict
       const mg = this.grams(m.text)
       const j = jaccard(g, mg), inOld = coverage(g, mg), inNew = coverage(mg, g)
       let s = 0, mode: 'dup' | 'refine' | 'conflict' = 'dup'
       if (conflict) {
-        sw ??= subjectTerms(c.text)
-        const msw = subjectTerms(m.text)
-        const cj = Math.max(j, jaccard(sw, msw))
-        const cInOld = Math.max(g.size >= 2 ? inOld : 0, sw.size >= 2 ? coverage(sw, msw) : 0)
-        const cInNew = Math.max(mg.size >= 2 ? inNew : 0, msw.size >= 2 ? coverage(msw, sw) : 0)
-        if (cj >= 0.22 || cInOld >= 0.35 || cInNew >= 0.35) {
-          s = Math.max(cj, cInOld, cInNew)
-          mode = 'conflict'
+        if (sameConflictTarget(m.text, c.text, pc.reasons)) {
+          sw ??= subjectTerms(c.text)
+          const msw = subjectTerms(m.text)
+          const cj = Math.max(j, jaccard(sw, msw))
+          const cInOld = Math.max(g.size >= 2 ? inOld : 0, sw.size >= 2 ? coverage(sw, msw) : 0)
+          const cInNew = Math.max(mg.size >= 2 ? inNew : 0, msw.size >= 2 ? coverage(msw, sw) : 0)
+          const isExplicitFlip = pc.reasons.some(r => r === 'zh_state_flip' || r === 'en_state_flip' || r === 'zh_transition' || r === 'en_transition')
+          if (!isExplicitFlip) {
+            s = Math.max(0.8, cj, cInOld, cInNew)
+            mode = 'conflict'
+          } else if (cj >= 0.22 || cInOld >= 0.35 || cInNew >= 0.35) {
+            s = Math.max(cj, cInOld, cInNew)
+            mode = 'conflict'
+          }
         }
       } else {
         if (j >= 0.6 || (g.size >= 2 && inOld >= 0.75)) s = Math.max(j, inOld)

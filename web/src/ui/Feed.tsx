@@ -405,8 +405,8 @@ function MomentCard({
   }
 
   const isCjk = uiLang().startsWith('zh') || uiLang() === 'ja'
-  const likeNames = moment.likes.map(id => resolveAuthorName(id, pets)).join(isCjk ? '、' : ', ')
-  const colon = isCjk ? '：' : ': '
+  const likeNames = moment.likes.map(id => resolveAuthorName(id, pets)).join(isCjk ? '、' : ', ') // i18n-ok
+  const colon = isCjk ? '：' : ': ' // i18n-ok
 
   return (
     <article className="moment-card">

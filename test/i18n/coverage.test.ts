@@ -17,13 +17,19 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 // with `// i18n-prompts: <reason>`, a single line can carry `// i18n-ok`. Log calls and tool schemas are skipped by themselves.
 const ALLOW: Record<string, string> = {
   'src/types.ts': 'comments and examples of the contract',
-  'src/life/presets/index.ts': 'her pools, kept as zh-CN keys; en and zh-TW in src/life/lang/ (checked in test/life/lang.test.ts)',
+  'src/life/presets/index.ts': 'her pools, kept as zh-CN keys; en, zh-TW and ja in src/life/lang/ (checked in test/life/lang.test.ts)',
   'src/life/lang/en.ts': 'a dictionary keyed by zh-CN',
   'src/life/lang/zh-TW.ts': 'a dictionary keyed by zh-CN',
+  'src/life/lang/ja.ts': 'a dictionary keyed by zh-CN',
   'src/life/lang/activity-en.ts': 'a dictionary keyed by zh-CN',
   'src/life/lang/activity-zh-TW.ts': 'a dictionary keyed by zh-CN',
+  'src/life/lang/activity-ja.ts': 'a dictionary keyed by zh-CN',
 }
-const r = scan(root, { skipFiles: f => f in ALLOW })
+// Files whose t()/tk() keys are still verified, but whose inline 4-language L() tables, LLM prompts, and preset pools are exempt from naked-CJK scanning.
+const ALLOW_NAKED: Record<string, string> = {
+  'web/src/mobile/standalone.ts': 'standalone browser/Android engine bundling 4-language L() tables, persona prompts, food presets, and diary templates',
+}
+const r = scan(root, { skipFiles: f => f in ALLOW, skipNaked: f => f in ALLOW_NAKED })
 const show = (l: { file: string; line: number }[]) => l.slice(0, 40).map(x => `${x.file}:${x.line} ${JSON.stringify(x)}`).join('\n')
 
 test('no Chinese string outside t() in user-facing code', () => {

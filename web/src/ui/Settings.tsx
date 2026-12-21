@@ -435,12 +435,12 @@ function PetSection({ name, config }: { name: string; config: Config }) {
     setRoomBusy(true)
     try {
       const next = nextStyle === 'dafeifish'
-        ? await api.setAvatar({ id: 'classic', character: 'whale' }, petId)
+        ? await api.setAvatar({ id: 'classic', character: 'whale', roomStyle: 'dafeifish' }, petId)
         : nextStyle === 'hakimi'
-          ? await api.setAvatar({ id: 'classic', character: 'hakimi' }, petId)
-          : await api.setAvatar({ emoji: '✨' }, petId)
+          ? await api.setAvatar({ id: 'classic', character: 'hakimi', roomStyle: 'hakimi' }, petId)
+          : await api.setAvatar({ emoji: '✨', roomStyle: 'none' }, petId)
       setProfile(next)
-      if (nextStyle !== 'none') void refreshWardrobe(petId)
+      void refreshWardrobe(petId)
       toast(t('改好了'))
     } catch (e) {
       toast(errText(e), 'error')

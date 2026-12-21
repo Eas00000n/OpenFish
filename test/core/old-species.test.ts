@@ -18,7 +18,9 @@ test('a pet hatched as a removed creature survives a language switch, a persona 
   try {
     await call('/api/settings', 'PATCH', { ui: { language: 'zh-CN' } })
     const species = (await call('/api/onboarding')).find((q: any) => q.id === 'species')
-    assert.deepEqual(species.options.map((o: any) => o.value), ['dafeifish', 'custom'], 'the cat is not offered any more')
+    const values = species.options.map((o: any) => o.value)
+    assert.deepEqual(values, ['dafeifish', 'hakimi', 'custom'])
+    assert.ok(!values.includes('cat'), 'the cat is not offered any more')
     const r = await call('/api/onboarding', 'POST', { answers: { species: 'cat', userName: 'Sam' } })
     assert.equal(r.profile.species, '猫')
     assert.equal(r.profile.avatar, '🐱')

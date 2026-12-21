@@ -39,7 +39,6 @@ const stepName = (s: Step) => ({ look: t('外观'), model: t('模型'), ask: t('
 export function Setup() {
   const config = useStore(s => s.config)
   const [mode, setMode] = useState<'create' | 'import'>('create')
-  const [importRoom, setImportRoom] = useState<'dafeifish' | 'hakimi' | 'none'>('dafeifish')
   const [hasKey, setHasKey] = useState(false)
   const [importStage, setImportStage] = useState<ImportStage>('persona')
   const [step, setStep] = useState<Step>('look')
@@ -102,46 +101,11 @@ export function Setup() {
             </div>
             {!busyOrDone && <button type="button" className="btn ghost" onClick={() => setMode('create')}>{t('改用全新创建')}</button>}
           </header>
-          {!busyOrDone && (
-            <section className="setup-card" style={{ padding: '14px 18px', marginBottom: 14 }} aria-label={t('房间形象')}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <div>
-                  <span className="field-label" style={{ marginBottom: 2 }}>{t('房间形象')}</span>
-                  <small className="hint" style={{ display: 'block' }}>{t('给搬过来的她配一个房间形象，之后随时都能换')}</small>
-                </div>
-                <div className="presets" role="radiogroup" aria-label={t('房间形象')}>
-                  {([
-                    ['dafeifish', t('大肥鱼房间')],
-                    ['hakimi', t('哈基米房间')],
-                    ['none', t('不显示房间')],
-                  ] as const).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="radio"
-                      aria-checked={importRoom === id}
-                      className={'preset' + (importRoom === id ? ' on' : '')}
-                      onClick={() => setImportRoom(id)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </section>
-          )}
           <ImportFlow
             needsKey={!hasKey}
             onKeySaved={() => { setHasKey(true); void refresh() }}
             onBack={() => setMode('create')}
-            onDone={async () => {
-              try {
-                if (importRoom === 'dafeifish') await api.setAvatar({ id: 'classic', character: 'whale' })
-                else if (importRoom === 'hakimi') await api.setAvatar({ id: 'classic', character: 'hakimi' })
-                else if (importRoom === 'none') await api.setAvatar({ emoji: '✨' })
-              } catch { /* keep imported default */ }
-              void boot()
-            }}
+            onDone={() => void boot()}
             onStageChange={setImportStage}
           />
         </div>

@@ -85,7 +85,14 @@ export const api = {
   providers: () => r<ProviderPreset[]>('GET', '/api/providers'),
   models: (p: { providerId: string; baseUrl?: string; apiKey?: string }) => r<{ models: ModelInfo[]; source: 'live' | 'preset' }>('POST', '/api/models', p),
   avatars: (character?: 'whale' | 'hakimi') => r<AvatarOption[]>('GET', '/api/avatars' + q({ character })),
-  setAvatar: (p: { id: string; character?: 'whale' | 'hakimi' } | { fileId: string } | { emoji: string }, pet?: string) => r<PetProfile>('PUT', '/api/avatar', p, undefined, pet),
+  setAvatar: (
+    p:
+      | { id: string; character?: 'whale' | 'hakimi'; roomStyle?: 'dafeifish' | 'hakimi' | 'none' }
+      | { fileId: string; roomStyle?: 'dafeifish' | 'hakimi' | 'none' }
+      | { emoji: string; roomStyle?: 'dafeifish' | 'hakimi' | 'none' }
+      | { roomStyle: 'dafeifish' | 'hakimi' | 'none' },
+    pet?: string,
+  ) => r<PetProfile>('PUT', '/api/avatar', p, undefined, pet),
   setKnowledge: (level: Knowledge) => r<{ knowledge?: Knowledge; note?: string }>('PUT', '/api/knowledge', { level }),
   activity: (pet?: string) => r<{ current: Activity | null; recent?: Activity[] }>('GET', '/api/activity', undefined, undefined, pet),
   startActivity: (a: { kind: Activity['kind']; goal: string; url?: string }) => r<Activity>('POST', '/api/activity', a),
@@ -94,7 +101,10 @@ export const api = {
   computer: () => r<ComputerStatus>('GET', '/api/computer'),
   questions: (pet?: string) => r<OnboardingQuestion[]>('GET', '/api/onboarding?lang=' + uiLang(), undefined, undefined, pet), // in the page's language right now
   hatch: (answers: Record<string, unknown>, pet?: string) => r<{ profile: PetProfile; intro: string }>('POST', '/api/onboarding', { answers }, undefined, pet),
-  importOnboarding: (body: { persona: string; rawMemory?: string; name?: string; userName?: string; lang?: Lang }, pet?: string) =>
+  importOnboarding: (
+    body: { persona: string; rawMemory?: string; name?: string; userName?: string; lang?: Lang; roomStyle?: 'auto' | 'dafeifish' | 'hakimi' | 'none' },
+    pet?: string,
+  ) =>
     r<{ profile: PetProfile; intro: string; importedMemories: number }>('POST', '/api/onboarding/import', body, undefined, pet),
   exportBackup: (pet?: string) => r<import('../../src/types.ts').OpenFishPetBackup>('GET', '/api/backup', undefined, undefined, pet),
   importBackup: (backup: unknown, opts: { createNew?: boolean } = {}, pet?: string) =>

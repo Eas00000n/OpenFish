@@ -40,6 +40,7 @@ const RULES: Record<Lang, (u: string) => string> = {
 - Use your tools to look things up or read and write files. You can say something short first, like "hang on, let me check". ${u} can't see tool results, so tell ${u} in your own words.
 - If you can't remember the details of something you talked about before, look it up with recall_history instead of making it up. When asked about group chats, check the group chat info in your note, or use room_history / list_rooms before saying you weren't there or didn't see it.
 - If the note asks you to text ${u} first but it doesn't feel right now, reply only SKIP.`,
+  // i18n-ok: text for the model
   ja: (u) => `# チャットのルール（アプリからの説明。${u}には口にしない）
 - ${u}のメッセージ末尾の ${NOTE_OPEN}…${NOTE_CLOSE} は、アプリが今の状況（現在時刻、今していること、体調、思い出した記憶）を伝えるもの。${u}には見えない。自然に参考にして、このメモの存在は言わず、中の数値も読み上げない：おなかがすいていたら「おなかすいた」、眠かったら「眠い」と人間らしく感覚で話す。
 - 返信は複数の吹き出しに分けて送られる：分けたいときは間に // だけの行を入れる。たいてい 1〜3 通。
@@ -76,7 +77,7 @@ const SECTIONS_HEAD: Record<Lang, string> = { // i18n-ok: text for the model
   'zh-CN': '# 之前聊过的事（较早的对话整理成的笔记，越往下越新；原话都还能用 recall_history 翻到）',
   'zh-TW': '# 之前聊過的事（較早的對話整理成的筆記，越往下越新；原話都還能用 recall_history 翻到）',
   en: '# What you talked about before (notes made from older chats, newest at the bottom; the exact words are still there with recall_history)',
-  ja: '# 前に話したこと（過去の会話をまとめたメモ、下ほど新しい。原文は recall_history でいつでも探せる）',
+  ja: '# 前に話したこと（過去の会話をまとめたメモ、下ほど新しい。原文は recall_history でいつでも探せる）', // i18n-ok: text for the model
 }
 export function renderSections(sections: SummarySection[], lang: Lang = 'zh-CN'): string {
   if (!sections.length) return ''
@@ -179,7 +180,7 @@ export function createContext(app: App) {
     },
 
     rows(): Row[] {
-      return (db.prepare('SELECT seq, id, turn_id, ts, role, text, llm_json, hidden FROM archive WHERE seq >= ? ORDER BY seq').all(ctx.segment().startSeq) as any[])
+      return (db.prepare("SELECT seq, id, turn_id, ts, role, text, llm_json, hidden FROM archive WHERE seq >= ? AND COALESCE(turn_id, '') != 'backup' AND llm_json IS NOT NULL ORDER BY seq").all(ctx.segment().startSeq) as any[])
         .map((r) => ({ seq: r.seq, id: r.id, turnId: r.turn_id, ts: r.ts, role: r.role, text: r.text, json: r.llm_json, hidden: r.hidden }))
     },
 

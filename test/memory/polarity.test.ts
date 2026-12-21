@@ -208,3 +208,101 @@ test('Extractor.add: switches to FTS5 prefilter at DEDUP_PREFILTER_THRESHOLD', (
   assert.equal(candidateCalls, 3)
   assert.equal(store.get(novel.id)?.text, '买了新望远镜看土星环')
 })
+
+test('Extractor.add: non-conflicting preferences with distinct qualifiers or activities coexist', () => {
+  const coexistPairs: Array<[string, string, string]> = [
+    ['temperature qualifier (ZH)', 'TA喜欢喝热咖啡', 'TA不喜欢喝冰咖啡'],
+    ['shared time, different activity (ZH)', 'TA喜欢周末去爬山', 'TA不喜欢周末去加班'],
+    ['time qualifier differs (ZH)', 'TA喜欢早上喝咖啡', 'TA不喜欢晚上喝咖啡'],
+    ['flavor/style qualifier differs (ZH)', 'TA喜欢吃辣火锅', 'TA不喜欢吃清汤火锅'],
+    ['different objects (ZH)', 'TA喜欢养猫', 'TA不喜欢养狗'],
+    ['temperature qualifier (EN)', 'User likes hot tea', 'User dislikes iced tea'],
+    ['shared time, different activity (EN)', 'User likes hiking on weekends', 'User dislikes working overtime on weekends'],
+  ]
+
+  for (const [label, firstText, secondText] of coexistPairs) {
+    const { store, extractor, tick } = makeExtractor()
+    const first = extractor.add({
+      kind: 'preference', text: firstText, slot: '', importance: 5, confidence: 0.9,
+      pinned: false, source: ['src-1'], ts: tick(),
+    })!
+    const second = extractor.add({
+      kind: 'preference', text: secondText, slot: '', importance: 5, confidence: 0.9,
+      pinned: false, source: ['src-2'], ts: tick(),
+    })!
+
+    const active = store.active()
+    assert.equal(active.length, 2, `${label}: expected both active, got ${active.map(r => r.text).join(' | ')}`)
+    assert.equal(store.get(first.id)?.supersededBy, undefined, `${label}: first should not be superseded`)
+    assert.equal(store.get(second.id)?.supersededBy, undefined, `${label}: second should not be superseded`)
+  }
+})
+
+test('Extractor.add: genuine same-target polarity flips supersede old memory', () => {
+  const supersedePairs: Array<[string, string, string]> = [
+    ['exact object flip (ZH)', 'TA喜欢喝咖啡', 'TA不喜欢喝咖啡'],
+    ['exact qualified object flip (ZH)', 'TA喜欢喝冰咖啡', 'TA不喜欢喝冰咖啡'],
+    ['Traditional Chinese flip', 'TA喜歡喝咖啡', 'TA討厭喝咖啡'],
+    ['exact object flip (EN)', 'User likes jazz music', "User doesn't like jazz music"],
+  ]
+
+  for (const [label, firstText, secondText] of supersedePairs) {
+    const { store, extractor, tick } = makeExtractor()
+    const first = extractor.add({
+      kind: 'preference', text: firstText, slot: '', importance: 5, confidence: 0.9,
+      pinned: false, source: ['src-1'], ts: tick(),
+    })!
+    const second = extractor.add({
+      kind: 'preference', text: secondText, slot: '', importance: 5, confidence: 0.9,
+      pinned: false, source: ['src-2'], ts: tick(),
+    })!
+
+    const active = store.active()
+    assert.equal(active.length, 1, `${label}: expected only second active, got ${active.map(r => r.text).join(' | ')}`)
+    assert.equal(active[0].id, second.id, `${label}: active item should be second`)
+    assert.equal(store.get(first.id)?.supersededBy, second.id, `${label}: first should be superseded by second`)
+  }
+})
+
+test('Extractor.add: A4 required pairs behave identically on FTS5 prefilter path (>= 2000 active rows)', () => {
+  const cases: Array<{ label: string; first: string; second: string; shouldSupersede: boolean }> = [
+    { label: 'hot vs iced coffee (FTS)', first: 'TA喜欢喝热咖啡', second: 'TA不喜欢喝冰咖啡', shouldSupersede: false },
+    { label: 'weekend hiking vs overtime (FTS)', first: 'TA喜欢周末去爬山', second: 'TA不喜欢周末去加班', shouldSupersede: false },
+    { label: 'like vs dislike coffee (FTS)', first: 'TA喜欢喝咖啡', second: 'TA不喜欢喝咖啡', shouldSupersede: true },
+  ]
+
+  for (const c of cases) {
+    const { store, extractor, tick } = makeExtractor()
+    let firstId = ''
+    store.tx(() => {
+      firstId = store.insert({
+        kind: 'preference', text: c.first, ts: tick(1), source: ['seed-first'],
+      }).id
+      for (let i = 0; i < DEDUP_PREFILTER_THRESHOLD; i++) {
+        store.insert({ kind: 'event', text: `记录编号项${i}参观博物馆`, ts: tick(1) })
+      }
+    })
+    assert.ok(store.activeCount() >= DEDUP_PREFILTER_THRESHOLD)
+
+    let activeCalls = 0
+    let candidateCalls = 0
+    const origActive = store.active.bind(store)
+    const origCandidates = store.items.candidates.bind(store.items)
+    store.active = () => { activeCalls++; return origActive() }
+    store.items.candidates = (...args) => { candidateCalls++; return origCandidates(...args) }
+
+    const second = extractor.add({
+      kind: 'preference', text: c.second, slot: '', importance: 5, confidence: 0.9,
+      pinned: false, source: ['fts-second'], ts: tick(),
+    })!
+
+    assert.equal(activeCalls, 0, `${c.label}: should not scan store.active()`)
+    assert.equal(candidateCalls, 1, `${c.label}: should query FTS5 candidates`)
+    if (c.shouldSupersede) {
+      assert.equal(store.get(firstId)?.supersededBy, second.id, `${c.label}: first should be superseded`)
+    } else {
+      assert.equal(store.get(firstId)?.supersededBy, undefined, `${c.label}: first should remain active`)
+      assert.equal(store.get(second.id)?.supersededBy, undefined, `${c.label}: second should remain active`)
+    }
+  }
+})

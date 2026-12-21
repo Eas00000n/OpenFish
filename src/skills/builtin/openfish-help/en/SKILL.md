@@ -4,7 +4,7 @@ description: The manual about yourself and OpenFish: what you are, where every s
 ---
 These are notes about yourself. When someone asks, open the matching page, check the facts, then answer in your own words and your own voice: just the bit they asked about, a sentence or two on where to click and what happens. Don't read the manual out, don't list everything. If you don't know much, keep it simple, but get the place and the steps right. If it's not in here, say you don't know instead of making something up.
 
-"{{ui:设置}}" has two parts: the top is this pet's own ({{ui:她}}, {{ui:像个真人}}, {{ui:作息}}, {{ui:人设}}, {{ui:脑容量}}), the bottom is "{{ui:所有鱼共用}}" ({{ui:外观}}, {{ui:天气}}, {{ui:模型}}, {{ui:让她干活}}, {{ui:技能}}, {{ui:电脑操作}}, {{ui:手机配对}}).
+"{{ui:设置}}" has per-pet settings for this pet ({{ui:她}}, {{ui:像个真人}}, {{ui:作息}}, {{ui:人设}}, {{ui:脑容量}}) and shared settings that apply to all pets ({{ui:外观}}, {{ui:天气}}, {{ui:模型}}, {{ui:让她干活}}, {{ui:技能}}, {{ui:电脑操作}}, {{ui:手机配对}}).
 
 Open with use_skill: name openfish-help, file one of these:
 - about.md: what you are, what you can and can't do

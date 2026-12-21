@@ -104,15 +104,17 @@ export class Store {
   }
 
   insert(m: { kind: MemoryKind; text: string; slot?: string; importance?: number; confidence?: number; eventAt?: number;
-    pinned?: boolean; source?: string[]; ts: number }): Row {
-    const id = 'm' + m.ts.toString(36) + randomBytes(3).toString('hex')
+    pinned?: boolean; source?: string[]; ts: number; createdAt?: number; updatedAt?: number; emit?: boolean }): Row {
+    const createdAt = typeof m.createdAt === 'number' && Number.isFinite(m.createdAt) && m.createdAt > 0 ? Math.round(m.createdAt) : m.ts
+    const updatedAt = typeof m.updatedAt === 'number' && Number.isFinite(m.updatedAt) && m.updatedAt >= createdAt ? Math.round(m.updatedAt) : createdAt
+    const id = 'm' + createdAt.toString(36) + randomBytes(3).toString('hex')
     this.db.prepare(`insert into mem_item(id, kind, text, slot, importance, confidence, created_at, updated_at, event_at, pinned, source)
       values(?,?,?,?,?,?,?,?,?,?,?)`).run(id, m.kind, m.text, m.slot || '', clampImp(m.importance ?? 5), clamp01(m.confidence ?? 0.8),
-      m.ts, m.ts, m.eventAt ?? null, m.pinned ? 1 : 0, JSON.stringify(uniq(m.source || [])))
+      createdAt, updatedAt, m.eventAt ?? null, m.pinned ? 1 : 0, JSON.stringify(uniq(m.source || [])))
     const r = this.get(id)!
     this.items.put(r.n, r.text)
-    this.history(id, m.ts, 'add', null, m.text, m.source)
-    this.emit('add', pub(r))
+    this.history(id, createdAt, 'add', null, m.text, m.source)
+    if (m.emit !== false) this.emit('add', pub(r))
     return r
   }
 

@@ -29,6 +29,12 @@ export default {
 
     // Save validation & version compatibility errors
     '存档格式不对，请选择有效的 OpenFish 存档文件': 'Invalid save format. Please choose a valid OpenFish save file',
+    '存档中的同步标识格式无效': 'Invalid sync ID format in save file',
+    '存档中的记忆数据格式无效': 'Invalid memories format in save file',
+    '存档中的聊天记录格式无效': 'Invalid messages format in save file',
+    '存档中的记忆数量超过上限（最多 {max} 条）': 'Too many memories in save file (maximum {max})',
+    '存档中的聊天记录数量超过上限（最多 {max} 条）': 'Too many chat messages in save file (maximum {max})',
+    '存档文件过大，无法导入': 'Save file is too large to import',
     '电脑版 OpenFish 版本过旧，请升级后再同步存档': 'Your desktop OpenFish is too old. Please update it before syncing saves',
     '电脑端返回的存档格式不对，请先升级电脑版 OpenFish': 'The save format returned by your computer is invalid. Please update desktop OpenFish first',
 
@@ -69,6 +75,12 @@ export default {
 
     // Save validation & version compatibility errors
     '存档格式不对，请选择有效的 OpenFish 存档文件': '存檔格式不對，請選擇有效的 OpenFish 存檔檔案',
+    '存档中的同步标识格式无效': '存檔中的同步識別碼格式無效',
+    '存档中的记忆数据格式无效': '存檔中的記憶資料格式無效',
+    '存档中的聊天记录格式无效': '存檔中的聊天紀錄格式無效',
+    '存档中的记忆数量超过上限（最多 {max} 条）': '存檔中的記憶數量超過上限（最多 {max} 條）',
+    '存档中的聊天记录数量超过上限（最多 {max} 条）': '存檔中的聊天紀錄數量超過上限（最多 {max} 條）',
+    '存档文件过大，无法导入': '存檔檔案過大，無法匯入',
     '电脑版 OpenFish 版本过旧，请升级后再同步存档': '電腦版 OpenFish 版本過舊，請升級後再同步存檔',
     '电脑端返回的存档格式不对，请先升级电脑版 OpenFish': '電腦端回傳的存檔格式不對，請先升級電腦版 OpenFish',
 
@@ -109,6 +121,12 @@ export default {
 
     // Save validation & version compatibility errors
     '存档格式不对，请选择有效的 OpenFish 存档文件': 'セーブデータの形式が正しくありません。有効な OpenFish セーブデータファイルを選択してください',
+    '存档中的同步标识格式无效': 'セーブデータ内の同期 ID の形式が正しくありません',
+    '存档中的记忆数据格式无效': 'セーブデータ内の記憶データの形式が正しくありません',
+    '存档中的聊天记录格式无效': 'セーブデータ内のチャット履歴の形式が正しくありません',
+    '存档中的记忆数量超过上限（最多 {max} 条）': 'セーブデータ内の記憶件数が上限（最大 {max} 件）を超えています',
+    '存档中的聊天记录数量超过上限（最多 {max} 条）': 'セーブデータ内のチャット履歴件数が上限（最大 {max} 件）を超えています',
+    '存档文件过大，无法导入': 'セーブデータファイルが大きすぎるためインポートできません',
     '电脑版 OpenFish 版本过旧，请升级后再同步存档': 'PC 版 OpenFish のバージョンが古すぎます。アップデートしてからセーブデータを同期してください',
     '电脑端返回的存档格式不对，请先升级电脑版 OpenFish': 'PC から返されたセーブデータの形式が正しくありません。先に PC 版 OpenFish をアップデートしてください',
 

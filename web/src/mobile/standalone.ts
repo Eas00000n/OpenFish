@@ -10,6 +10,7 @@ import type {
   WireEvent,
 } from '../../../src/types.ts'
 import type { AvatarOption, Boot, ComputerStatus } from '../api.ts'
+import rootPkg from '../../../package.json' with { type: 'json' }
 import { resolveLang } from '../../../src/i18n/index.ts'
 import { t, tk, uiLang } from '../i18n.ts'
 import { externalFetch, getMobileMode, isMobileApp, sendMobileNotification } from './bridge.ts'
@@ -24,7 +25,12 @@ const MAX_STORED_FILES = 24
 const MAX_PETS = 12
 const MAX_MOMENTS = 80
 const MAX_DIARIES_PER_PET = 90
-const APP_VERSION = '0.7.0'
+declare const __OPENFISH_APP_VERSION__: string | undefined
+
+const STANDALONE_APP_VERSION =
+  typeof __OPENFISH_APP_VERSION__ === 'string' && __OPENFISH_APP_VERSION__
+    ? __OPENFISH_APP_VERSION__
+    : rootPkg.version
 const SERVER_VERSION = '0.6.0-mobile'
 const UPDATE_TTL_MS = 6 * 60 * 60 * 1000
 const UPDATE_TIMEOUT_MS = 4_000
@@ -645,9 +651,17 @@ function makeBody(energy: number, fullness: number, closeness: number): Body {
   }
 }
 
+type ExplicitRoomStyle = 'dafeifish' | 'hakimi' | 'none'
+type PetProfileWithRoom = PetProfile & { roomStyle?: ExplicitRoomStyle }
+
+function normalizeExplicitRoomStyle(v: unknown): ExplicitRoomStyle | undefined {
+  return v === 'dafeifish' || v === 'hakimi' || v === 'none' ? v : undefined
+}
+
 // ---------- Stored Data Shapes ----------
 interface StoredPet {
   id: string
+  syncId?: string
   createdAt: number
   order: number
   muted: boolean
@@ -659,7 +673,8 @@ interface StoredPet {
   petProvider: PetProvider | null
   human: Config['human']
   contextCfg: Config['context']
-  profile: PetProfile | null
+  profile: PetProfileWithRoom | null
+  roomStyle?: ExplicitRoomStyle
   isWhale: boolean
   isHakimi?: boolean
   favFood: string
@@ -752,6 +767,7 @@ function createEmptyPet(id: string, order: number, lang: Lang): StoredPet {
   const now = Date.now()
   return {
     id,
+    syncId: globalThis.crypto?.randomUUID?.() ?? uid('sync-'),
     createdAt: now,
     order,
     muted: false,
@@ -873,6 +889,43 @@ function saveState(): void {
   try {
     localStorage.setItem(STATE_KEY, JSON.stringify(memState))
   } catch { /* quota full: keep in memory */ }
+}
+
+function commitCandidateState(candidate: StoredState, errorMessage?: string): void {
+  const serialized = JSON.stringify(candidate)
+  try {
+    localStorage.setItem(STATE_KEY, serialized)
+  } catch {
+    throw httpErr(507, errorMessage ?? t('手机存储空间不足，数据未保存，请清理空间后重试'))
+  }
+  memState = candidate
+}
+
+function normalizeSyncId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const s = raw.trim().slice(0, 120)
+  return s || undefined
+}
+
+function ensurePetSyncId(p: StoredPet): string {
+  const existing = normalizeSyncId(p.syncId)
+  if (existing) {
+    p.syncId = existing
+    return existing
+  }
+  const created = globalThis.crypto?.randomUUID?.() ?? uid('sync-')
+  p.syncId = created
+  saveState()
+  return created
+}
+
+function defaultPetIdFromState(s: StoredState): string {
+  if (s.pets.main) return 'main'
+  const first = Object.values(s.pets).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt - b.createdAt)[0]
+  if (first) return first.id
+  const created = createEmptyPet('main', 0, resolveLang(uiLang()))
+  s.pets.main = created
+  return 'main'
 }
 
 function defaultPetId(): string {
@@ -1023,10 +1076,36 @@ function tickBody(pet: StoredPet, nowMs = Date.now()): void {
   }
 }
 
-function outfitsOfPet(pet: StoredPet) {
-  return pet.isHakimi ? HAKIMI_OUTFITS : pet.isWhale ? WHALE_OUTFITS : OTHER_OUTFITS
+export function resolveStandaloneRoomStyle(pet: StoredPet): ExplicitRoomStyle {
+  const explicit = normalizeExplicitRoomStyle(pet.roomStyle)
+    ?? normalizeExplicitRoomStyle(pet.profile?.roomStyle)
+  if (explicit) return explicit
+  const av = (pet.profile?.avatar ?? '').trim()
+  if (av.startsWith('/art/hakimi/')) return 'hakimi'
+  if (av === '/art/avatar.webp' || av.startsWith('/art/avatars/')) return 'dafeifish'
+  if (av && !/^(\/|https?:|data:)/.test(av)) return 'none'
+  if (pet.isHakimi) return 'hakimi'
+  if (pet.isWhale) return 'dafeifish'
+  const sp = (pet.profile?.species ?? '').trim()
+  if (/^(hakimi|哈基米|ハキミ)$/i.test(sp)) return 'hakimi'
+  if (/^(dafeifish|大肥鱼|大肥魚|big fat fish|whale|whale girl|鲸鱼|鯨魚|大鲸鱼|大鯨魚|小鲸鱼|小鯨魚|鲸鱼女孩|鯨魚女孩|小鱼|小魚|鱼|魚|ビッグファットフィッシュ|おデブ魚)$/i.test(sp)) return 'dafeifish'
+  return 'none'
 }
-const hasCharacterArt = (pet: StoredPet) => !!(pet.isWhale || pet.isHakimi)
+
+function applyStandaloneRoomStyle(pet: StoredPet, style: ExplicitRoomStyle): void {
+  pet.roomStyle = style
+  pet.isHakimi = style === 'hakimi'
+  pet.isWhale = style === 'dafeifish'
+  if (pet.profile) {
+    pet.profile = { ...pet.profile, roomStyle: style }
+  }
+}
+
+function outfitsOfPet(pet: StoredPet) {
+  const style = resolveStandaloneRoomStyle(pet)
+  return style === 'hakimi' ? HAKIMI_OUTFITS : style === 'dafeifish' ? WHALE_OUTFITS : OTHER_OUTFITS
+}
+const hasCharacterArt = (pet: StoredPet) => resolveStandaloneRoomStyle(pet) !== 'none'
 
 function currentOutfitForPet(pet: StoredPet, lang = pet.lang): OutfitNow {
   const s = getState()
@@ -1236,6 +1315,8 @@ function buildPersona(pet: StoredPet, answers: Record<string, unknown>): { profi
   const customSpecies = rawSpecies === 'custom' ? str(answers.speciesCustom).slice(0, 24) : ''
   const isHakimi = rawSpecies === 'hakimi'
   const isWhale = !isHakimi && (rawSpecies === 'dafeifish' || (rawSpecies === 'custom' && !customSpecies))
+  const roomStyle: ExplicitRoomStyle = isHakimi ? 'hakimi' : isWhale ? 'dafeifish' : 'none'
+  pet.roomStyle = roomStyle
   pet.isWhale = isWhale
   pet.isHakimi = isHakimi
 
@@ -1297,13 +1378,14 @@ function buildPersona(pet: StoredPet, answers: Record<string, unknown>): { profi
     `${favFoodDisplay}が大好きな${species}`,
   )[lang]
 
-  const profile: PetProfile = {
+  const profile: PetProfileWithRoom = {
     name,
     species,
     avatar: isHakimi ? '/art/hakimi/avatar.webp' : isWhale ? '/art/avatar.webp' : '✨',
     tagline,
     userName,
     bornAt: Date.now(),
+    roomStyle,
   }
 
   const persona = renderLocalizedPersona({
@@ -2196,11 +2278,12 @@ async function tickStandaloneProactive(): Promise<void> {
 function ensureStandaloneProactiveTimer(): void {
   if (proactiveTimerStarted || typeof window === 'undefined') return
   proactiveTimerStarted = true
-  setInterval(() => {
+  const timer = setInterval(() => {
     void tickStandaloneProactive()
   }, 2 * MIN_MS)
+  ;(timer as { unref?: () => void }).unref?.()
   let hiddenSince = 0
-  document.addEventListener('visibilitychange', () => {
+  document.addEventListener?.('visibilitychange', () => {
     if (document.hidden) {
       hiddenSince = Date.now()
     } else if (hiddenSince && Date.now() - hiddenSince > 60_000) {
@@ -2393,17 +2476,20 @@ async function handleStandaloneOnboardingImport(p: StoredPet, b: any): Promise<{
   }
   const finalMems = parsedMems.length > 0 ? parsedMems : (rawMemory ? parseFallbackMemories(rawMemory) : [])
 
-  p.isWhale = mentionsWhale
-  p.isHakimi = mentionsHakimi
+  const requestedRoomStyle = normalizeExplicitRoomStyle(b?.roomStyle)
+  const resolvedRoomStyle: ExplicitRoomStyle = requestedRoomStyle
+    ?? (mentionsHakimi ? 'hakimi' : mentionsWhale ? 'dafeifish' : 'none')
   p.persona = persona
   p.profile = {
     name,
     species,
-    avatar: mentionsHakimi ? '/art/hakimi/avatar.webp' : mentionsWhale ? '/art/avatar.webp' : '✨',
+    avatar: resolvedRoomStyle === 'hakimi' ? '/art/hakimi/avatar.webp' : resolvedRoomStyle === 'dafeifish' ? '/art/avatar.webp' : '✨',
     tagline,
     userName,
     bornAt: Date.now(),
+    roomStyle: resolvedRoomStyle,
   }
+  applyStandaloneRoomStyle(p, resolvedRoomStyle)
   p.onboarded = true
   p.energy = 84
   p.fullness = 78
@@ -2461,20 +2547,37 @@ async function handleStandaloneOnboardingImport(p: StoredPet, b: any): Promise<{
 }
 
 // ---------- Save Backup Export & Import (openfish-save-v1) ----------
+function extractBackupSyncId(input: unknown): string | undefined {
+  if (!input || typeof input !== 'object') return undefined
+  const obj = input as Record<string, unknown>
+  if (typeof obj.syncId === 'string') return normalizeSyncId(obj.syncId)
+  if (obj.pet && typeof obj.pet === 'object') {
+    return normalizeSyncId((obj.pet as Record<string, unknown>).syncId)
+  }
+  if (obj.backup && typeof obj.backup === 'object') {
+    return extractBackupSyncId(obj.backup)
+  }
+  return undefined
+}
+
 function exportStandaloneBackup(p: StoredPet): OpenFishPetBackup {
   if (!p.onboarded || !p.profile) {
     throw httpErr(400, t('当前角色还没有孵化，暂时无法导出存档'))
   }
+  const syncId = ensurePetSyncId(p)
+  const roomStyle = resolveStandaloneRoomStyle(p)
   return {
     format: 'openfish-save-v1',
     exportedAt: Date.now(),
-    appVersion: SERVER_VERSION,
+    appVersion: STANDALONE_APP_VERSION,
     pet: {
-      profile: { ...p.profile },
+      syncId,
+      roomStyle,
+      profile: { ...p.profile, roomStyle },
       persona: p.persona,
       lang: p.lang,
       knowledge: p.knowledge,
-    },
+    } as OpenFishPetBackup['pet'] & { syncId: string; roomStyle: ExplicitRoomStyle },
     memories: p.memories
       .filter(m => !m.supersededBy)
       .map(m => ({
@@ -2499,21 +2602,52 @@ function exportStandaloneBackup(p: StoredPet): OpenFishPetBackup {
   }
 }
 
-export function findStandalonePetSlotForBackup(name: string): { petId?: string; createNew: boolean } {
+export function findStandalonePetSlotForBackup(
+  backupOrName: unknown,
+): { petId?: string; createNew: boolean; matchedBy: 'syncId' | 'empty' | 'none' } {
   const s = getState()
-  const clean = name.trim()
   const pets = Object.values(s.pets).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.createdAt - b.createdAt)
-  const sameName = pets.find(p => p.onboarded && p.profile?.name.trim() === clean)
-  if (sameName) return { petId: sameName.id, createNew: false }
+  const incomingSyncId = extractBackupSyncId(backupOrName)
+  if (incomingSyncId) {
+    const matched = pets.find(p => p.onboarded && normalizeSyncId(p.syncId) === incomingSyncId)
+    if (matched) return { petId: matched.id, createNew: false, matchedBy: 'syncId' }
+  }
   const hasOtherOnboarded = pets.some(p => p.onboarded && p.profile)
-  if (hasOtherOnboarded) return { createNew: true }
-  return { petId: s.pets.main ? 'main' : defaultPetId(), createNew: false }
+  if (hasOtherOnboarded) return { createNew: true, matchedBy: 'none' }
+  return { petId: s.pets.main ? 'main' : defaultPetId(), createNew: false, matchedBy: 'empty' }
+}
+
+export function inspectStandaloneBackup(backup: unknown, targetPetId?: string): {
+  incomingSyncId?: string
+  targetSyncId?: string
+  targetPetName?: string
+  sameIdentity: boolean
+  slot: { petId?: string; createNew: boolean; matchedBy: 'syncId' | 'empty' | 'none' }
+} {
+  const s = getState()
+  const incomingSyncId = extractBackupSyncId(backup)
+  const target = targetPetId ? s.pets[targetPetId] : s.pets[defaultPetId()]
+  const targetSyncId = target ? normalizeSyncId(target.syncId) : undefined
+  const sameIdentity = Boolean(incomingSyncId && targetSyncId && incomingSyncId === targetSyncId)
+  return {
+    incomingSyncId,
+    targetSyncId,
+    targetPetName: target?.profile?.name,
+    sameIdentity,
+    slot: findStandalonePetSlotForBackup(backup),
+  }
 }
 
 export async function importStandaloneBackup(
   backup: unknown,
   opts?: { createNew?: boolean; petId?: string },
-): Promise<BackupImportResult> {
+): Promise<BackupImportResult & {
+  duplicateMemories?: number
+  skippedMemories?: number
+  duplicateMessages?: number
+  skippedMessages?: number
+  syncId?: string
+}> {
   const rawObj = (
     backup
     && typeof backup === 'object'
@@ -2541,41 +2675,63 @@ export async function importStandaloneBackup(
     throw httpErr(400, t('存档格式不对，请选择有效的 OpenFish 存档文件'))
   }
 
-  const s = getState()
+  const candidate = structuredClone(getState())
   let target: StoredPet
   if (opts?.createNew) {
-    if (Object.keys(s.pets).length >= MAX_PETS) {
+    if (Object.keys(candidate.pets).length >= MAX_PETS) {
       throw httpErr(400, t('最多同时养 {n} 条，先送走一条再来吧', { n: MAX_PETS }))
     }
     const id = uid('pet-')
-    const maxOrder = Math.max(-1, ...Object.values(s.pets).map(x => Number.isFinite(x.order) ? x.order : 0))
+    const maxOrder = Math.max(-1, ...Object.values(candidate.pets).map(x => Number.isFinite(x.order) ? x.order : 0))
     const lang: Lang = typeof rawPet.lang === 'string' && rawPet.lang ? resolveLang(rawPet.lang) : uiLang()
     const created = createEmptyPet(id, maxOrder + 1, lang)
     if (typeof rawPet.lang === 'string' && rawPet.lang) created.langChosen = true
-    created.human = { ...s.config.human }
-    created.contextCfg = { ...s.config.context }
-    s.pets[id] = created
+    created.human = { ...candidate.config.human }
+    created.contextCfg = { ...candidate.config.context }
+    candidate.pets[id] = created
     target = created
   } else {
-    target = getPet(opts?.petId)
+    const targetId = opts?.petId || defaultPetIdFromState(candidate)
+    const found = candidate.pets[targetId]
+    if (!found) throw httpErr(404, t('没有这条鱼，可能已经送走了'))
+    target = found
+  }
+
+  const incomingSyncId = normalizeSyncId(rawPet.syncId)
+  if (incomingSyncId) {
+    target.syncId = incomingSyncId
+  } else if (!normalizeSyncId(target.syncId)) {
+    target.syncId = globalThis.crypto?.randomUUID?.() ?? uid('sync-')
   }
 
   const name = rawProfile.name.trim().slice(0, 24)
   const species = typeof rawProfile.species === 'string' && rawProfile.species.trim()
     ? rawProfile.species.trim().slice(0, 24)
     : 'dafeifish'
-  const isWhale = species === 'dafeifish' || /大肥鱼|大肥魚|鲸鱼女孩|鯨魚女孩|dafeifish|whale\s*girl/i.test(`${species}\n${rawPet.persona}`)
-  const isHakimi = !isWhale && (species === 'hakimi' || /哈基米|hakimi|ハキミ/i.test(`${species}\n${rawPet.persona}`))
-  const avatar = typeof rawProfile.avatar === 'string' && rawProfile.avatar.trim()
-    ? rawProfile.avatar.trim()
-    : (isHakimi ? '/art/hakimi/avatar.webp' : isWhale ? '/art/avatar.webp' : '✨')
+  const rawAvatar = typeof rawProfile.avatar === 'string' ? rawProfile.avatar.trim() : ''
+  const explicitRoom = normalizeExplicitRoomStyle(rawPet.roomStyle) ?? normalizeExplicitRoomStyle(rawProfile.roomStyle)
+  let resolvedRoom: ExplicitRoomStyle
+  if (explicitRoom) {
+    resolvedRoom = explicitRoom
+  } else if (rawAvatar.startsWith('/art/hakimi/')) {
+    resolvedRoom = 'hakimi'
+  } else if (rawAvatar === '/art/avatar.webp' || rawAvatar.startsWith('/art/avatars/')) {
+    resolvedRoom = 'dafeifish'
+  } else if (rawAvatar && !/^(\/|https?:|data:)/.test(rawAvatar)) {
+    resolvedRoom = 'none'
+  } else {
+    const inferredWhale = species === 'dafeifish' || /大肥鱼|大肥魚|鲸鱼女孩|鯨魚女孩|dafeifish|whale\s*girl/i.test(`${species}\n${rawPet.persona}`)
+    const inferredHakimi = !inferredWhale && (species === 'hakimi' || /哈基米|hakimi|ハキミ/i.test(`${species}\n${rawPet.persona}`))
+    resolvedRoom = inferredHakimi ? 'hakimi' : inferredWhale ? 'dafeifish' : 'none'
+  }
+  const avatar = rawAvatar
+    || (resolvedRoom === 'hakimi' ? '/art/hakimi/avatar.webp' : resolvedRoom === 'dafeifish' ? '/art/avatar.webp' : '✨')
   const tagline = typeof rawProfile.tagline === 'string' ? rawProfile.tagline.trim().slice(0, 80) : ''
   const userName = typeof rawProfile.userName === 'string' ? rawProfile.userName.trim().slice(0, 24) : ''
   const bornAt = typeof rawProfile.bornAt === 'number' && Number.isFinite(rawProfile.bornAt) ? rawProfile.bornAt : Date.now()
 
-  target.profile = { name, species, avatar, tagline, userName, bornAt }
-  target.isWhale = isWhale
-  target.isHakimi = isHakimi
+  target.profile = { name, species, avatar, tagline, userName, bornAt, roomStyle: resolvedRoom }
+  applyStandaloneRoomStyle(target, resolvedRoom)
   target.persona = rawPet.persona
   if (typeof rawPet.lang === 'string' && rawPet.lang) {
     target.lang = resolveLang(rawPet.lang)
@@ -2587,16 +2743,28 @@ export async function importStandaloneBackup(
   target.onboarded = true
   target.lastBodyTick = Date.now()
   ensureTodayTimeline(target)
-  if (target.id === 'main') s.config.onboarded = true
+  if (target.id === 'main') candidate.config.onboarded = true
 
   const existingMemTexts = new Set(target.memories.filter(m => !m.supersededBy).map(m => m.text.trim()))
   const addedMemories: MemoryItem[] = []
+  let duplicateMemories = 0
+  let skippedMemories = 0
   const rawMemories = Array.isArray(raw.memories) ? raw.memories : []
   for (const entry of rawMemories) {
-    if (!entry || typeof entry !== 'object') continue
+    if (!entry || typeof entry !== 'object') {
+      skippedMemories++
+      continue
+    }
     const m = entry as Record<string, unknown>
     const text = typeof m.text === 'string' ? m.text.trim().slice(0, 500) : ''
-    if (!text || existingMemTexts.has(text)) continue
+    if (!text) {
+      skippedMemories++
+      continue
+    }
+    if (existingMemTexts.has(text)) {
+      duplicateMemories++
+      continue
+    }
     existingMemTexts.add(text)
     const kind: MemoryKind = typeof m.kind === 'string' && VALID_MEMORY_KINDS.has(m.kind as MemoryKind)
       ? (m.kind as MemoryKind)
@@ -2626,18 +2794,32 @@ export async function importStandaloneBackup(
 
   const existingMsgKeys = new Set(target.messages.map(m => `${m.role}|${m.ts}|${m.text}|${m.sticker ?? ''}`))
   const addedMessages: ChatMessage[] = []
+  let duplicateMessages = 0
+  let skippedMessages = 0
   const rawMessages = Array.isArray(raw.messages) ? raw.messages.slice(-500) : []
   for (const entry of rawMessages) {
-    if (!entry || typeof entry !== 'object') continue
+    if (!entry || typeof entry !== 'object') {
+      skippedMessages++
+      continue
+    }
     const m = entry as Record<string, unknown>
     const role: ChatMessage['role'] | '' = m.role === 'user' ? 'user' : (m.role === 'assistant' || m.role === 'pet') ? 'pet' : ''
-    if (!role) continue
+    if (!role) {
+      skippedMessages++
+      continue
+    }
     const text = typeof m.text === 'string' ? m.text : ''
     const sticker = typeof m.sticker === 'string' && STICKER_LABELS[m.sticker] ? m.sticker : undefined
-    if (!text.trim() && !sticker) continue
+    if (!text.trim() && !sticker) {
+      skippedMessages++
+      continue
+    }
     const ts = typeof m.ts === 'number' && Number.isFinite(m.ts) ? m.ts : Date.now()
     const key = `${role}|${ts}|${text}|${sticker ?? ''}`
-    if (existingMsgKeys.has(key)) continue
+    if (existingMsgKeys.has(key)) {
+      duplicateMessages++
+      continue
+    }
     existingMsgKeys.add(key)
     const chatMsg: ChatMessage = {
       id: uid('m-'),
@@ -2655,7 +2837,7 @@ export async function importStandaloneBackup(
     target.messages.sort((a, b) => a.ts - b.ts)
   }
 
-  saveState()
+  commitCandidateState(candidate, t('手机存储空间不足，存档未保存，请清理空间后重试'))
 
   const st = statusOfPet(target)
   const ctx = contextOfPet(target)
@@ -2678,6 +2860,11 @@ export async function importStandaloneBackup(
     profile: target.profile,
     importedMemories: addedMemories.length,
     importedMessages: addedMessages.length,
+    duplicateMemories,
+    skippedMemories,
+    duplicateMessages,
+    skippedMessages,
+    syncId: target.syncId,
   }
 }
 
@@ -3270,9 +3457,9 @@ async function checkStandaloneUpdate(force = false): Promise<UpdateInfo> {
     Boolean(ver && dismissedVer && normalizeVersion(ver) === dismissedVer)
 
   if (!force && cached && cached.ok && cached.latestVersion && Date.now() - cached.checkedAt < UPDATE_TTL_MS) {
-    const hasUpdate = compareSemver(cached.latestVersion, APP_VERSION) > 0
+    const hasUpdate = compareSemver(cached.latestVersion, STANDALONE_APP_VERSION) > 0
     return {
-      currentVersion: APP_VERSION,
+      currentVersion: STANDALONE_APP_VERSION,
       latestVersion: cached.latestVersion,
       hasUpdate,
       dismissed: hasUpdate ? isDismissed(cached.latestVersion) : false,
@@ -3285,7 +3472,7 @@ async function checkStandaloneUpdate(force = false): Promise<UpdateInfo> {
   }
 
   const offlineFallback = (): UpdateInfo => ({
-    currentVersion: APP_VERSION,
+    currentVersion: STANDALONE_APP_VERSION,
     latestVersion: cached?.latestVersion ?? null,
     hasUpdate: false,
     dismissed: false,
@@ -3332,9 +3519,9 @@ async function checkStandaloneUpdate(force = false): Promise<UpdateInfo> {
       ok: true,
     })
 
-    const hasUpdate = compareSemver(tag, APP_VERSION) > 0
+    const hasUpdate = compareSemver(tag, STANDALONE_APP_VERSION) > 0
     return {
-      currentVersion: APP_VERSION,
+      currentVersion: STANDALONE_APP_VERSION,
       latestVersion: tag,
       hasUpdate,
       dismissed: hasUpdate ? isDismissed(tag) : false,
@@ -3402,6 +3589,18 @@ function saveMoments(): void {
   try {
     localStorage.setItem(MOMENTS_KEY, JSON.stringify(memMoments))
   } catch { /* ignore quota full */ }
+}
+
+function commitMoments(candidate: MomentPost[], errorMessage?: string): MomentPost[] {
+  const normalized = [...candidate].sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_MOMENTS)
+  const serialized = JSON.stringify(normalized)
+  try {
+    localStorage.setItem(MOMENTS_KEY, serialized)
+  } catch {
+    throw httpErr(507, errorMessage ?? t('手机存储空间不足，数据未保存，请清理空间后重试'))
+  }
+  memMoments = normalized
+  return memMoments
 }
 
 function userDisplayNameFor(pet?: StoredPet): string {
@@ -3618,9 +3817,8 @@ async function generateMomentPost(pet: StoredPet, promptHint?: string): Promise<
     createdAt: Date.now(),
   }
 
-  const list = loadMoments()
-  list.unshift(post)
-  saveMoments()
+  const next = [post, ...loadMoments()]
+  commitMoments(next)
 
   void schedulePeerMomentReactions(post.id)
   return hydrateMoment(post)
@@ -3648,8 +3846,12 @@ async function schedulePeerMomentReactions(momentId: string): Promise<void> {
       if (!livePost || !peer || !peer.onboarded || !peer.profile) continue
 
       if (!livePost.likes.includes(peer.id)) {
-        livePost.likes.push(peer.id)
-        saveMoments()
+        const next = structuredClone(loadMoments())
+        const targetPost = next.find(m => m.id === momentId)
+        if (targetPost && !targetPost.likes.includes(peer.id)) {
+          targetPost.likes.push(peer.id)
+          try { commitMoments(next) } catch { /* ignore background quota full */ }
+        }
       }
 
       const shouldComment = i === 0 || Math.random() < 0.55
@@ -3675,7 +3877,8 @@ async function schedulePeerMomentReactions(momentId: string): Promise<void> {
       if (!commentText) commentText = fallbackPeerComment(peer, ownerName || peer.profile.name)
 
       // Re-verify post wasn't deleted while awaiting LLM
-      const stillThere = loadMoments().find(m => m.id === momentId)
+      const next = structuredClone(loadMoments())
+      const stillThere = next.find(m => m.id === momentId)
       if (!stillThere) return
       stillThere.comments.push({
         id: uid('mc-'),
@@ -3685,7 +3888,7 @@ async function schedulePeerMomentReactions(momentId: string): Promise<void> {
         text: commentText,
         createdAt: Date.now(),
       })
-      saveMoments()
+      try { commitMoments(next) } catch { /* ignore background quota full */ }
     }
   } catch { /* non-blocking background reactions never fail requests */ }
 }
@@ -3719,7 +3922,8 @@ async function scheduleOwnerCommentReply(momentId: string, userComment: MomentCo
     }
     if (!replyText) replyText = fallbackOwnerReply(owner)
 
-    const stillThere = loadMoments().find(m => m.id === momentId)
+    const next = structuredClone(loadMoments())
+    const stillThere = next.find(m => m.id === momentId)
     if (!stillThere) return
     stillThere.comments.push({
       id: uid('mc-'),
@@ -3730,7 +3934,7 @@ async function scheduleOwnerCommentReply(momentId: string, userComment: MomentCo
       text: replyText,
       createdAt: Date.now(),
     })
-    saveMoments()
+    try { commitMoments(next) } catch { /* ignore background quota full */ }
   } catch { /* non-blocking background reply never fails requests */ }
 }
 
@@ -3771,6 +3975,23 @@ function saveDiaries(): void {
   try {
     localStorage.setItem(DIARY_KEY, JSON.stringify(memDiaries))
   } catch { /* ignore quota full */ }
+}
+
+function commitDiaries(candidate: Record<string, DiaryEntry[]>, errorMessage?: string): Record<string, DiaryEntry[]> {
+  const normalized: Record<string, DiaryEntry[]> = {}
+  for (const [pid, arr] of Object.entries(candidate)) {
+    normalized[pid] = [...arr]
+      .sort((a, b) => b.day.localeCompare(a.day))
+      .slice(0, MAX_DIARIES_PER_PET)
+  }
+  const serialized = JSON.stringify(normalized)
+  try {
+    localStorage.setItem(DIARY_KEY, serialized)
+  } catch {
+    throw httpErr(507, errorMessage ?? t('手机存储空间不足，数据未保存，请清理空间后重试'))
+  }
+  memDiaries = normalized
+  return memDiaries
 }
 
 function fallbackDiaryEntry(
@@ -3847,10 +4068,9 @@ function fallbackDiaryEntry(
 
 async function generateStandaloneDiary(pet: StoredPet, day: string, force: boolean): Promise<DiaryEntry> {
   if (!pet.onboarded || !pet.profile) throw httpErr(400, t('还没有孵出来'))
-  const allDiaries = loadDiaries()
-  const petList = (allDiaries[pet.id] ??= [])
-  const existingIdx = petList.findIndex(e => e.day === day)
-  const existing = existingIdx >= 0 ? petList[existingIdx] : undefined
+  const existingList = loadDiaries()[pet.id] ?? []
+  const existingIdx = existingList.findIndex(e => e.day === day)
+  const existing = existingIdx >= 0 ? existingList[existingIdx] : undefined
   if (existing && !force) return existing
 
   const st = statusOfPet(pet)
@@ -3952,9 +4172,13 @@ async function generateStandaloneDiary(pet: StoredPet, day: string, force: boole
     updatedAt: now,
   }
 
-  if (existingIdx >= 0) petList[existingIdx] = entry
-  else petList.unshift(entry)
-  saveDiaries()
+  const nextAll = structuredClone(loadDiaries())
+  const nextList = nextAll[pet.id] ? [...nextAll[pet.id]] : []
+  const nextIdx = nextList.findIndex(e => e.day === day)
+  if (nextIdx >= 0) nextList[nextIdx] = entry
+  else nextList.unshift(entry)
+  nextAll[pet.id] = nextList
+  commitDiaries(nextAll)
   return entry
 }
 
@@ -4233,11 +4457,15 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
         ts: Date.now(),
         turnId: uid('turn-'),
       }
-      p.messages.push(msg)
-      p.unread = 0
-      saveState()
-      emitStandaloneEvent({ type: 'message', petId: p.id, message: msg })
-      void runPetTurn(p)
+      const candidate = structuredClone(s)
+      const candidatePet = candidate.pets[p.id]
+      if (!candidatePet) throw httpErr(404, t('没有这条鱼，可能已经送走了'))
+      candidatePet.messages.push(msg)
+      candidatePet.unread = 0
+      commitCandidateState(candidate, t('手机存储空间不足，消息未保存，请清理空间后重试'))
+      const persistedPet = getPet(p.id)
+      emitStandaloneEvent({ type: 'message', petId: persistedPet.id, message: msg })
+      void runPetTurn(persistedPet)
       return jsonResponse(msg)
     }
 
@@ -4436,7 +4664,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       const lang = uiLang()
       const key = lang === 'zh-TW' ? 'tw' : lang === 'en' ? 'en' : lang === 'ja' ? 'ja' : 'zh'
       const qc = q.get('character')
-      const char: 'whale' | 'hakimi' = qc === 'hakimi' ? 'hakimi' : qc === 'whale' ? 'whale' : (pet().isHakimi ? 'hakimi' : 'whale')
+      const char: 'whale' | 'hakimi' = qc === 'hakimi' ? 'hakimi' : qc === 'whale' ? 'whale' : (resolveStandaloneRoomStyle(pet()) === 'hakimi' ? 'hakimi' : 'whale')
       const src = char === 'hakimi' ? HAKIMI_AVATARS : AVATARS
       const base = char === 'hakimi' ? '/art/hakimi/avatars' : '/art/avatars'
       const list: AvatarOption[] = src.map(a => ({ id: a.id, name: a[key], url: `${base}/${a.id}.webp` }))
@@ -4446,27 +4674,49 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       const p = pet()
       const b = await parseJsonBody(init)
       if (!p.profile) throw httpErr(400, t('还没有孵出来'))
-      let nextUrl = ''
+      const explicitRoom = normalizeExplicitRoomStyle(b.roomStyle)
+      let nextUrl = p.profile.avatar
+      let nextRoomStyle: ExplicitRoomStyle | undefined = explicitRoom
       if (typeof b.id === 'string') {
         const prefixed = b.id.startsWith('hakimi:')
         const rawId = prefixed ? b.id.slice('hakimi:'.length) : b.id
-        const char: 'whale' | 'hakimi' = prefixed || b.character === 'hakimi' ? 'hakimi' : b.character === 'whale' ? 'whale' : (p.isHakimi ? 'hakimi' : 'whale')
+        const char: 'whale' | 'hakimi' = prefixed || b.character === 'hakimi' || explicitRoom === 'hakimi'
+          ? 'hakimi'
+          : (b.character === 'whale' || b.character === 'dafeifish' || explicitRoom === 'dafeifish')
+            ? 'whale'
+            : (resolveStandaloneRoomStyle(p) === 'hakimi' ? 'hakimi' : 'whale')
         const src = char === 'hakimi' ? HAKIMI_AVATARS : AVATARS
         if (!src.some(a => a.id === rawId)) throw httpErr(404, t('没有这个头像'))
         nextUrl = char === 'hakimi' ? `/art/hakimi/avatars/${rawId}.webp` : `/art/avatars/${rawId}.webp`
+        nextRoomStyle = explicitRoom ?? (char === 'hakimi' ? 'hakimi' : 'dafeifish')
       } else if (typeof b.fileId === 'string') {
         const f = loadFiles().get(b.fileId)
         if (!f) throw httpErr(400, t('图片找不到了'))
         nextUrl = f.dataUrl
       } else if (typeof b.emoji === 'string' && b.emoji.trim()) {
         nextUrl = b.emoji.trim().slice(0, 8)
+        nextRoomStyle = explicitRoom ?? 'none'
+      } else if (explicitRoom) {
+        if (explicitRoom === 'hakimi') {
+          if (!nextUrl.startsWith('/art/hakimi/')) nextUrl = '/art/hakimi/avatar.webp'
+        } else if (explicitRoom === 'dafeifish') {
+          if (nextUrl !== '/art/avatar.webp' && !nextUrl.startsWith('/art/avatars/')) nextUrl = '/art/avatar.webp'
+        } else if (nextUrl.startsWith('/art/')) {
+          nextUrl = '✨'
+        }
       } else {
         throw httpErr(400, t('要选一个头像，或者先上传一张图片'))
       }
       p.wardrobe.avatarFollows = false
       p.profile = { ...p.profile, avatar: nextUrl }
+      if (nextRoomStyle) {
+        applyStandaloneRoomStyle(p, nextRoomStyle)
+      }
       saveState()
       emitStandaloneEvent({ type: 'pets', pets: listPetSummaries() })
+      if (nextRoomStyle) {
+        emitStandaloneEvent({ type: 'wardrobe', petId: p.id, wardrobe: wardrobeStateForPet(p, uiLang()) })
+      }
       return jsonResponse(p.profile)
     }
 
@@ -4907,19 +5157,21 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       const idx = list.findIndex(m => m.id === mid)
       if (!seg[3] && method === 'DELETE') {
         if (idx >= 0) {
-          list.splice(idx, 1)
-          saveMoments()
+          const next = list.filter((_, i) => i !== idx)
+          commitMoments(next)
         }
         return jsonResponse({ ok: true })
       }
       if (idx < 0) throw httpErr(404, t('这条动态已经不在了'))
       const post = list[idx]
       if (seg[3] === 'like' && method === 'POST') {
-        const li = post.likes.indexOf('user')
-        if (li >= 0) post.likes.splice(li, 1)
-        else post.likes.push('user')
-        saveMoments()
-        return jsonResponse(hydrateMoment(post))
+        const next = structuredClone(list)
+        const targetPost = next[idx]
+        const li = targetPost.likes.indexOf('user')
+        if (li >= 0) targetPost.likes.splice(li, 1)
+        else targetPost.likes.push('user')
+        commitMoments(next)
+        return jsonResponse(hydrateMoment(targetPost))
       }
       if (seg[3] === 'comment' && method === 'POST') {
         const b = await parseJsonBody(init)
@@ -4935,10 +5187,12 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
           text: cleanText,
           createdAt: Date.now(),
         }
-        post.comments.push(comment)
-        saveMoments()
+        const next = structuredClone(list)
+        const targetPost = next[idx]
+        targetPost.comments.push(comment)
+        commitMoments(next)
         void scheduleOwnerCommentReply(post.id, comment)
-        return jsonResponse(hydrateMoment(post))
+        return jsonResponse(hydrateMoment(targetPost))
       }
     }
 
@@ -4964,8 +5218,9 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       if (list) {
         const idx = list.findIndex(e => e.day === day)
         if (idx >= 0) {
-          list.splice(idx, 1)
-          saveDiaries()
+          const next = structuredClone(all)
+          next[p.id].splice(idx, 1)
+          commitDiaries(next)
         }
       }
       return jsonResponse({ ok: true })

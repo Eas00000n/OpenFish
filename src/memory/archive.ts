@@ -30,7 +30,7 @@ function toRow(r: any): ArchiveRow {
 }
 export function rowsAfter(app: App, afterSeq: number, uptoSeq: number, limit: number): ArchiveRow[] {
   if (!hasArchive(app)) return []
-  return (app.db.prepare(`select ${COLS} from archive where seq>? and seq<=? order by seq limit ?`).all(afterSeq, uptoSeq, limit) as any[]).map(toRow)
+  return (app.db.prepare(`select ${COLS} from archive where seq>? and seq<=? and coalesce(turn_id, '')!='backup' order by seq limit ?`).all(afterSeq, uptoSeq, limit) as any[]).map(toRow)
 }
 export function maxSeq(app: App): number {
   if (!hasArchive(app)) return 0
@@ -46,7 +46,7 @@ export function rowsOfTurn(app: App, turnId: string): ArchiveRow[] {
 }
 export function recentRows(app: App, role: string, limit: number): ArchiveRow[] {
   if (!hasArchive(app)) return []
-  return (app.db.prepare(`select ${COLS} from archive where role=? and hidden=0 order by seq desc limit ?`).all(role, limit) as any[]).map(toRow)
+  return (app.db.prepare(`select ${COLS} from archive where role=? and hidden=0 and coalesce(turn_id, '')!='backup' order by seq desc limit ?`).all(role, limit) as any[]).map(toRow)
 }
 
 /** Adds archive rows that are not indexed yet (user and pet text only; tool output is not something anyone said). */

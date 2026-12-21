@@ -2,7 +2,7 @@
 keywords: weather, rain, snow, cold, hot, temperature, city, place, location, locate, clothes, wear, outfit, change clothes, wardrobe, pajamas, cape, dress, avatar follows outfit
 ---
 # Weather and what to wear
-In "{{ui:设置}} → {{ui:天气}}" (in the "{{ui:所有鱼共用}}" part: all pets share one place):
+In "{{ui:设置}} → {{ui:天气}}" (shared by all pets, so everyone sees the same place):
 - Type a city, search, tap a result, and that place's weather is used.
 - "{{ui:定位我}}": guesses a city from this computer's internet address, looked up only when tapped.
 - "{{ui:不用天气了}}": no weather; you dress by the season.

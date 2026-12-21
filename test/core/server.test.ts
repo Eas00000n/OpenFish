@@ -29,9 +29,35 @@ function call(port: number, method: string, path: string, o: { host?: string; or
   })
 }
 
-test('server: local trust, pairing, rate limit, settings masking, uploads, messages', async () => {
+test('server: default server.lan=false rejects non-loopback and cross-origin requests with 403', async () => {
   const mock = await startMock({ quiet: true })
   const { app, agent } = bootCore(tmpHome(), mock.url, { provider: { apiKey: 'sk-secret-123456789' } })
+  const srv = await startServer(app, { port: 0, host: '127.0.0.1' })
+  const p = srv.port
+  try {
+    assert.equal(app.config.get().server.lan, false)
+    const boot = await call(p, 'GET', '/api/boot')
+    assert.equal(boot.status, 200)
+    assert.equal(boot.json.hasKey, true)
+    assert.ok(!JSON.stringify(boot.json).includes('secret'))
+
+    // Default local-only mode: DNS rebinding, cross-origin, and LAN hosts are all refused with 403
+    assert.equal((await call(p, 'GET', '/api/boot', { host: `evil.example:${p}` })).status, 403)
+    assert.equal((await call(p, 'POST', '/api/stop', { origin: 'http://evil.example', body: {} })).status, 403)
+    const lan = `192.168.1.5:${p}`
+    assert.equal((await call(p, 'GET', '/api/messages', { host: lan })).status, 403)
+    assert.equal((await call(p, 'GET', '/api/pair', { host: lan })).status, 403)
+    assert.equal((await call(p, 'GET', '/files/x', { host: lan })).status, 403)
+  } finally {
+    await agent.shutdown()
+    await srv.close()
+    await mock.close()
+  }
+})
+
+test('server: lan=true local trust, pairing, rate limit, settings masking, uploads, messages', async () => {
+  const mock = await startMock({ quiet: true })
+  const { app, agent } = bootCore(tmpHome(), mock.url, { provider: { apiKey: 'sk-secret-123456789' }, server: { lan: true } })
   const srv = await startServer(app, { port: 0, host: '127.0.0.1' })
   const p = srv.port
   try {

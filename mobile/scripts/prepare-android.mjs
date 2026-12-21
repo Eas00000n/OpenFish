@@ -15,7 +15,8 @@ const REPO_DIR = resolve(MOBILE_DIR, '..')
 const ANDROID_DIR = join(MOBILE_DIR, 'android')
 const APP_MAIN = join(ANDROID_DIR, 'app', 'src', 'main')
 
-const APP_VERSION = '0.7.1'
+const rootPkg = JSON.parse(readFileSync(join(REPO_DIR, 'package.json'), 'utf8'))
+const APP_VERSION = String(rootPkg.version || '0.7.1').trim()
 const APP_VERSION_CODE = 11
 
 if (!existsSync(ANDROID_DIR)) {

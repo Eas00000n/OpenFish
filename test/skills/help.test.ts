@@ -28,7 +28,7 @@ function uiStrings(): Set<string> {
 
 // Settings that have no control in the interface (so the help need not name them). If one gets a control, this test asks for help text.
 const NO_UI: Record<string, string> = {
-  后台用的模型: 'follows the chat model', 等你打完字的时间: 'fixed', 关掉的工具: 'no switch', 搜索服务: 'chosen by itself', 端口: 'desktop app picks it',
+  等你打完字的时间: 'fixed', 关掉的工具: 'no switch', 搜索服务: 'chosen by itself', 端口: 'desktop app picks it',
 }
 // Labels of src/core/settings.ts that the page words differently.
 const SAME_AS: Record<string, string> = { 服务商: '用哪家的模型', 'API key': '把 key 贴到这里', 思考强度: '回复前想多久', 语言: '语言' }

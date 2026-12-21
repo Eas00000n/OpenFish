@@ -44,14 +44,41 @@ export function kvSet(db: DatabaseSync, key: string, value: string): void {
   db.prepare('INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value)
 }
 
+const txDepth = new WeakMap<DatabaseSync, number>()
+
 export function tx<T>(db: DatabaseSync, fn: () => T): T {
+  const depth = txDepth.get(db) ?? 0
+  const nested = depth > 0 || Boolean((db as { isTransaction?: boolean }).isTransaction)
+  txDepth.set(db, depth + 1)
+  if (nested) {
+    const sp = `of_tx_${depth + 1}`
+    db.exec(`SAVEPOINT ${sp}`)
+    try {
+      const r = fn()
+      db.exec(`RELEASE SAVEPOINT ${sp}`)
+      return r
+    } catch (e) {
+      try {
+        db.exec(`ROLLBACK TO SAVEPOINT ${sp}`)
+        db.exec(`RELEASE SAVEPOINT ${sp}`)
+      } catch {}
+      throw e
+    } finally {
+      if (depth === 0) txDepth.delete(db)
+      else txDepth.set(db, depth)
+    }
+  }
   db.exec('BEGIN IMMEDIATE')
   try {
     const r = fn()
     db.exec('COMMIT')
     return r
   } catch (e) {
-    db.exec('ROLLBACK')
+    try {
+      db.exec('ROLLBACK')
+    } catch {}
     throw e
+  } finally {
+    txDepth.delete(db)
   }
 }

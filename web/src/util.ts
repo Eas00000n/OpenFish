@@ -23,8 +23,15 @@ export function avatarUrl(p: PetProfile | null): string {
 }
 const WHALE_SPECIES = /^(dafeifish|大肥鱼|大肥魚|big fat fish|whale|whale girl|鲸鱼|鯨魚|大鲸鱼|大鯨魚|小鲸鱼|小鯨魚|鲸鱼女孩|鯨魚女孩|小鱼|小魚|鱼|魚|ビッグファットフィッシュ|おデブ魚)$/i
 const HAKIMI_SPECIES = /^(hakimi|哈基米|ハキミ)$/i
+type ExplicitRoomStyle = 'dafeifish' | 'hakimi' | 'none'
+const explicitRoomStyle = (p: PetProfile | null): ExplicitRoomStyle | undefined => {
+  const rs = (p as (PetProfile & { roomStyle?: ExplicitRoomStyle }) | null)?.roomStyle
+  return rs === 'dafeifish' || rs === 'hakimi' || rs === 'none' ? rs : undefined
+}
 export const isHakimi = (p: PetProfile | null): boolean => {
   if (!p) return false
+  const rs = explicitRoomStyle(p)
+  if (rs) return rs === 'hakimi'
   const av = (p.avatar ?? '').trim()
   if (av.startsWith('/art/hakimi/')) return true
   if (av === '/art/avatar.webp' || av.startsWith('/art/avatars/')) return false
@@ -35,6 +42,8 @@ export const isHakimi = (p: PetProfile | null): boolean => {
 /** The room art shows the illustrated whale girl; custom characters can also opt into the whale room via its avatar/room style. */
 export const isWhale = (p: PetProfile | null) => {
   if (!p) return true
+  const rs = explicitRoomStyle(p)
+  if (rs) return rs === 'dafeifish'
   if (isHakimi(p)) return false
   const av = (p.avatar ?? '').trim()
   if (av === '/art/avatar.webp' || av.startsWith('/art/avatars/')) return true

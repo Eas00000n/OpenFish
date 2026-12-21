@@ -43,7 +43,7 @@ async function boot(home: string, mock: MockServer, o: Opts = {}) {
   const app = createBaseApp(home, { quiet: true }) as App & ReturnType<typeof createBaseApp>
   if (o.first !== false)
     app.config.patch({ provider: { baseUrl: mock.url, apiKey: 'test', vision: true }, human: { debounceMs: 30, typingSpeed: 100 }, tools: { workspace: tmp('of-ws-') }, ui: { language: 'zh-CN' } }) // Chinese pet whatever the OS language
-  const clock = o.clock
+  const clock = o.clock ?? { t: day(15) }
   app.tools = createTools(app)
   app.memory = createMemory(app)
   const life = createLife(app, { ...(clock ? { now: () => clock.t } : {}), random: () => 0.7 })
@@ -130,9 +130,10 @@ test('invalid values are refused in plain Chinese and change nothing; out-of-ran
     const clamp = async (body: any, get: (c: Config) => unknown, want: unknown) => assert.equal(get((await b.patch(body)).j), want, JSON.stringify(body))
     await clamp({ human: { typingSpeed: -5 } }, (c) => c.human.typingSpeed, 1)
     await clamp({ human: { typingSpeed: 1e12 } }, (c) => c.human.typingSpeed, 100)
-    await clamp({ computer: { maxMinutes: 0 } }, (c) => c.computer.maxMinutes, 1)
+    await clamp({ computer: { maxMinutes: -5 } }, (c) => c.computer.maxMinutes, 0)
+    await clamp({ computer: { maxMinutes: 0 } }, (c) => c.computer.maxMinutes, 0)
     await clamp({ computer: { maxMinutes: 2.6 } }, (c) => c.computer.maxMinutes, 3)
-    await clamp({ computer: { maxMinutes: 1e9 } }, (c) => c.computer.maxMinutes, 240)
+    await clamp({ computer: { maxMinutes: 1e9 } }, (c) => c.computer.maxMinutes, 1440)
     await clamp({ context: { maxTokens: -1 } }, (c) => c.context.maxTokens, 16_000)
     await clamp({ ui: { fontScale: 99 } }, (c) => c.ui.fontScale, 1.6)
     // derived sizes and the onboarding flag are not settings
@@ -571,6 +572,12 @@ test('LAN access and pairing: switching it off shuts phones out at once, on lets
       body: o.body === undefined ? undefined : JSON.stringify(o.body),
     })
   try {
+    // default server.lan is false: not listening on the LAN until switched on
+    assert.equal(b.app.config.get().server.lan, false)
+    await assert.rejects(lan('/api/messages'), 'not listening on the LAN by default')
+    assert.equal((await b.api('GET', '/api/pair')).j.url, null)
+
+    assert.equal((await b.patch({ server: { lan: true } })).status, 200)
     assert.equal((await lan('/api/messages')).status, 401)
     const pin = (await b.api('GET', '/api/pair')).j.pin
     const paired = await lan('/api/pair', { method: 'POST', body: { pin } })

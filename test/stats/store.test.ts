@@ -145,7 +145,8 @@ test('every purpose used in src/ is sorted into a kind (a new one must be added 
   for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/purpose: *['`]([\w.]+)['`]/g)) purposes.add(m[1])
   assert.ok(purposes.has('chat') && purposes.has('room') && purposes.has('activity'))
   const expect: Record<string, string> = { chat: 'chat', room: 'group', 'room.compact': 'group', 'room.facts': 'group', 'memory.extract': 'memory', 'memory.rollup': 'memory',
-    'compact.summary': 'tidy', 'compact.check': 'tidy', 'compact.condense': 'tidy', activity: 'activity', 'activity.summary': 'activity', 'life.persona': 'other', test: 'other' }
+    'compact.summary': 'tidy', 'compact.check': 'tidy', 'compact.condense': 'tidy', activity: 'activity', 'activity.summary': 'activity',
+    'life.persona': 'other', 'life.import': 'other', 'social.moment': 'other', 'social.comment': 'other', 'social.reply': 'other', 'social.diary': 'other', test: 'other' }
   for (const p of purposes) assert.ok(p in expect, `new purpose "${p}": decide its kind in kindOf() and here`)
   for (const [p, k] of Object.entries(expect)) assert.equal(kindOf(p), k, p)
 })

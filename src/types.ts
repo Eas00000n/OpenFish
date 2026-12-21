@@ -211,6 +211,7 @@ export interface MemoryApi {
   flush(uptoSeq: number): Promise<void>
   list(q?: string): MemoryItem[]
   add(m: Partial<MemoryItem> & { text: string; kind: MemoryKind }): MemoryItem
+  restore?(m: Partial<MemoryItem> & { text: string; kind: MemoryKind; slot?: string }, opts?: { emit?: boolean }): MemoryItem
   update(id: string, p: Partial<MemoryItem>): MemoryItem
   remove(id: string): void // really forgets: also from the next snapshot and the search index
 }
@@ -222,8 +223,9 @@ export interface OnboardingQuestion {
   options?: { value: string; label: string; emoji?: string; desc?: string; excludes?: Record<string, string[]> }[] // excludes: {questionId: [values]} that can't go with this option; disable whichever is answered second
   min?: number; max?: number; labels?: string[]; placeholder?: string; optional?: boolean; default?: unknown
 }
-export interface PetProfile { name: string; species: string; avatar: string; tagline: string; userName: string; bornAt: number }
-export type RoomStyle = 'auto' | 'dafeifish' | 'hakimi' | 'none'
+export type ExplicitRoomStyle = 'dafeifish' | 'hakimi' | 'none'
+export interface PetProfile { name: string; species: string; avatar: string; tagline: string; userName: string; bornAt: number; roomStyle?: ExplicitRoomStyle }
+export type RoomStyle = 'auto' | ExplicitRoomStyle
 export interface ImportOnboardingRequest {
   persona: string
   rawMemory?: string
@@ -244,8 +246,10 @@ export interface OpenFishPetBackup {
   pet: {
     profile: PetProfile
     persona: string
+    roomStyle?: ExplicitRoomStyle
     lang?: Lang
     knowledge?: KnowledgeLevel
+    syncId?: string
   }
   memories: Array<{
     kind: MemoryKind
@@ -270,6 +274,12 @@ export interface BackupImportResult {
   profile: PetProfile
   importedMemories: number
   importedMessages: number
+  duplicateMemories?: number
+  skippedMemories?: number
+  failedMemories?: number
+  duplicateMessages?: number
+  skippedMessages?: number
+  syncId?: string
 }
 
 // ---------- update check ----------
@@ -344,7 +354,8 @@ export interface LifeApi {
   editPersona(text: string): void
   /** Renames her: profile, sheet and the name in the persona (user edits kept, read again at the next segment); her old name becomes a memory. Throws an Error with a UI message. */
   setName?(name: string): PetProfile
-  setAvatar?(urlOrEmoji: string): PetProfile // '/art/avatars/<id>.webp', '/files/<id>' or an emoji; throws an Error with a Chinese message
+  setAvatar?(urlOrEmoji: string, opts?: { roomStyle?: ExplicitRoomStyle }): PetProfile // '/art/avatars/<id>.webp', '/files/<id>' or an emoji; throws an Error with a Chinese message
+  setRoomStyle?(style: ExplicitRoomStyle): PetProfile
   /** Re-reads life_kv.sheet into memory (e.g. after restoring a backup) and emits fresh status. */
   reloadSheet?(): void
   knowledge?(): KnowledgeLevel

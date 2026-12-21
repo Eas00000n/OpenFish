@@ -37,11 +37,11 @@ function formatPetLine(app: App, p: PetSummary): string {
     } catch {}
   }
   const name = p.profile?.name || p.id
-  const species = p.profile?.species ? `，${p.profile.species}` : ''
+  const species = p.profile?.species ? `，${p.profile.species}` : '' // i18n-ok
   const state = st ? (st.asleep ? t('睡着了') : t('醒着')) : p.awake ? t('醒着') : t('休息中')
-  const doing = st?.text ? `，${st.text}` : ''
-  const mood = st?.mood ? `（${t('心情：')}${st.mood.replace(/^心情/, '')}）` : ''
-  return `- ${name}（id: ${p.id}${species}）：${state}${doing}${mood}`
+  const doing = st?.text ? `，${st.text}` : '' // i18n-ok
+  const mood = st?.mood ? `（${t('心情：')}${st.mood.replace(/^心情/, '')}）` : '' // i18n-ok
+  return `- ${name}（id: ${p.id}${species}）：${state}${doing}${mood}` // i18n-ok
 }
 
 export function petTools(app: App): Tool[] {
@@ -95,7 +95,7 @@ export function petTools(app: App): Tool[] {
       const others = all.filter((p) => p.id !== myId)
       const found = findOtherPet(others, target)
       if (!found) {
-        const names = others.filter((p) => p.onboarded).map((p) => `${p.profile?.name || p.id}(${p.id})`).join('、')
+        const names = others.filter((p) => p.onboarded).map((p) => `${p.profile?.name || p.id}(${p.id})`).join('、') // i18n-ok
         return fail(names ? t('找不到「{target}」，家里的小伙伴有：{names}。', { target, names }) : t('家里目前没有其他小伙伴。'))
       }
 

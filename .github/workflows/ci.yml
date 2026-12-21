@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, Build & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install root & web dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install desktop dependencies
+        run: npm ci --prefix desktop --ignore-scripts
+
+      - name: Typecheck (core)
+        run: npm run typecheck
+
+      - name: Typecheck (web)
+        run: npm run typecheck -w web
+
+      - name: Typecheck (desktop)
+        run: npm run typecheck --prefix desktop
+
+      - name: Build web
+        run: npm run build -w web
+
+      - name: Run tests (isolated HOME)
+        run: |
+          TMP_HOME="$(mktemp -d)"
+          trap 'rm -rf "$TMP_HOME"' EXIT
+          HOME="$TMP_HOME" npm test

@@ -1,39 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { addArea, type AreaDict } from '../../../src/i18n/index.ts'
 import { api } from '../api.ts'
 import { boot, errText, openPet, toast, useStore } from '../store.ts'
-import { isMobileApp, pullLanBackupToStandalone, setMobileMode, useMobileMode } from '../mobile/bridge.ts'
+import { inspectStandaloneBackup, isMobileApp, pullLanBackupToStandalone, setMobileMode, useMobileMode } from '../mobile/bridge.ts'
 import { coarsePointer, petName } from '../util.ts'
 import { Icon } from '../icons.tsx'
-import { t } from '../i18n.ts'
-
-const BACKUP_EXPORT_I18N: AreaDict = {
-  en: {
-    '存档已保存到 {location}（{m} 条记忆、{c} 条聊天记录）': 'Save exported to {location} ({m} memories, {c} messages)',
-    '导出存档失败：{msg}': 'Failed to export save: {msg}',
-    '分享存档失败：{msg}': 'Failed to share save: {msg}',
-    '复制存档内容': 'Copy save JSON',
-    '存档内容已复制到剪贴板': 'Save JSON copied to clipboard',
-    '复制失败，请检查剪贴板权限': 'Copy failed — check clipboard permissions',
-  },
-  'zh-TW': {
-    '存档已保存到 {location}（{m} 条记忆、{c} 条聊天记录）': '存檔已儲存到 {location}（{m} 條記憶、{c} 條聊天記錄）',
-    '导出存档失败：{msg}': '匯出存檔失敗：{msg}',
-    '分享存档失败：{msg}': '分享存檔失敗：{msg}',
-    '复制存档内容': '複製存檔內容',
-    '存档内容已复制到剪贴板': '存檔內容已複製到剪貼簿',
-    '复制失败，请检查剪贴板权限': '複製失敗，請檢查剪貼簿權限',
-  },
-  ja: {
-    '存档已保存到 {location}（{m} 条记忆、{c} 条聊天记录）': '{location} にセーブを保存しました（記憶 {m} 件・メッセージ {c} 件）',
-    '导出存档失败：{msg}': 'セーブの書き出しに失敗しました：{msg}',
-    '分享存档失败：{msg}': 'セーブの共有に失敗しました：{msg}',
-    '复制存档内容': 'セーブ内容をコピー',
-    '存档内容已复制到剪贴板': 'セーブ内容をクリップボードにコピーしました',
-    '复制失败，请检查剪贴板权限': 'コピーに失敗しました。クリップボード権限を確認してください',
-  },
-}
-addArea('backup-export', BACKUP_EXPORT_I18N)
+import { t, tk } from '../i18n.ts'
 
 interface DesktopShellBridge {
   saveFile?: (filename: string, content: string) => Promise<{ saved: boolean; canceled?: boolean; path?: string; error?: string }>
@@ -216,10 +187,28 @@ export function BackupSection() {
         return
       }
 
+      const backupObj = parsed as { pet?: { profile?: { name?: string }; syncId?: string }; memories?: unknown[]; messages?: unknown[] }
+      if (!createNew && onboarded) {
+        const sameIdentity = mobileApp && mobileMode === 'standalone'
+          ? inspectStandaloneBackup(parsed, petId).sameIdentity
+          : false
+        if (!sameIdentity) {
+          const memCount = Array.isArray(backupObj.memories) ? backupObj.memories.length : 0
+          const msgCount = Array.isArray(backupObj.messages) ? backupObj.messages.length : 0
+          const ok = typeof window !== 'undefined' && typeof window.confirm === 'function'
+            ? window.confirm(t(
+                '这份存档与当前角色「{target}」不是同一个角色标识。继续覆盖将替换「{target}」的人设，并合并 {m} 条记忆和 {c} 条聊天记录。确定要覆盖吗？',
+                { target: name, m: memCount, c: msgCount },
+              ))
+            : false
+          if (!ok) return
+        }
+      }
+
       const res = await api.importBackup(parsed, { createNew }, petId)
       await boot()
       if (res?.petId) openPet(res.petId)
-      const importedName = res?.profile?.name || (parsed as { pet?: { profile?: { name?: string } } }).pet?.profile?.name || name
+      const importedName = res?.profile?.name || backupObj.pet?.profile?.name || name
       toast(t('已导入「{name}」的存档（{m} 条记忆、{c} 条聊天记录）', {
         name: importedName,
         m: res?.importedMemories ?? 0,
@@ -235,14 +224,22 @@ export function BackupSection() {
   const onPullToStandalone = async () => {
     if (pulling) return
     setPulling(true)
+    setCopiedToStandalone(false)
     try {
       const res = await pullLanBackupToStandalone(petId)
       setCopiedToStandalone(true)
-      toast(t('已复制到手机单机模式（{m} 条记忆、{c} 条聊天记录）', {
+      const msgKey = res.matchedBy === 'syncId'
+        ? tk('已同步「{name}」到手机单机模式（新增 {m} 条记忆、{c} 条聊天记录）')
+        : res.createdNew
+          ? tk('已作为独立角色「{name}」复制到手机单机模式（{m} 条记忆、{c} 条聊天记录）')
+          : tk('已复制到手机单机模式（{m} 条记忆、{c} 条聊天记录）')
+      toast(t(msgKey, {
+        name: res.name || name,
         m: res?.importedMemories ?? 0,
         c: res?.importedMessages ?? 0,
       }))
     } catch (err) {
+      setCopiedToStandalone(false)
       toast(errText(err), 'error')
     } finally {
       setPulling(false)

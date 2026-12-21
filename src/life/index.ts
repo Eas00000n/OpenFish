@@ -1,5 +1,5 @@
 // Her life: persona, onboarding, day, mood, sleep, proactive messages, reply shaping.
-import type { Activity, App, Body, ImportOnboardingRequest, ImportOnboardingResult, Lang, LifeApi, LifeEvent, MemoryItem, OutfitNow, PetProfile, PetStatus } from '../types.ts'
+import type { Activity, App, Body, ExplicitRoomStyle, ImportOnboardingRequest, ImportOnboardingResult, Lang, LifeApi, LifeEvent, MemoryItem, OutfitNow, PetProfile, PetStatus } from '../types.ts'
 import { LANGS, resolveLang, t, tFor } from '../i18n/index.ts'
 import { careNote, crisis, low, optIn, optOut, urgent } from './care.ts'
 import { type Block, type DayPlan, keyAfter, planDay } from './day.ts'
@@ -38,7 +38,8 @@ export interface Life extends LifeApi {
   tick(): Promise<void>
   plan(ts?: number): DayPlan
   proactiveLog(limit?: number): ProRecord[]
-  setAvatar(urlOrEmoji: string): PetProfile
+  setAvatar(urlOrEmoji: string, opts?: { roomStyle?: ExplicitRoomStyle }): PetProfile
+  setRoomStyle(style: ExplicitRoomStyle): PetProfile
   setName(name: string): PetProfile
   reloadSheet(): void
   knowledge(): KnowledgeLevel
@@ -47,6 +48,9 @@ export interface Life extends LifeApi {
   setLang(lang: Lang): string
   importOnboarding(input: ImportOnboardingRequest): Promise<ImportOnboardingResult>
 }
+
+type LifeSheet = Sheet & { roomStyle?: ExplicitRoomStyle }
+const isExplicitRoomStyle = (v: unknown): v is ExplicitRoomStyle => v === 'dafeifish' || v === 'hakimi' || v === 'none'
 
 interface State {
   affection: number; mood: number; moodAt: number // mood: extra points from conversation, decaying
@@ -75,7 +79,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   }
   const setKv = (k: string, v: unknown) => db.prepare('insert or replace into life_kv(k, v) values(?, ?)').run(k, JSON.stringify(v))
 
-  let sheet: Sheet = getKv<Sheet | null>('sheet', null) ?? buildSheet({}, DEFAULT_SEED)
+  let sheet: LifeSheet = getKv<LifeSheet | null>('sheet', null) ?? buildSheet({}, DEFAULT_SEED)
   sheet.knowledge = knowledgeLevel(sheet.knowledge) // teen/college/... from round 1
   migratePersona()
   let S: State = { ...FRESH, ...getKv<Partial<State>>('state', {}) }
@@ -484,14 +488,16 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const seed = Math.floor(rand() * 2 ** 32) >>> 0
     const want = String(answers?.lang ?? '')
     const l: Lang = (LANGS as string[]).includes(want) ? want as Lang : lang()
-    const s = buildSheet(answers ?? {}, seed, l)
+    const built = buildSheet(answers ?? {}, seed, l)
+    const roomStyle: ExplicitRoomStyle = built.presetKey === 'hakimi' ? 'hakimi' : built.presetKey === 'dafeifish' ? 'dafeifish' : 'none'
+    const s: LifeSheet = { ...built, roomStyle }
     const character = (await polish(s)) ?? characterBlock(s)
     sheet = s
     plans.clear()
     const t = now()
     S = { ...FRESH, affection: AFFECTION_START[effectiveRelation(s)] ?? 60, bornAt: t, nextProAt: t + 3 * HOUR }
     const profile: PetProfile = { name: localName(l, s.name), species: localName(l, s.species), avatar: s.presetKey === 'hakimi' ? '/art/hakimi/avatar.webp' : s.presetKey === 'dafeifish' ? '/art/avatar.webp' : s.emoji, userName: s.userName, bornAt: t,
-      tagline: taglineFor(s) }
+      tagline: taglineFor(s), roomStyle }
     setKv('sheet', s); setKv('answers', answers ?? {}); setKv('persona', renderPersona(s, character)); setKv('personaEdited', false)
     setKv('character', character); setKv('characterLang', l); setKv('personaVersion', PERSONA_VERSION); setKv('langChecked', true)
     setKv('profile', profile); save()
@@ -508,6 +514,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const extracted = await runImportOnboarding(app, { ...input, persona: personaText, lang: l }, { lang: l, now })
     const seed = Math.floor(rand() * 2 ** 32) >>> 0
     const presetKey = extracted.isWhale ? 'dafeifish' : extracted.isHakimi ? 'hakimi' : 'custom'
+    const roomStyle: ExplicitRoomStyle = extracted.isWhale ? 'dafeifish' : extracted.isHakimi ? 'hakimi' : 'none'
     const base = buildSheet(
       {
         species: presetKey,
@@ -518,12 +525,13 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       seed,
       l,
     )
-    const s: Sheet = {
+    const s: LifeSheet = {
       ...base,
       name: extracted.name,
       userName: extracted.userName,
       species: extracted.isWhale ? '大肥鱼' : extracted.isHakimi ? '哈基米' : extracted.species, // i18n-ok: stored preset species key
       presetKey,
+      roomStyle,
       emoji: extracted.isWhale ? '🐳' : extracted.isHakimi ? '🐱' : '✨',
     }
     sheet = s
@@ -537,6 +545,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       tagline: extracted.tagline,
       userName: extracted.userName,
       bornAt: t0,
+      roomStyle,
     }
     setKv('sheet', s)
     setKv('answers', { imported: true })
@@ -609,40 +618,55 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
       emitStatus(true)
       return next
     },
-    setAvatar(urlOrEmoji: string) {
+    setAvatar(urlOrEmoji: string, opts?: { roomStyle?: ExplicitRoomStyle }) {
       const p = getKv<PetProfile | null>('profile', null)
       if (!p) throw new Error(t('她还没孵出来，先完成孵化再换头像'))
       const v = String(urlOrEmoji ?? '').trim()
       const ok = /^\/(art|files)\/[\w./-]{1,200}$/.test(v) && !v.includes('..') || (v.length > 0 && v.length <= 16 && !/[<>"'\s/]/.test(v))
       if (!ok) throw new Error(t('这个头像用不了，换一张试试'))
-      const next = { ...p, avatar: v }
+      const nextRoomStyle: ExplicitRoomStyle | undefined = isExplicitRoomStyle(opts?.roomStyle)
+        ? opts.roomStyle
+        : v.startsWith('/art/hakimi/')
+          ? 'hakimi'
+          : v === '/art/avatar.webp' || v.startsWith('/art/avatars/')
+            ? 'dafeifish'
+            : !v.startsWith('/')
+              ? 'none'
+              : p.roomStyle
+      const next: PetProfile = { ...p, avatar: v, ...(nextRoomStyle ? { roomStyle: nextRoomStyle } : {}) }
       setKv('profile', next)
-      let presetChanged = false
-      if (v.startsWith('/art/hakimi/')) {
-        if (sheet.presetKey !== 'hakimi') {
-          sheet = { ...sheet, presetKey: 'hakimi', emoji: '🐱' }
-          presetChanged = true
-        }
-      } else if (v === '/art/avatar.webp' || v.startsWith('/art/avatars/')) {
-        if (sheet.presetKey !== 'dafeifish') {
-          sheet = { ...sheet, presetKey: 'dafeifish', emoji: '🐳' }
-          presetChanged = true
-        }
-      } else if (!v.startsWith('/')) {
-        if (sheet.presetKey !== 'custom') {
-          sheet = { ...sheet, presetKey: 'custom', emoji: v }
-          presetChanged = true
+      if (nextRoomStyle) {
+        const targetPreset = nextRoomStyle === 'hakimi' ? 'hakimi' : nextRoomStyle === 'dafeifish' ? 'dafeifish' : 'custom'
+        const targetEmoji = nextRoomStyle === 'hakimi' ? '🐱' : nextRoomStyle === 'dafeifish' ? '🐳' : (!v.startsWith('/') ? v : (sheet.emoji && sheet.emoji !== '🐳' && sheet.emoji !== '🐱' ? sheet.emoji : '✨'))
+        const changed = sheet.presetKey !== targetPreset || sheet.roomStyle !== nextRoomStyle
+        sheet = { ...sheet, presetKey: targetPreset, roomStyle: nextRoomStyle, emoji: targetEmoji }
+        setKv('sheet', sheet)
+        if (changed) {
+          try { db.prepare("DELETE FROM wardrobe_kv WHERE k IN ('applied', 'avatarSet', 'choice', 'pin')").run() } catch {}
+          emitStatus(true)
         }
       }
-      if (presetChanged) {
-        setKv('sheet', sheet)
+      return next
+    },
+    setRoomStyle(style: ExplicitRoomStyle) {
+      const p = getKv<PetProfile | null>('profile', null)
+      if (!p) throw new Error(t('她还没孵出来，先完成孵化再换头像'))
+      if (!isExplicitRoomStyle(style)) throw new Error(t('这个头像用不了，换一张试试'))
+      const next: PetProfile = { ...p, roomStyle: style }
+      setKv('profile', next)
+      const targetPreset = style === 'hakimi' ? 'hakimi' : style === 'dafeifish' ? 'dafeifish' : 'custom'
+      const targetEmoji = style === 'hakimi' ? '🐱' : style === 'dafeifish' ? '🐳' : (sheet.emoji && sheet.emoji !== '🐳' && sheet.emoji !== '🐱' ? sheet.emoji : '✨')
+      const changed = sheet.presetKey !== targetPreset || sheet.roomStyle !== style
+      sheet = { ...sheet, presetKey: targetPreset, roomStyle: style, emoji: targetEmoji }
+      setKv('sheet', sheet)
+      if (changed) {
         try { db.prepare("DELETE FROM wardrobe_kv WHERE k IN ('applied', 'avatarSet', 'choice', 'pin')").run() } catch {}
         emitStatus(true)
       }
       return next
     },
     reloadSheet() {
-      const saved = getKv<Sheet | null>('sheet', null)
+      const saved = getKv<LifeSheet | null>('sheet', null)
       if (saved) sheet = { ...saved, knowledge: knowledgeLevel(saved.knowledge) }
       plans.clear()
       emitStatus(true)

@@ -10,5 +10,6 @@ In "{{ui:设置}} → {{ui:模型}}":
 5. Click "{{ui:试一下能不能用}}", save once it connects.
 
 Switching provider keeps the other provider's key, so switching back needs no retyping. "{{ui:删掉这个 key}}" removes it.
+If they need multiple endpoints or custom HTTP headers, they can manage multiple provider profiles under "{{ui:模型}}", pick an active profile for chat and a background profile, set a separate background model for utility tasks (like memory extraction), and add custom request headers as needed.
 Each pet can also use a model of her own: "{{ui:设置}} → {{ui:她}} → {{ui:她用的模型}}", pick "{{ui:她自己用别的}}"; it uses the key saved for that provider under "{{ui:模型}}". "{{ui:跟大家一样}}" goes back to the shared one.
 You can switch to another model of the same provider and change how long you think (change_setting); keys, the API address and switching provider they do themselves. Never ask for a key in the chat, and tell them not to paste it there.

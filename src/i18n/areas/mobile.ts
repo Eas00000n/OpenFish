@@ -1,0 +1,223 @@
+import type { AreaDict } from '../index.ts'
+
+// Mobile dual-mode (standalone + LAN pairing) and backup export strings.
+const area: AreaDict = {
+  en: {
+    '阶跃星辰（按量付费）': 'StepFun (Pay-as-you-go)',
+    '阶跃开放平台按量 API Key': 'StepFun pay-as-you-go API key',
+    '阶跃星辰（Step Plan 套餐）': 'StepFun (Step Plan)',
+    'Step Plan 专属套餐 Key': 'Step Plan subscription API key',
+    '还没有孵出来': 'Not hatched yet',
+    '没有这样东西': 'Item not found',
+    '一晚要睡 3 到 16 个小时': 'Sleep duration must be between 3 and 16 hours',
+    '这条动态已经不在了': 'This moment is no longer available',
+    '日期格式不对': 'Invalid date format',
+    '手机独立模式不支持电脑窗口操作；切换到「连接电脑版」即可远程看她刷抖音、逛 B 站':
+      'Standalone phone mode does not run a desktop browser window. Switch to "Connect to PC" to watch her browse Douyin or Bilibili.',
+    '手机独立模式不支持电脑浏览器窗口；连上电脑版后就能让她去刷视频啦':
+      'Desktop browser windows run on PC. Pair with your PC OpenFish to let her browse videos!',
+    '当前是手机独立模式；想和电脑同步，请点「切换连接模式」连接电脑版 OpenFish':
+      'Currently running standalone on this phone. Tap "Switch connection mode" to sync with OpenFish on your PC.',
+    '还没有连接电脑上的 OpenFish，请先配对或切换到手机独立模式':
+      'Not connected to PC OpenFish yet. Pair first or switch to standalone mode.',
+    '地址格式不对，比如 192.168.1.5:5210': 'Invalid address format, e.g. 192.168.1.5:5210',
+    '电脑上的 OpenFish 关着「允许手机连接」': '"Allow phone connection" is turned off on your PC OpenFish',
+    '在电脑上打开 OpenFish → 设置 → 手机配对 → 打开「允许手机连接」':
+      'On your PC, open OpenFish → Settings → Phone pairing → turn on "Allow phone connection".',
+    '连不上这台电脑（{url}）': 'Cannot reach PC at {url}',
+    '请确认：① 手机和电脑连着同一个 Wi-Fi（关掉访客网络隔离） ② 电脑上的 OpenFish 正在运行且开了「允许手机连接」 ③ 防火墙或 VPN（TUN 模式）没有拦住 5210 端口':
+      'Check: 1) Phone and PC are on the same Wi-Fi (not isolated guest Wi-Fi)  2) OpenFish is running on PC with "Allow phone connection" enabled  3) Firewall or VPN (TUN mode) is not blocking port 5210',
+    '请输入 6 位配对码': 'Enter the 6-digit pairing code',
+    '在手机上养一条有自己小日子的鱼': 'Raise a pet fish with her own cozy daily life, right in your pocket',
+    '选一种方式开始，以后随时可以在「设置」里切换': 'Choose how to start — you can switch anytime in Settings',
+    '手机直接养鱼': 'Raise on Phone (Standalone)',
+    '推荐 · 无需电脑': 'Recommended · No PC needed',
+    '100% 在手机本地运行，填上 DeepSeek、阶跃星辰、Claude、OpenAI 等 API Key 就能孵鱼、聊天、喂零食、看天气换穿搭。':
+      'Runs 100% locally on your phone. Add a DeepSeek, StepFun, Claude, or OpenAI API key to hatch, chat, feed snacks, and see weather outfits.',
+    '无需电脑': 'No PC needed',
+    '本地记忆': 'On-device memory',
+    '房间互动 & 群聊': 'Room care & groups',
+    '直接开始养鱼': 'Start on this phone',
+    '继续手机独立养鱼': 'Continue standalone mode',
+    '连接电脑版（局域网）': 'Connect to PC (Wi-Fi Sync)',
+    'Wi-Fi 同步': 'Wi-Fi Sync',
+    '连上同一个 Wi-Fi 下电脑正在运行的 OpenFish，和电脑、微信 / QQ / Telegram 共享同一条鱼和全部记忆。':
+      'Sync over Wi-Fi with OpenFish running on your computer — share the exact same pets and memories across PC, WeChat, QQ, and Telegram.',
+    '电脑地址（或直接粘贴扫码链接）': 'PC address (or paste QR pairing URL)',
+    '比如 192.168.1.5:5210 或粘贴 #pair= 链接': 'e.g. 192.168.1.5:5210 or paste #pair= link',
+    '检测中…': 'Checking…',
+    '已连上电脑 OpenFish': 'Reached PC OpenFish',
+    '6 位配对码': '6-digit pairing code',
+    '在电脑 OpenFish 打开「设置 → 手机配对」查看': 'Find it on your PC in OpenFish → Settings → Phone pairing',
+    '配对并连接电脑': 'Pair & connect to PC',
+    '正在配对…': 'Pairing…',
+    '恢复上次的电脑连接（{url}）': 'Reconnect to paired PC ({url})',
+    '切换连接模式': 'Switch connection mode',
+    '连接模式': 'Connection mode',
+    '当前：手机独立养鱼（数据保存在本机）': 'Current: Standalone on phone (stored locally on device)',
+    '当前：已连接电脑版（{url}）': 'Current: Synced with PC ({url})',
+    '已识别配对码 {pin}，点下面按钮即可配对': 'Detected pairing code {pin} — tap below to pair',
+    '人设内容不能是空的': 'Persona text cannot be empty',
+    '手机存储空间不足，数据未保存，请清理空间后重试': 'Not enough storage on this phone — data was not saved. Free up some space and try again.',
+    '手机存储空间不足，消息未保存，请清理空间后重试': 'Not enough storage on this phone — message was not saved. Free up some space and retry.',
+    '手机存储空间不足，存档未保存，请清理空间后重试': 'Not enough storage on this phone — save was not imported. Free up some space and try again.',
+    '存档已保存到 {location}（{m} 条记忆、{c} 条聊天记录）': 'Save exported to {location} ({m} memories, {c} messages)',
+    '导出存档失败：{msg}': 'Failed to export save: {msg}',
+    '分享存档失败：{msg}': 'Failed to share save: {msg}',
+    '复制存档内容': 'Copy save JSON',
+    '存档内容已复制到剪贴板': 'Save JSON copied to clipboard',
+    '复制失败，请检查剪贴板权限': 'Copy failed — check clipboard permissions',
+    '这份存档与当前角色「{target}」不是同一个角色标识。继续覆盖将替换「{target}」的人设，并合并 {m} 条记忆和 {c} 条聊天记录。确定要覆盖吗？':
+      'This save does not match the identity of "{target}". Overwriting will replace "{target}"\'s persona and merge {m} memories and {c} messages. Continue?',
+    '已同步「{name}」到手机单机模式（新增 {m} 条记忆、{c} 条聊天记录）':
+      'Synced "{name}" to phone standalone mode ({m} new memories, {c} new messages)',
+    '已作为独立角色「{name}」复制到手机单机模式（{m} 条记忆、{c} 条聊天记录）':
+      'Copied "{name}" as a separate companion in phone standalone mode ({m} memories, {c} messages)',
+  },
+  'zh-TW': {
+    '阶跃星辰（按量付费）': '階躍星辰（按量付費）',
+    '阶跃开放平台按量 API Key': '階躍開放平台按量 API Key',
+    '阶跃星辰（Step Plan 套餐）': '階躍星辰（Step Plan 方案）',
+    'Step Plan 专属套餐 Key': 'Step Plan 專屬方案 Key',
+    '还没有孵出来': '還沒有孵出來',
+    '没有这样东西': '沒有這樣東西',
+    '一晚要睡 3 到 16 个小时': '一晚要睡 3 到 16 個小時',
+    '这条动态已经不在了': '這條動態已經不在了',
+    '日期格式不对': '日期格式不對',
+    '手机独立模式不支持电脑窗口操作；切换到「连接电脑版」即可远程看她刷抖音、逛 B 站':
+      '手機獨立模式不支援電腦視窗操作；切換到「連接電腦版」即可遠端看她滑抖音、逛 B 站',
+    '手机独立模式不支持电脑浏览器窗口；连上电脑版后就能让她去刷视频啦':
+      '手機獨立模式不支援電腦瀏覽器視窗；連上電腦版後就能讓她去逛影片啦',
+    '当前是手机独立模式；想和电脑同步，请点「切换连接模式」连接电脑版 OpenFish':
+      '目前是手機獨立模式；想和電腦同步，請點「切換連線模式」連接電腦版 OpenFish',
+    '还没有连接电脑上的 OpenFish，请先配对或切换到手机独立模式':
+      '還沒有連接電腦上的 OpenFish，請先配對或切換到手機獨立模式',
+    '地址格式不对，比如 192.168.1.5:5210': '位址格式不對，例如 192.168.1.5:5210',
+    '电脑上的 OpenFish 关着「允许手机连接」': '電腦上的 OpenFish 關著「允許手機連接」',
+    '在电脑上打开 OpenFish → 设置 → 手机配对 → 打开「允许手机连接」':
+      '在電腦上開啟 OpenFish → 設定 → 手機配對 → 開啟「允許手機連接」',
+    '连不上这台电脑（{url}）': '連不上這台電腦（{url}）',
+    '请确认：① 手机和电脑连着同一个 Wi-Fi（关掉访客网络隔离） ② 电脑上的 OpenFish 正在运行且开了「允许手机连接」 ③ 防火墙或 VPN（TUN 模式）没有拦住 5210 端口':
+      '請確認：① 手機和電腦連著同一個 Wi-Fi（關閉訪客網路隔離） ② 電腦上的 OpenFish 正在執行且開啟了「允許手機連接」 ③ 防火牆或 VPN（TUN 模式）沒有擋住 5210 連接埠',
+    '请输入 6 位配对码': '請輸入 6 位數配對碼',
+    '在手机上养一条有自己小日子的鱼': '在手機上養一條有自己小日子的魚',
+    '选一种方式开始，以后随时可以在「设置」里切换': '選一種方式開始，以後隨時可以在「設定」裡切換',
+    '手机直接养鱼': '手機直接養魚',
+    '推荐 · 无需电脑': '推薦 · 無需電腦',
+    '100% 在手机本地运行，填上 DeepSeek、阶跃星辰、Claude、OpenAI 等 API Key 就能孵鱼、聊天、喂零食、看天气换穿搭。':
+      '100% 在手機本機運作，填上 DeepSeek、階躍星辰、Claude、OpenAI 等 API Key 就能孵魚、聊天、餵零食、看天氣換穿搭。',
+    '无需电脑': '無需電腦',
+    '本地记忆': '本機記憶',
+    '房间互动 & 群聊': '房間互動 & 群組',
+    '直接开始养鱼': '直接開始養魚',
+    '继续手机独立养鱼': '繼續手機獨立養魚',
+    '连接电脑版（局域网）': '連接電腦版（區域網路）',
+    'Wi-Fi 同步': 'Wi-Fi 同步',
+    '连上同一个 Wi-Fi 下电脑正在运行的 OpenFish，和电脑、微信 / QQ / Telegram 共享同一条鱼和全部记忆。':
+      '連上同一個 Wi-Fi 下電腦正在執行的 OpenFish，和電腦、微信 / QQ / Telegram 共享同一條魚和全部記憶。',
+    '电脑地址（或直接粘贴扫码链接）': '電腦位址（或直接貼上掃碼連結）',
+    '比如 192.168.1.5:5210 或粘贴 #pair= 链接': '例如 192.168.1.5:5210 或貼上 #pair= 連結',
+    '检测中…': '檢測中…',
+    '已连上电脑 OpenFish': '已連上電腦 OpenFish',
+    '6 位配对码': '6 位數配對碼',
+    '在电脑 OpenFish 打开「设置 → 手机配对」查看': '在電腦 OpenFish 開啟「設定 → 手機配對」查看',
+    '配对并连接电脑': '配對並連接電腦',
+    '正在配对…': '正在配對…',
+    '恢复上次的电脑连接（{url}）': '恢復上次的電腦連線（{url}）',
+    '切换连接模式': '切換連線模式',
+    '连接模式': '連線模式',
+    '当前：手机独立养鱼（数据保存在本机）': '目前：手機獨立養魚（資料儲存在本機）',
+    '当前：已连接电脑版（{url}）': '目前：已連接電腦版（{url}）',
+    '已识别配对码 {pin}，点下面按钮即可配对': '已識別配對碼 {pin}，點下方按鈕即可配對',
+    '人设内容不能是空的': '人設內容不能是空的',
+    '手机存储空间不足，数据未保存，请清理空间后重试': '手機儲存空間不足，資料未儲存，請清理空間後重試',
+    '手机存储空间不足，消息未保存，请清理空间后重试': '手機儲存空間不足，訊息未儲存，請清理空間後重試',
+    '手机存储空间不足，存档未保存，请清理空间后重试': '手機儲存空間不足，存檔未儲存，請清理空間後重試',
+    '存档已保存到 {location}（{m} 条记忆、{c} 条聊天记录）': '存檔已儲存到 {location}（{m} 條記憶、{c} 條聊天記錄）',
+    '导出存档失败：{msg}': '匯出存檔失敗：{msg}',
+    '分享存档失败：{msg}': '分享存檔失敗：{msg}',
+    '复制存档内容': '複製存檔內容',
+    '存档内容已复制到剪贴板': '存檔內容已複製到剪貼簿',
+    '复制失败，请检查剪贴板权限': '複製失敗，請檢查剪貼簿權限',
+    '这份存档与当前角色「{target}」不是同一个角色标识。继续覆盖将替换「{target}」的人设，并合并 {m} 条记忆和 {c} 条聊天记录。确定要覆盖吗？':
+      '這份存檔與目前角色「{target}」不是同一個角色識別。繼續覆蓋將取代「{target}」的人設，並合併 {m} 條記憶和 {c} 條聊天記錄。確定要覆蓋嗎？',
+    '已同步「{name}」到手机单机模式（新增 {m} 条记忆、{c} 条聊天记录）':
+      '已同步「{name}」到手機單機模式（新增 {m} 條記憶、{c} 條聊天記錄）',
+    '已作为独立角色「{name}」复制到手机单机模式（{m} 条记忆、{c} 条聊天记录）':
+      '已作為獨立角色「{name}」複製到手機單機模式（{m} 條記憶、{c} 條聊天記錄）',
+  },
+  ja: {
+    '阶跃星辰（按量付费）': 'StepFun（従量課金）',
+    '阶跃开放平台按量 API Key': 'StepFun 従量課金 API キー',
+    '阶跃星辰（Step Plan 套餐）': 'StepFun（Step Plan 定額）',
+    'Step Plan 专属套餐 Key': 'Step Plan 専用 API キー',
+    '还没有孵出来': 'まだ孵化していません',
+    '没有这样东西': 'アイテムが見つかりません',
+    '一晚要睡 3 到 16 个小时': '睡眠時間は 3〜16 時間の間で設定してください',
+    '这条动态已经不在了': 'この投稿はすでに削除されています',
+    '日期格式不对': '日付の形式が正しくありません',
+    '手机独立模式不支持电脑窗口操作；切换到「连接电脑版」即可远程看她刷抖音、逛 B 站':
+      'スマホ単体モードでは専用ブラウザ操作は利用できません。「パソコン版と接続」に切り替えると遠隔で見守れます。',
+    '手机独立模式不支持电脑浏览器窗口；连上电脑版后就能让她去刷视频啦':
+      'パソコン用ブラウザ機能はパソコン版と同期すると使えます！',
+    '当前是手机独立模式；想和电脑同步，请点「切换连接模式」连接电脑版 OpenFish':
+      '現在はスマホ単体モードです。パソコンと同期するには「接続モードを切替」からパソコン版に接続してください。',
+    '还没有连接电脑上的 OpenFish，请先配对或切换到手机独立模式':
+      'パソコン版 OpenFish に未接続です。ペアリングするか、スマホ単体モードに切り替えてください。',
+    '地址格式不对，比如 192.168.1.5:5210': 'アドレスの形式が正しくありません（例：192.168.1.5:5210）',
+    '电脑上的 OpenFish 关着「允许手机连接」': 'パソコン側で「スマホ接続を許可」がオフになっています',
+    '在电脑上打开 OpenFish → 设置 → 手机配对 → 打开「允许手机连接」':
+      'パソコンの OpenFish → 設定 → スマホ連携 →「スマホ接続を許可」をオンにしてください。',
+    '连不上这台电脑（{url}）': 'パソコン（{url}）に接続できません',
+    '请确认：① 手机和电脑连着同一个 Wi-Fi（关掉访客网络隔离） ② 电脑上的 OpenFish 正在运行且开了「允许手机连接」 ③ 防火墙或 VPN（TUN 模式）没有拦住 5210 端口':
+      '確認ポイント：① スマホとPCが同じWi-Fiに接続されているか ② PC版OpenFishが起動中でスマホ接続が許可されているか ③ ファイアウォールやVPN（TUNモード）がポート5210を遮断していないか',
+    '请输入 6 位配对码': '6桁のペアリングコードを入力してください',
+    '在手机上养一条有自己小日子的鱼': '自分だけの毎日を過ごすお魚を、スマホの中で育てよう',
+    '选一种方式开始，以后随时可以在「设置」里切换': 'はじめ方を選んでください（「設定」からいつでも切り替えられます）',
+    '手机直接养鱼': 'スマホ単体で育てる',
+    '推荐 · 无需电脑': 'おすすめ・PC不要',
+    '100% 在手机本地运行，填上 DeepSeek、阶跃星辰、Claude、OpenAI 等 API Key 就能孵鱼、聊天、喂零食、看天气换穿搭。':
+      '100% スマホ内で動作。DeepSeek・StepFun・Claude・OpenAI などの API キーを入れるだけで、孵化・おしゃべり・おやつ・天気コーデが楽しめます。',
+    '无需电脑': 'PC不要',
+    '本地记忆': '端末内に記憶を保存',
+    '房间互动 & 群聊': 'お部屋＆グループ対応',
+    '直接开始养鱼': 'スマホですぐ始める',
+    '继续手机独立养鱼': 'スマホ単体モードを続ける',
+    '连接电脑版（局域网）': 'パソコン版と接続（Wi-Fi同期）',
+    'Wi-Fi 同步': 'Wi-Fi 同期',
+    '连上同一个 Wi-Fi 下电脑正在运行的 OpenFish，和电脑、微信 / QQ / Telegram 共享同一条鱼和全部记忆。':
+      '同じ Wi-Fi で起動中のパソコン版 OpenFish と接続し、PC や WeChat / QQ / Telegram と同じお魚・すべての記憶をリアルタイム共有します。',
+    '电脑地址（或直接粘贴扫码链接）': 'パソコンのアドレス（またはQRリンクを貼り付け）',
+    '比如 192.168.1.5:5210 或粘贴 #pair= 链接': '例：192.168.1.5:5210 または #pair= リンク',
+    '检测中…': '確認中…',
+    '已连上电脑 OpenFish': 'パソコンの OpenFish を確認しました',
+    '6 位配对码': '6桁のペアリングコード',
+    '在电脑 OpenFish 打开「设置 → 手机配对」查看': 'パソコンの OpenFish「設定 → スマホ連携」に表示されています',
+    '配对并连接电脑': 'ペアリングして接続',
+    '正在配对…': 'ペアリング中…',
+    '恢复上次的电脑连接（{url}）': '前回のパソコン接続に復帰（{url}）',
+    '切换连接模式': '接続モードを切替',
+    '连接模式': '接続モード',
+    '当前：手机独立养鱼（数据保存在本机）': '現在：スマホ単体モード（データはこの端末に保存）',
+    '当前：已连接电脑版（{url}）': '現在：パソコン版と同期中（{url}）',
+    '已识别配对码 {pin}，点下面按钮即可配对': 'コード {pin} を読み取りました。下のボタンでペアリングできます',
+    '人设内容不能是空的': 'キャラクター設定を入力してください',
+    '手机存储空间不足，数据未保存，请清理空间后重试': '端末の空き容量が不足しているため保存できませんでした。容量を空けてから再試行してください',
+    '手机存储空间不足，消息未保存，请清理空间后重试': '端末の空き容量が不足しているためメッセージを保存できませんでした。容量を空けてから再試行してください',
+    '手机存储空间不足，存档未保存，请清理空间后重试': '端末の空き容量が不足しているためセーブを取り込めませんでした。容量を空けてから再試行してください',
+    '存档已保存到 {location}（{m} 条记忆、{c} 条聊天记录）': '{location} にセーブを保存しました（記憶 {m} 件・メッセージ {c} 件）',
+    '导出存档失败：{msg}': 'セーブの書き出しに失敗しました：{msg}',
+    '分享存档失败：{msg}': 'セーブの共有に失敗しました：{msg}',
+    '复制存档内容': 'セーブ内容をコピー',
+    '存档内容已复制到剪贴板': 'セーブ内容をクリップボードにコピーしました',
+    '复制失败，请检查剪贴板权限': 'コピーに失敗しました。クリップボード権限を確認してください',
+    '这份存档与当前角色「{target}」不是同一个角色标识。继续覆盖将替换「{target}」的人设，并合并 {m} 条记忆和 {c} 条聊天记录。确定要覆盖吗？':
+      'このセーブデータは現在のパートナー「{target}」とは別キャラクターです。上書きすると「{target}」の設定が置き換わり、記憶 {m} 件・メッセージ {c} 件が統合されます。続行しますか？',
+    '已同步「{name}」到手机单机模式（新增 {m} 条记忆、{c} 条聊天记录）':
+      '「{name}」をスマホ単体モードに同期しました（新規記憶 {m} 件・新規メッセージ {c} 件）',
+    '已作为独立角色「{name}」复制到手机单机模式（{m} 条记忆、{c} 条聊天记录）':
+      '「{name}」を別パートナーとしてスマホ単体モードにコピーしました（記憶 {m} 件・メッセージ {c} 件）',
+  },
+}
+
+export default area

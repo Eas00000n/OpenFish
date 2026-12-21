@@ -3,7 +3,7 @@
 // choice wins over a pin for that one day. 大肥鱼's avatar can follow the outfit until the user picks another avatar.
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import type { App, Lang, Outfit, OutfitNow, Tool, WardrobeApi, WardrobeState, WeatherInfo } from '../types.ts'
+import type { App, ExplicitRoomStyle, Lang, Outfit, OutfitNow, PetProfile, Tool, WardrobeApi, WardrobeState, WeatherInfo } from '../types.ts'
 import { t, tFor, tk } from '../i18n/index.ts'
 import { dayKey } from '../life/util.ts'
 import { youWord } from '../life/lang/index.ts'
@@ -43,6 +43,43 @@ export function liveArt(char: 'whale' | 'hakimi' = 'whale'): string[] | null {
 export interface WardrobeOpts { now?: () => number; art?: string[] | null }
 export interface Wardrobe extends WardrobeApi { kind(): Kind; choicesFor(lang: Lang): Outfit[] }
 
+const HAKIMI_SPECIES_RE = /^(hakimi|哈基米|ハキミ)$/i
+const WHALE_SPECIES_RE = /^(dafeifish|大肥鱼|大肥魚|big fat fish|whale|whale girl|鲸鱼|鯨魚|大鲸鱼|大鯨魚|小鲸鱼|小鯨魚|鲸鱼女孩|鯨魚女孩|ビッグファットフィッシュ|おデブ魚)$/i
+
+export function isExplicitRoomStyle(v: unknown): v is ExplicitRoomStyle {
+  return v === 'dafeifish' || v === 'hakimi' || v === 'none'
+}
+
+export function inferRoomStyleFromAvatar(avatar: string | undefined): ExplicitRoomStyle | null {
+  const a = (avatar ?? '').trim()
+  if (!a) return null
+  if (a.startsWith('/art/hakimi/')) return 'hakimi'
+  if (a === '/art/avatar.webp' || a.startsWith('/art/avatars/')) return 'dafeifish'
+  return null
+}
+
+/**
+ * Resolve a pet's effective roomStyle with deterministic precedence:
+ * 1. Explicit `roomStyle` on profile or sheet ALWAYS wins.
+ * 2. Legacy fallback (when `roomStyle` is absent): avatar path FIRST, then presetKey / species.
+ */
+export function resolveRoomStyle(
+  profile?: Pick<PetProfile, 'avatar' | 'species' | 'roomStyle'> | null,
+  sheet?: { roomStyle?: unknown; presetKey?: unknown; species?: unknown } | null,
+): ExplicitRoomStyle {
+  if (isExplicitRoomStyle(profile?.roomStyle)) return profile.roomStyle
+  if (isExplicitRoomStyle(sheet?.roomStyle)) return sheet.roomStyle
+  const byAvatar = inferRoomStyleFromAvatar(profile?.avatar)
+  if (byAvatar) return byAvatar
+  if (sheet?.presetKey === 'hakimi') return 'hakimi'
+  if (sheet?.presetKey === 'dafeifish') return 'dafeifish'
+  if (sheet?.presetKey === 'custom') return 'none'
+  const sp = String(profile?.species ?? sheet?.species ?? '').trim()
+  if (HAKIMI_SPECIES_RE.test(sp)) return 'hakimi'
+  if (WHALE_SPECIES_RE.test(sp)) return 'dafeifish'
+  return 'none'
+}
+
 export function createWardrobe(app: App, o: WardrobeOpts = {}): Wardrobe {
   const now = o.now ?? Date.now
   const db = app.db
@@ -59,10 +96,13 @@ export function createWardrobe(app: App, o: WardrobeOpts = {}): Wardrobe {
   /** 大肥鱼 and 哈基米 (the presets) have room art; every other creature dresses in words. */
   function kind(): Kind {
     try {
-      const row = db.prepare("select v from life_kv where k='sheet'").get() as { v: string } | undefined
-      const s = row ? JSON.parse(row.v) : null
-      if (s?.presetKey === 'dafeifish' || (!s?.presetKey && s?.species === '大肥鱼')) return 'whale' // i18n-ok: the preset's stored species
-      if (s?.presetKey === 'hakimi' || (!s?.presetKey && /^(hakimi|哈基米|ハキミ)$/i.test(s?.species ?? ''))) return 'hakimi' // i18n-ok: the preset's stored species
+      const pRow = db.prepare("select v from life_kv where k='profile'").get() as { v: string } | undefined
+      const sRow = db.prepare("select v from life_kv where k='sheet'").get() as { v: string } | undefined
+      const profile = pRow ? JSON.parse(pRow.v) : null
+      const sheet = sRow ? JSON.parse(sRow.v) : null
+      const style = resolveRoomStyle(profile, sheet)
+      if (style === 'dafeifish') return 'whale'
+      if (style === 'hakimi') return 'hakimi'
     } catch { /* no life table yet */ }
     return 'any'
   }

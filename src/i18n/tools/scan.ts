@@ -10,8 +10,8 @@ const TFOR = 'tFor' // key = second argument
 const LOG = /(^|\.)(log|warn|debug|info|error|trace)$|^console\./ // app.log(...), console.warn(...)
 /** Literals under these properties are model-facing (tool schemas). */
 const MODEL_PROPS = new Set(['description', 'parameters'])
-/** Language tables: { 'zh-CN': …, 'zh-TW': …, en: … } */
-const LANG_PROPS = new Set(['zh-CN', 'zh-TW', 'en'])
+/** Language tables: { 'zh-CN': …, 'zh-TW': …, en: …, ja: … } */
+const LANG_PROPS = new Set(['zh-CN', 'zh-TW', 'en', 'ja'])
 
 export interface Key { file: string; line: number; key: string; fn: string }
 export interface Naked { file: string; line: number; text: string }
@@ -42,12 +42,13 @@ function propName(n: ts.PropertyName): string {
   return ts.isIdentifier(n) || ts.isStringLiteral(n) ? n.text : ''
 }
 
-/** skip(file) -> true for files that are not scanned at all (the i18n folder itself). */
-export function scan(root: string, opts: { skipFiles?: (rel: string) => boolean } = {}): ScanResult {
+/** skipFiles(file) -> skip file entirely; skipNaked(file) -> still check t()/tk() keys, skip naked CJK literals. */
+export function scan(root: string, opts: { skipFiles?: (rel: string) => boolean; skipNaked?: (rel: string) => boolean } = {}): ScanResult {
   const keys: Key[] = [], naked: Naked[] = [], promptFiles: string[] = []
   for (const abs of listFiles(root)) {
     const file = relative(root, abs).split('\\').join('/') // the same keys on Windows
     if (file.startsWith('src/i18n/') || opts.skipFiles?.(file)) continue
+    const noNaked = opts.skipNaked?.(file) ?? false
     const src = readFileSync(abs, 'utf8')
     if (/^\/\/ i18n-prompts:/m.test(src.slice(0, 2000))) { promptFiles.push(file); continue }
     const lines = src.split('\n')
@@ -80,7 +81,7 @@ export function scan(root: string, opts: { skipFiles?: (rel: string) => boolean 
         : ts.isTemplateExpression(n) ? [n.head.text, ...n.templateSpans.map(x => x.literal.text)].join('…')
         : ts.isJsxText(n) ? n.text : null
       if (text != null) {
-        if (!safe && CJK.test(text) && !marked(lineOf(n))) naked.push({ file, line: lineOf(n) + 1, text: text.trim().slice(0, 60) })
+        if (!safe && !noNaked && CJK.test(text) && !marked(lineOf(n))) naked.push({ file, line: lineOf(n) + 1, text: text.trim().slice(0, 60) })
         if (!ts.isTemplateExpression(n)) return
       }
       ts.forEachChild(n, c => visit(c, safe))

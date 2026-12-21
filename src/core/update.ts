@@ -44,7 +44,7 @@ export function compareSemver(a: string, b: string): number {
   return 0
 }
 
-/** Read root package.json version (cached, safe fallback '0.6.0'). */
+/** Read root package.json version (cached). */
 export function readAppVersion(): string {
   if (cachedAppVersion) return cachedAppVersion
   try {
@@ -139,7 +139,7 @@ export async function checkForUpdate(
   hub: Pick<CoreHub, 'db'>,
   opts?: { force?: boolean; currentVersion?: string; fetchImpl?: typeof fetch; timeoutMs?: number },
 ): Promise<UpdateInfo> {
-  const currentVersion = normalizeVersion(opts?.currentVersion ?? readAppVersion()) || '0.6.0'
+  const currentVersion = normalizeVersion(opts?.currentVersion ?? readAppVersion()) || readAppVersion()
   const now = Date.now()
   const dismissedVer = readDismissed(hub.db)
   const cached = readCached(hub.db)

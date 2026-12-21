@@ -4,7 +4,13 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDb, kvSet } from '../../src/core/db.ts'
+import { createBaseApp } from '../../src/core/app.ts'
+import { exportPetBackup } from '../../src/core/backup.ts'
+import { createLife } from '../../src/life/index.ts'
+import { createMemory } from '../../src/memory/index.ts'
+import { createTools } from '../../src/tools/index.ts'
 import { checkForUpdate, compareSemver, dismissUpdate, readAppVersion } from '../../src/core/update.ts'
+import type { App } from '../../src/types.ts'
 
 function makeTempHub() {
   const dir = mkdtempSync(join(tmpdir(), 'of-update-'))
@@ -222,6 +228,69 @@ test('checkForUpdate: expired cache falls back cleanly when offline', async () =
     assert.equal(noUpdate.latestVersion, '0.8.0')
     assert.equal(noUpdate.dismissed, true)
   } finally {
+    cleanup()
+  }
+})
+
+test('B3: checkForUpdate uses readAppVersion() for same/higher version and exportPetBackup.appVersion matches readAppVersion()', async () => {
+  const { hub, cleanup } = makeTempHub()
+  const appDir = mkdtempSync(join(tmpdir(), 'of-update-backup-'))
+  let app: App | null = null
+  try {
+    const appVer = readAppVersion()
+
+    // Same version as package.json -> up_to_date, hasUpdate: false
+    const sameRes = await checkForUpdate(hub, {
+      force: true,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            tag_name: `v${appVer}`,
+            html_url: `https://github.com/Eas00000n/OpenFish/releases/tag/v${appVer}`,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    })
+    assert.equal(sameRes.currentVersion, appVer)
+    assert.equal(sameRes.hasUpdate, false)
+    assert.equal(sameRes.status, 'up_to_date')
+
+    // Higher version ('9.9.9') -> update_available, hasUpdate: true
+    const higherRes = await checkForUpdate(hub, {
+      force: true,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            tag_name: 'v9.9.9',
+            html_url: 'https://github.com/Eas00000n/OpenFish/releases/tag/v9.9.9',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    })
+    assert.equal(higherRes.currentVersion, appVer)
+    assert.equal(higherRes.latestVersion, '9.9.9')
+    assert.equal(higherRes.hasUpdate, true)
+    assert.equal(higherRes.status, 'update_available')
+
+    // exportPetBackup(app).appVersion === readAppVersion()
+    app = createBaseApp(appDir, { quiet: true }) as App
+    app.tools = createTools(app)
+    const mem = createMemory(app)
+    app.memory = mem
+    app.life = createLife(app)
+    await app.life.hatch({ name: '版本鱼', species: 'dafeifish', userName: '阿明' })
+    const backup = exportPetBackup(app)
+    assert.equal(backup.appVersion, appVer)
+    mem.close()
+    app.life.stop()
+    app.tools.stop?.()
+    app.db.close()
+    app = null
+  } finally {
+    if (app) {
+      try { app.db.close() } catch {}
+    }
+    rmSync(appDir, { recursive: true, force: true })
     cleanup()
   }
 })

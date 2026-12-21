@@ -27,6 +27,7 @@ export function kindOf(purpose: string): TokenKind {
   if (p.startsWith('memory')) return 'memory'
   if (p.startsWith('compact')) return 'tidy'
   if (p.startsWith('activity')) return 'activity'
+  if (p.startsWith('life') || p.startsWith('social')) return 'other'
   return 'other'
 }
 
@@ -67,7 +68,7 @@ export function openStats(root: string, o: { now?: () => number; log?: (m: strin
   const had = stores.get(key)
   if (had && existsSync(file)) return had.store
   if (had) try { had.store.close() } catch {}
-  const store = createStore(key, file, o.now ?? Date.now, o.log ?? (() => {}))
+  const store = createStore(key, file, o.now ?? (() => Date.now()), o.log ?? (() => {}))
   stores.set(key, { file, store })
   return store
 }

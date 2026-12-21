@@ -6,7 +6,7 @@ import { networkInterfaces } from 'node:os'
 import { extname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import qrcode from 'qrcode-generator'
-import type { App, Config, Lang, PetSummary } from '../types.ts'
+import type { App, Config, ExplicitRoomStyle, Lang, PetSummary, RoomStyle } from '../types.ts'
 import type { CoreHub, CorePets } from './hub.ts'
 import { getLang, resolveLang, setLang } from '../i18n/index.ts'
 import type { CoreAgent } from './agent.ts'
@@ -22,6 +22,7 @@ import { checkForUpdate, dismissUpdate } from './update.ts'
 import { handleLifeApi } from '../life/http.ts'
 import { tokenStats } from '../stats/http.ts'
 import { handleWeatherApi } from '../weather/http.ts'
+import { isExplicitRoomStyle, resolveRoomStyle } from '../weather/wardrobe.ts'
 import { handleChannelsApi } from '../channels/http.ts'
 import { handleMcpApi } from '../tools/mcp.ts'
 import {
@@ -316,7 +317,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     try {
       const p = a?.life?.profile?.()
       if (!p) return false
-      return /^(hakimi|哈基米|ハキミ)$/i.test((p.species ?? '').trim()) || (p.avatar ?? '').startsWith('/art/hakimi/')
+      return resolveRoomStyle(p) === 'hakimi'
     } catch { return false }
   }
 
@@ -574,6 +575,9 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       }
       case 'PUT /api/avatar': {
         const b = await json(req)
+        const roomStyle: ExplicitRoomStyle | undefined = b.roomStyle !== undefined
+          ? (isExplicitRoomStyle(b.roomStyle) ? b.roomStyle : (() => { throw new HttpError(400, t('这个头像用不了，换一张试试')) })())
+          : undefined
         let url = ''
         if (typeof b.id === 'string') {
           const prefixed = b.id.startsWith('hakimi:')
@@ -586,10 +590,17 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
           if (!f || !f.mime.startsWith('image/')) throw new HttpError(400, t('头像只能用图片'))
           url = `/files/${b.fileId}`
         } else if (typeof b.emoji === 'string') url = b.emoji // checked by life.setAvatar
-        else throw new HttpError(400, t('要选一个头像，或者先上传一张图片'))
+        else if (roomStyle) {
+          if (!pet().life.setRoomStyle) throw new HttpError(503, t('这个版本还不能换头像'))
+          try {
+            return send(res, 200, pet().life.setRoomStyle!(roomStyle))
+          } catch (e) {
+            throw new HttpError(400, (e as Error).message || t('换头像失败了'))
+          }
+        } else throw new HttpError(400, t('要选一个头像，或者先上传一张图片'))
         if (!pet().life.setAvatar) throw new HttpError(503, t('这个版本还不能换头像'))
         try {
-          return send(res, 200, pet().life.setAvatar!(url))
+          return send(res, 200, pet().life.setAvatar!(url, roomStyle ? { roomStyle } : undefined))
         } catch (e) {
           throw new HttpError(400, (e as Error).message || t('换头像失败了'))
         }
@@ -650,6 +661,10 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         const b = await json(req)
         if (typeof b.persona !== 'string' || !b.persona.trim()) throw new HttpError(400, t('请先填写之前的人设内容'))
         const reqLang = b.lang === 'zh-CN' || b.lang === 'zh-TW' || b.lang === 'en' || b.lang === 'ja' ? b.lang : langOf(req)
+        const roomStyle: RoomStyle | undefined =
+          b.roomStyle === 'auto' || b.roomStyle === 'dafeifish' || b.roomStyle === 'hakimi' || b.roomStyle === 'none'
+            ? b.roomStyle
+            : undefined
         if (!pet().life.importOnboarding) throw new HttpError(503, t('没有这个接口'))
         const r = await pet().life.importOnboarding!({
           persona: b.persona,
@@ -657,6 +672,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
           name: typeof b.name === 'string' ? b.name.trim() : '',
           userName: typeof b.userName === 'string' ? b.userName.trim() : '',
           lang: reqLang,
+          ...(roomStyle ? { roomStyle } : {}),
         })
         pet().config.patch({ onboarded: true })
         ag().personaChanged()
@@ -679,8 +695,10 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
           const result = await importPetBackup(hub, pet(), b.backup ?? b, { createNew: !!b.createNew })
           return send(res, 200, result)
         } catch (e) {
+          if (typeof (e as { status?: unknown })?.status === 'number') throw e
+          const code = (e as NodeJS.ErrnoException)?.code
           const msg = String((e as Error)?.message ?? '')
-          if (msg && (e as Error).constructor === Error) throw new HttpError(400, msg)
+          if (msg && (e as Error).constructor === Error && code !== 'ERR_SQLITE_ERROR') throw new HttpError(400, msg)
           throw e
         }
       }
