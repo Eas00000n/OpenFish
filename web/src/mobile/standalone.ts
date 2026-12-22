@@ -2029,7 +2029,22 @@ async function runPetTurn(pet: StoredPet): Promise<void> {
     for (let i = 0; i < recent.length; i++) {
       const m = recent[i]
       const isLastUser = i === recent.length - 1 && m.role === 'user'
-      const text = (m.text || (m.sticker ? `[${m.sticker}]` : '')) + (isLastUser ? buildNowNote(pet) : '')
+      let baseText = m.text || (m.sticker ? `[${m.sticker}]` : '')
+      if (m.role === 'user' && m.replyTo) {
+        const ref = pet.messages.find(x => x.id === m.replyTo)
+        if (ref) {
+          let snippet = String(ref.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+          if (!snippet && ref.care?.name) snippet = String(ref.care.name).trim()
+          if (!snippet && ref.sticker) snippet = '[表情]' // i18n-ok: text for the model
+          if (!snippet && ref.images?.length) snippet = '[图片]' // i18n-ok: text for the model
+          if (snippet) {
+            const who = ref.role === 'pet' ? '你' : (pet.profile?.userName || '主人') // i18n-ok: text for the model
+            const prefix = `（回复 ${who}「${snippet}」）` // i18n-ok: text for the model
+            baseText = baseText ? `${prefix} ${baseText}` : prefix
+          }
+        }
+      }
+      const text = baseText + (isLastUser ? buildNowNote(pet) : '')
       const role = m.role === 'user' ? 'user' : 'assistant'
       const prev = history[history.length - 1]
       if (prev && prev.role === role && !m.images.length && !prev.images?.length) {
@@ -4487,6 +4502,8 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
         const f = loadFiles().get(fid)
         return { id: fid, url: f?.dataUrl ?? `/files/${fid}`, ...(f?.width ? { width: f.width } : {}), ...(f?.height ? { height: f.height } : {}) }
       })
+      const refId = typeof b.replyTo === 'string' ? b.replyTo.trim().slice(0, 80) : ''
+      const validReplyTo = refId && p.messages.some(x => x.id === refId) ? refId : undefined
       const msg: ChatMessage = {
         id: uid('m-'),
         role: 'user',
@@ -4494,6 +4511,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
         images,
         ...(sticker ? { sticker } : {}),
         ...(typeof b.clientId === 'string' ? { clientId: b.clientId.slice(0, 80) } : {}),
+        ...(validReplyTo ? { replyTo: validReplyTo } : {}),
         ts: Date.now(),
         turnId: uid('turn-'),
       }
