@@ -1,8 +1,9 @@
 // i18n-prompts: X/Twitter post formatting and storyboard notes read by the model.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, extname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { saveFile } from '../core/files.ts'
 import type { App } from '../types.ts'
 import { request } from './net.ts'
@@ -99,58 +100,126 @@ function runFfmpeg(args: string[], signal?: AbortSignal): Promise<boolean> {
   })
 }
 
-export async function buildVideoStoryboard(
-  mp4Bytes: Buffer,
-  durationSec: number | undefined,
+export function probeVideoDuration(filePath: string, signal?: AbortSignal): Promise<number | undefined> {
+  return new Promise((resolve) => {
+    try {
+      execFile(
+        'ffprobe',
+        ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath],
+        { timeout: 10_000, signal, windowsHide: true },
+        (err, stdout) => {
+          if (err) return resolve(undefined)
+          const n = Number(String(stdout ?? '').trim())
+          resolve(Number.isFinite(n) && n > 0 ? n : undefined)
+        },
+      )
+    } catch {
+      resolve(undefined)
+    }
+  })
+}
+
+export const VIDEO_EXTS = new Set(['.mp4', '.m4v', '.webm', '.mov', '.mkv', '.avi', '.flv', '.wmv', '.ogv', '.3gp', '.ts'])
+const VIDEO_EXT_PATTERN = 'mp4|m4v|webm|mov|mkv|avi|flv|wmv|ogv|3gp|ts'
+
+export function formatVideoDuration(sec: number): string {
+  const s = Math.max(0, Math.round(sec))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const r = s % 60
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+  return `${m}:${String(r).padStart(2, '0')}`
+}
+
+/** Fast O(1)-seek storyboard generator operating directly on a local file path (never copies the video). */
+export async function buildVideoStoryboardFromPath(
+  filePath: string,
+  durationSec?: number,
   signal?: AbortSignal,
-): Promise<{ data: Buffer; frames: number; cols: number; rows: number } | null> {
-  if (!mp4Bytes.length) return null
-  const dir = mkdtempSync(join(tmpdir(), 'openfish-x-'))
-  const inPath = join(dir, 'in.mp4')
+): Promise<{ data: Buffer; frames: number; cols: number; rows: number; duration?: number } | null> {
+  if (!existsSync(filePath)) return null
+  const dir = mkdtempSync(join(tmpdir(), 'openfish-vid-'))
   const outPath = join(dir, 'out.jpg')
   try {
-    writeFileSync(inPath, mp4Bytes)
-    const dur = Number.isFinite(durationSec) && (durationSec ?? 0) > 0 ? Number(durationSec) : undefined
-    let frames = 6
-    let cols = 3
-    let rows = 2
-    let args: string[]
+    let dur = Number.isFinite(durationSec) && (durationSec ?? 0) > 0 ? Number(durationSec) : undefined
+    if (!dur) dur = await probeVideoDuration(filePath, signal)
     if (dur && dur >= 2) {
-      if (dur < 3) {
-        frames = 4
-        cols = 2
+      const frames = dur < 3 ? 4 : dur > 60 ? 9 : 6
+      const cols = frames === 4 ? 2 : 3
+      const rows = frames === 9 ? 3 : 2
+      const start = dur * 0.08
+      const end = dur * 0.92
+      const okFiles: string[] = []
+      for (let i = 0; i < frames; i++) {
+        if (signal?.aborted) break
+        const ts = start + ((end - start) * i) / (frames - 1)
+        const rawFrame = join(dir, `raw_${i}.jpg`)
+        const ok = await runFfmpeg(
+          [
+            '-y',
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-ss',
+            ts.toFixed(2),
+            '-i',
+            filePath,
+            '-frames:v',
+            '1',
+            '-vf',
+            'scale=420:-2:force_original_aspect_ratio=decrease',
+            '-q:v',
+            '4',
+            rawFrame,
+          ],
+          signal,
+        )
+        if (ok && existsSync(rawFrame) && statSync(rawFrame).size >= 512) okFiles.push(rawFrame)
       }
-      const start = +(dur * 0.08).toFixed(2)
-      const span = Math.max(0.5, dur * 0.84)
-      const fps = (frames / span).toFixed(4)
-      args = [
+      if (okFiles.length >= 2) {
+        const useCount = okFiles.length
+        const actualCols = useCount <= 4 ? 2 : 3
+        const actualRows = Math.ceil(useCount / actualCols)
+        const tileCount = actualCols * actualRows
+        for (let i = 0; i < useCount; i++) renameSync(okFiles[i], join(dir, `tile_${i}.jpg`))
+        const tiledOk = await runFfmpeg(
+          [
+            '-y',
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-i',
+            join(dir, 'tile_%d.jpg'),
+            '-vf',
+            `tile=${actualCols}x${actualRows}:padding=4:margin=4:color=white`,
+            '-frames:v',
+            '1',
+            '-q:v',
+            '4',
+            outPath,
+          ],
+          signal,
+        )
+        if (tiledOk && existsSync(outPath)) {
+          const data = readFileSync(outPath)
+          if (data.length >= 2048) {
+            return { data, frames: Math.min(useCount, tileCount), cols: actualCols, rows: actualRows, duration: dur }
+          }
+        }
+      }
+      if (okFiles.length >= 1 && existsSync(okFiles[0])) {
+        const data = readFileSync(okFiles[0])
+        if (data.length >= 2048) return { data, frames: 1, cols: 1, rows: 1, duration: dur }
+      }
+    }
+    const shortOk = await runFfmpeg(
+      [
         '-y',
         '-hide_banner',
         '-loglevel',
         'error',
-        '-ss',
-        String(start),
         '-i',
-        inPath,
-        '-vf',
-        `fps=${fps},scale=420:-2:force_original_aspect_ratio=decrease,tile=${cols}x${rows}:padding=4:margin=4:color=white`,
-        '-frames:v',
-        '1',
-        '-q:v',
-        '4',
-        outPath,
-      ]
-    } else {
-      frames = 4
-      cols = 2
-      rows = 2
-      args = [
-        '-y',
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-i',
-        inPath,
+        filePath,
         '-vf',
         'fps=2,scale=420:-2:force_original_aspect_ratio=decrease,tile=2x2:padding=4:margin=4:color=white',
         '-frames:v',
@@ -158,22 +227,21 @@ export async function buildVideoStoryboard(
         '-q:v',
         '4',
         outPath,
-      ]
-    }
-    const ok = await runFfmpeg(args, signal)
-    if (ok && existsSync(outPath)) {
+      ],
+      signal,
+    )
+    if (shortOk && existsSync(outPath)) {
       const data = readFileSync(outPath)
-      if (data.length >= 2048) return { data, frames, cols, rows }
+      if (data.length >= 2048) return { data, frames: 4, cols: 2, rows: 2, ...(dur ? { duration: dur } : {}) }
     }
-    // Lightweight single-frame fallback (avoids frame 0 black cover).
     const seek = dur ? (dur * 0.3).toFixed(2) : '0.5'
     const singleOk = await runFfmpeg(
-      ['-y', '-hide_banner', '-loglevel', 'error', '-ss', seek, '-i', inPath, '-frames:v', '1', '-vf', 'scale=720:-2', '-q:v', '4', outPath],
+      ['-y', '-hide_banner', '-loglevel', 'error', '-ss', seek, '-i', filePath, '-frames:v', '1', '-vf', 'scale=720:-2', '-q:v', '4', outPath],
       signal,
     )
     if (singleOk && existsSync(outPath)) {
       const data = readFileSync(outPath)
-      if (data.length >= 2048) return { data, frames: 1, cols: 1, rows: 1 }
+      if (data.length >= 2048) return { data, frames: 1, cols: 1, rows: 1, ...(dur ? { duration: dur } : {}) }
     }
     return null
   } catch {
@@ -182,6 +250,111 @@ export async function buildVideoStoryboard(
     try {
       rmSync(dir, { recursive: true, force: true })
     } catch {}
+  }
+}
+
+export async function buildVideoStoryboard(
+  mp4Bytes: Buffer,
+  durationSec: number | undefined,
+  signal?: AbortSignal,
+  opts?: { ext?: string },
+): Promise<{ data: Buffer; frames: number; cols: number; rows: number; duration?: number } | null> {
+  if (!mp4Bytes.length) return null
+  const dir = mkdtempSync(join(tmpdir(), 'openfish-x-'))
+  const rawExt = String(opts?.ext ?? '.mp4').trim()
+  const ext = /^\.[a-z0-9]{1,8}$/i.test(rawExt) ? rawExt.toLowerCase() : '.mp4'
+  const inPath = join(dir, `in${ext}`)
+  try {
+    writeFileSync(inPath, mp4Bytes)
+    return await buildVideoStoryboardFromPath(inPath, durationSec, signal)
+  } catch {
+    return null
+  } finally {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+    } catch {}
+  }
+}
+
+/** Extracts existing local video file paths pasted by the local user (quoted, unquoted, or file:// URIs). */
+export function extractLocalVideoPaths(text: string, max = 2): string[] {
+  if (!text || max <= 0) return []
+  const candidates: string[] = []
+  const seen = new Set<string>()
+  const push = (raw: string) => {
+    let p = raw.trim().replace(/^["'“”‘’]+|["'“”‘’.,，。;；!！?？）)\]]+$/g, '').trim()
+    if (!p) return
+    if (/^file:\/\//i.test(p)) {
+      try {
+        p = fileURLToPath(p)
+      } catch {
+        return
+      }
+    }
+    if (!VIDEO_EXTS.has(extname(p).toLowerCase())) return
+    try {
+      const full = resolve(p)
+      const key = process.platform === 'win32' ? full.toLowerCase() : full
+      if (seen.has(key)) return
+      if (!existsSync(full) || !statSync(full).isFile()) return
+      seen.add(key)
+      candidates.push(full)
+    } catch {}
+  }
+
+  // 1) Quoted paths (handles spaces from Explorer "Copy as path")
+  const quotedRe = new RegExp(`["'“‘]((?:file:\\/\\/\\/|[A-Za-z]:[\\\\/]|\\/)[^\\r\\n"'”’<>|*?]+?\\.(?:${VIDEO_EXT_PATTERN}))["'”’]`, 'gi')
+  for (const m of text.matchAll(quotedRe)) push(m[1])
+
+  // 2) file:// URIs
+  const fileUriRe = new RegExp(`file:\\/\\/\\/[^\\s"'<>|*?]+?\\.(?:${VIDEO_EXT_PATTERN})(?=$|[\\s,，。;；!！?？）)\\]])`, 'gi')
+  for (const m of text.matchAll(fileUriRe)) push(m[0])
+
+  // 3) Unquoted Windows absolute paths (may contain spaces if ending cleanly before punctuation/newline)
+  const winRe = new RegExp(`[A-Za-z]:[\\\\/][^\\r\\n"'<>|*?]+?\\.(?:${VIDEO_EXT_PATTERN})(?=$|[\\s,，。;；!！?？）)\\]])`, 'gi')
+  for (const m of text.matchAll(winRe)) push(m[0])
+
+  // 4) Unquoted POSIX absolute paths
+  const posixRe = new RegExp(`(?<![:/\\w])\\/[^\\r\\n"'<>|*?]+?\\.(?:${VIDEO_EXT_PATTERN})(?=$|[\\s,，。;；!！?？）)\\]])`, 'gi')
+  for (const m of text.matchAll(posixRe)) push(m[0])
+
+  return candidates.slice(0, max)
+}
+
+/** Local-owner helper: turns pasted local video paths in a chat message into attached storyboard images. */
+export async function attachLocalVideosFromText(
+  app: Pick<App, 'home' | 'db' | 'log'>,
+  text: string,
+  images: string[],
+  signal?: AbortSignal,
+): Promise<{ text: string; images: string[]; attached: number }> {
+  const roomLeft = Math.max(0, 9 - images.length)
+  const paths = extractLocalVideoPaths(text, Math.min(2, roomLeft))
+  if (!paths.length) return { text, images, attached: 0 }
+  const outImages = [...images]
+  const notes: string[] = []
+  let attached = 0
+  for (const p of paths) {
+    if (signal?.aborted) break
+    try {
+      const sb = await buildVideoStoryboardFromPath(p, undefined, signal)
+      if (!sb) continue
+      const ref = saveFile(app, new Uint8Array(sb.data), 'image/jpeg')
+      if (!outImages.includes(ref.id)) outImages.push(ref.id)
+      const dur = sb.duration ? `，时长 ${formatVideoDuration(sb.duration)}` : ''
+      const grid = sb.frames > 1
+        ? `已按时间顺序从 8%～92% 抽取 ${sb.frames} 帧拼成 ${sb.cols}×${sb.rows} 分镜图（从左到右、从上到下推进）`
+        : '已截取视频中段单帧画面'
+      notes.push(`[本地视频：${basename(p)}${dur}，${grid}；只能看到画面，听不到声音]`)
+      attached++
+    } catch (e) {
+      app.log('video', '本地视频抽帧失败', e)
+    }
+  }
+  return {
+    text: notes.length ? [text.trim(), ...notes].filter(Boolean).join('\n') : text,
+    images: outImages,
+    attached,
   }
 }
 

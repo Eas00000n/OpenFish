@@ -10,7 +10,7 @@ import { Composer, type Member } from './Composer.tsx'
 import { Viewer, Dialog } from './Viewer.tsx'
 import { Divider, DIVIDER_GAP, GROUP_GAP, MsgBody, ReopenLive, SendState, Thought, TypingDots, useTimelineScroll } from './Chat.tsx'
 import { RoomAvatar, roomName } from './Convos.tsx'
-import { hm, isHakimi, isWhale, petName } from '../util.ts'
+import { hm, isHakimi, isVideoFile, isWhale, petName } from '../util.ts'
 import { scenePic, useLiveArt } from './room/art.ts'
 import { coarsePointer } from '../util.ts'
 import { statusLine } from './Live.tsx'
@@ -90,7 +90,7 @@ export function RoomChat({ id, showHeader }: { id: string; showHeader: boolean }
       onDragLeave={e => { if (e.currentTarget === e.target) setDragging(false) }}
       onDrop={e => {
         e.preventDefault(); setDragging(false)
-        const files = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/'))
+        const files = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/') || isVideoFile(f))
         if (files.length) setDropped(files)
       }}>
       {showHeader && <RoomHeader room={room} />}
@@ -134,7 +134,7 @@ export function RoomChat({ id, showHeader }: { id: string; showHeader: boolean }
       )}
       <Composer key={'r' + id} target={{ kind: 'room', id }} name={title} members={members} busy={typing.length > 0}
         dropped={dropped} onDroppedTaken={() => setDropped([])} />
-      {dragging && <div className="drop-veil" aria-hidden="true"><div><Icon name="image" size={48} />{t('松手，把图片放进输入框')}</div></div>}
+      {dragging && <div className="drop-veil" aria-hidden="true"><div><Icon name="image" size={48} />{t('松手，把图片或视频放进输入框')}</div></div>}
       {viewer && <Viewer images={viewer.images} start={viewer.i} onClose={() => setViewer(null)} />}
     </section>
   )

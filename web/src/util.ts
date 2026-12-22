@@ -86,6 +86,136 @@ export async function prepareImage(file: Blob): Promise<Blob> {
   return await new Promise<Blob>((r, j) => c.toBlob(b => b ? r(b) : j(new Error(t('图片处理失败'))), 'image/jpeg', 0.86))
 }
 
+// ---------- local videos -> timestamped storyboard image ----------
+const MAX_VIDEO_FALLBACK_BYTES = 100 * 1024 * 1024
+const VIDEO_EXT_RE = /\.(mp4|m4v|webm|mov|mkv|avi|flv|wmv|ogv|3gp|ts)$/i
+
+export const isVideoFile = (f: File): boolean =>
+  f.type.startsWith('video/') || VIDEO_EXT_RE.test(f.name)
+
+export function formatDuration(sec: number): string {
+  const s = Math.max(0, Math.round(sec))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const r = s % 60
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+  return `${m}:${String(r).padStart(2, '0')}`
+}
+
+export interface PreparedVideo {
+  blob: Blob
+  duration: number
+  frames: number
+  cols: number
+  rows: number
+  name: string
+}
+
+type StoryboardFallback = (file: File) => Promise<{ blob: Blob; duration: number; frames: number; cols: number; rows: number }>
+
+function waitVideoEvent(video: HTMLVideoElement, ev: 'loadedmetadata' | 'seeked', timeoutMs: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { cleanup(); reject(new Error('timeout')) }, timeoutMs)
+    const onOk = () => { cleanup(); resolve() }
+    const onErr = () => { cleanup(); reject(new Error('video error')) }
+    const cleanup = () => {
+      clearTimeout(timer)
+      video.removeEventListener(ev, onOk)
+      video.removeEventListener('error', onErr)
+    }
+    video.addEventListener(ev, onOk, { once: true })
+    video.addEventListener('error', onErr, { once: true })
+  })
+}
+
+async function extractVideoStoryboardLocal(file: File): Promise<{ blob: Blob; duration: number; frames: number; cols: number; rows: number }> {
+  const url = URL.createObjectURL(file)
+  const video = document.createElement('video')
+  video.muted = true
+  video.playsInline = true
+  video.preload = 'auto'
+  try {
+    const metaReady = waitVideoEvent(video, 'loadedmetadata', 8000)
+    video.src = url
+    await metaReady
+    const duration = video.duration
+    const vw = video.videoWidth
+    const vh = video.videoHeight
+    if (!Number.isFinite(duration) || duration <= 0 || vw <= 0 || vh <= 0) throw new Error('invalid video metadata')
+
+    const frames = duration < 3 ? 4 : duration > 60 ? 9 : 6
+    const cols = frames === 4 ? 2 : 3
+    const rows = frames === 9 ? 3 : 2
+    const pad = 4
+    let cellW = Math.min(420, vw)
+    let cellH = Math.round((cellW * vh) / vw)
+    if (cellH > 640) {
+      cellH = 640
+      cellW = Math.max(120, Math.round((cellH * vw) / vh))
+    }
+
+    const canvas = document.createElement('canvas')
+    canvas.width = cols * cellW + (cols + 1) * pad
+    canvas.height = rows * cellH + (rows + 1) * pad
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+    const start = duration * 0.08
+    const end = duration * 0.92
+    for (let i = 0; i < frames; i++) {
+      const ts = start + ((end - start) * i) / (frames - 1)
+      const safeTs = Math.min(Math.max(0.05, ts), Math.max(0.05, duration - 0.05))
+      const seekReady = waitVideoEvent(video, 'seeked', 3000)
+      video.currentTime = safeTs
+      await seekReady
+      const col = i % cols
+      const row = Math.floor(i / cols)
+      const x = pad + col * (cellW + pad)
+      const y = pad + row * (cellH + pad)
+      ctx.drawImage(video, x, y, cellW, cellH)
+
+      const label = formatDuration(safeTs)
+      ctx.font = '600 13px system-ui, -apple-system, sans-serif'
+      const tw = ctx.measureText(label).width
+      const bx = x + 6
+      const by = y + 6
+      const bw = tw + 10
+      const bh = 20
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)'
+      ctx.beginPath()
+      ctx.roundRect(bx, by, bw, bh, 5)
+      ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(label, bx + 5, by + bh / 2 + 0.5)
+    }
+
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode failed'))), 'image/jpeg', 0.85),
+    )
+    return { blob, duration, frames, cols, rows }
+  } finally {
+    video.removeAttribute('src')
+    video.load()
+    URL.revokeObjectURL(url)
+  }
+}
+
+/** Converts a local video into a timestamped storyboard JPEG; falls back to backend ffmpeg if the browser cannot decode it. */
+export async function prepareVideo(file: File, serverFallback?: StoryboardFallback): Promise<PreparedVideo> {
+  try {
+    const res = await extractVideoStoryboardLocal(file)
+    return { ...res, name: file.name || 'video' }
+  } catch {
+    if (serverFallback && file.size <= MAX_VIDEO_FALLBACK_BYTES) {
+      const res = await serverFallback(file)
+      return { ...res, name: file.name || 'video' }
+    }
+    throw new Error(t('这个视频打不开，试试转成 MP4 或限制在 100 MB 以内'))
+  }
+}
+
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 export const coarsePointer = () => matchMedia('(pointer: coarse)').matches
 
