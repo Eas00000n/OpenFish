@@ -7,7 +7,18 @@ import { absolutize, parseWhen, fmtDay, weekday, partOfDay, isoDay, dayStart, we
 import { t, tFor } from '../i18n/index.ts'
 import { gramSet, jaccard, coverage, clip, parseJsonLoose } from './text.ts'
 import { makeQuery, scoreDoc } from './search.ts'
-import { detectPolarityConflict, hasPolarityConflict, sameConflictTarget, subjectTerms } from './polarity.ts'
+import {
+  detectPolarityConflict,
+  hasPolarityConflict,
+  sameConflictTarget,
+  subjectTerms,
+  hasExplicitFlipReason,
+  hasExplicitFlipCue,
+  hasCorrectionCue,
+  hasDistinctOrdinal,
+  hasTopicOverlap,
+  sameStateDomain,
+} from './polarity.ts'
 
 export const DEDUP_PREFILTER_THRESHOLD = 2000
 
@@ -212,9 +223,20 @@ export class Extractor {
         source: [...new Set([...src, ...own].map(r => r.id))], ts: said }
 
       if (this.learnedFrom(cand)) continue
-      if ((op === 'update' || op === 'supersede') && target && this.store.get(target) && !this.store.get(target)!.supersededBy) {
-        if (op === 'update') this.update(target, cand)
-        else this.supersede(target, cand)
+      const targetRow = target ? this.store.get(target) : undefined
+      if ((op === 'update' || op === 'supersede') && targetRow && !targetRow.supersededBy) {
+        if (targetRow.pinned) {
+          // Never silently overwrite or supersede a pinned memory in the background
+          if (this.isIdenticalDup(targetRow, cand)) this.reinforcePinned(targetRow, cand)
+          else this.insertCoexisting(cand)
+        } else if (op === 'update') {
+          this.update(targetRow.id, cand)
+        } else if (canLlmSupersede(targetRow, cand)) {
+          this.supersede(targetRow.id, cand)
+        } else {
+          // Secondary validation rejected LLM supersede: downgrade cleanly to coexisting add
+          this.add(cand)
+        }
       } else this.add(cand)
     }
   }
@@ -275,24 +297,48 @@ export class Extractor {
     for (const m of pool) {
       if (m.kind !== c.kind && !(isAboutUser(m.kind) && isAboutUser(c.kind))) continue
       if (m.slot && c.slot && m.slot !== c.slot) continue
+      if (hasDistinctOrdinal(m.text, c.text)) continue
       const pc = detectPolarityConflict(m.text, c.text)
       const conflict = negated(m.text) !== negated(c.text) || pc.isConflict
       const mg = this.grams(m.text)
       const j = jaccard(g, mg), inOld = coverage(g, mg), inNew = coverage(mg, g)
       let s = 0, mode: 'dup' | 'refine' | 'conflict' = 'dup'
       if (conflict) {
-        if (sameConflictTarget(m.text, c.text, pc.reasons)) {
+        const isExperience = m.kind === 'event' || m.kind === 'relationship' || c.kind === 'event' || c.kind === 'relationship'
+        const isExplicitFlip = hasExplicitFlipReason(pc.reasons)
+        const hasSlotMatch = !!(m.slot && c.slot && m.slot === c.slot)
+        const hasCorrection = hasCorrectionCue(c.text)
+        if (isExperience) {
+          // Shared experiences, anecdotes, and inside jokes default to coexisting:
+          // never auto-supersede on plain polarity/negation mismatch alone.
+          if (hasSlotMatch) {
+            s = Math.max(0.8, j, inOld, inNew)
+            mode = 'conflict'
+          } else if (((isExplicitFlip && hasExplicitFlipCue(c.text)) || hasCorrection) && (sameConflictTarget(m.text, c.text, pc.reasons) || hasTopicOverlap(m.text, c.text))) {
+            sw ??= subjectTerms(c.text)
+            const msw = subjectTerms(m.text)
+            const cj = Math.max(j, jaccard(sw, msw))
+            const cInOld = Math.max(g.size >= 2 ? inOld : 0, sw.size >= 2 ? coverage(sw, msw) : 0)
+            const cInNew = Math.max(mg.size >= 2 ? inNew : 0, msw.size >= 2 ? coverage(msw, sw) : 0)
+            if (cj >= 0.22 || cInOld >= 0.35 || cInNew >= 0.35) {
+              s = Math.max(cj, cInOld, cInNew)
+              mode = 'conflict'
+            }
+          }
+        } else if (sameConflictTarget(m.text, c.text, pc.reasons)) {
           sw ??= subjectTerms(c.text)
           const msw = subjectTerms(m.text)
           const cj = Math.max(j, jaccard(sw, msw))
           const cInOld = Math.max(g.size >= 2 ? inOld : 0, sw.size >= 2 ? coverage(sw, msw) : 0)
           const cInNew = Math.max(mg.size >= 2 ? inNew : 0, msw.size >= 2 ? coverage(msw, sw) : 0)
-          const isExplicitFlip = pc.reasons.some(r => r === 'zh_state_flip' || r === 'en_state_flip' || r === 'zh_transition' || r === 'en_transition')
           if (!isExplicitFlip) {
             s = Math.max(0.8, cj, cInOld, cInNew)
             mode = 'conflict'
           } else if (cj >= 0.22 || cInOld >= 0.35 || cInNew >= 0.35) {
             s = Math.max(cj, cInOld, cInNew)
+            mode = 'conflict'
+          } else if (sameStateDomain(m.text, c.text)) {
+            s = Math.max(0.6, cj, cInOld, cInNew)
             mode = 'conflict'
           }
         }
@@ -321,9 +367,41 @@ export class Extractor {
     return false
   }
 
+  private isIdenticalDup(existing: Row, c: Cand): boolean {
+    if (existing.text.trim() === c.text.trim()) return true
+    if (negated(existing.text) !== negated(c.text) || hasPolarityConflict(existing.text, c.text)) return false
+    return jaccard(this.grams(existing.text), this.grams(c.text)) >= 0.9
+  }
+
+  private reinforcePinned(existing: Row, c: Cand): Row {
+    return this.store.patch(existing.id, {
+      importance: Math.max(existing.importance, c.importance),
+      eventAt: existing.eventAt ?? c.eventAt,
+      lastUsedAt: Math.max(existing.lastUsedAt ?? 0, c.ts),
+    }, Math.max(existing.updatedAt, c.ts), 'seen', c.source)
+  }
+
+  /** Insert candidate as a separate coexisting memory without superseding/overwriting any pinned row. */
+  private insertCoexisting(c: Cand): Row {
+    const exact = this.store.active().find(m => m.text.trim() === c.text.trim())
+    if (exact) {
+      return this.store.patch(exact.id, {
+        importance: Math.max(exact.importance, c.importance),
+        lastUsedAt: Math.max(exact.lastUsedAt ?? 0, c.ts),
+      }, Math.max(exact.updatedAt, c.ts), 'seen', c.source)
+    }
+    return this.store.insert(c)
+  }
+
   add(c: Cand): Row | undefined {
     if (this.learnedFrom(c)) return undefined
     const sim = this.similar(c)
+    if (sim?.m.pinned) {
+      const movedDate = !!(sim.m.eventAt && c.eventAt && Math.abs(sim.m.eventAt - c.eventAt) > 86_400_000)
+      if (sim.mode === 'dup' && !movedDate) return this.reinforcePinned(sim.m, c)
+      // Never silently supersede or overwrite a pinned memory; keep it untouched and coexist
+      return this.insertCoexisting(c)
+    }
     if (sim?.mode === 'conflict') return this.supersede(sim.m.id, c)
     const dup = sim?.m
     if (dup && dup.eventAt && c.eventAt && Math.abs(dup.eventAt - c.eventAt) > 86_400_000) return this.supersede(dup.id, c) // plan moved
@@ -335,13 +413,23 @@ export class Extractor {
     }
     if (c.slot && c.kind !== 'event') {
       const same = this.store.active().find(m => m.slot && m.slot === c.slot && m.kind === c.kind)
-      if (same) return this.supersede(same.id, c)
+      if (same) {
+        if (same.pinned) {
+          if (this.isIdenticalDup(same, c)) return this.reinforcePinned(same, c)
+          return this.insertCoexisting(c)
+        }
+        return this.supersede(same.id, c)
+      }
     }
     return this.store.insert(c)
   }
 
   private update(id: string, c: Cand) {
     const cur = this.store.get(id)!
+    if (cur.pinned) {
+      if (this.isIdenticalDup(cur, c)) return this.reinforcePinned(cur, c)
+      return this.insertCoexisting(c)
+    }
     if (jaccard(gramSet(cur.text), gramSet(c.text)) >= 0.9) return this.store.patch(id, { pinned: cur.pinned || c.pinned }, c.ts, 'seen', c.source)
     return this.store.patch(id, { text: c.text, importance: Math.max(cur.importance, c.importance), pinned: cur.pinned || c.pinned,
       eventAt: c.eventAt ?? cur.eventAt, slot: cur.slot || c.slot, kind: c.kind === cur.kind ? cur.kind : c.kind }, c.ts, 'update', c.source)
@@ -350,6 +438,10 @@ export class Extractor {
   /** The newer fact wins; the older one stays as history (supersededBy). */
   private supersede(id: string, c: Cand): Row {
     const old = this.store.get(id)!
+    if (old.pinned) {
+      if (this.isIdenticalDup(old, c)) return this.reinforcePinned(old, c)
+      return this.insertCoexisting(c)
+    }
     const oldTs = Math.max(0, ...rowsByIds(this.app, old.source).map(r => r.ts))
     const fresh = this.store.insert({ ...c, slot: c.slot || old.slot, pinned: c.pinned || old.pinned, importance: Math.max(c.importance, old.importance - 1) })
     if (oldTs > c.ts) this.store.patch(fresh.id, { supersededBy: old.id }, c.ts, 'superseded') // late news about an older state
@@ -435,9 +527,11 @@ export class Extractor {
       for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) {
         const a = act[i], b = act[j]
         if (gone.has(a.id) || gone.has(b.id) || a.kind !== b.kind) continue
+        if (hasDistinctOrdinal(a.text, b.text)) continue
         if (negated(a.text) !== negated(b.text) || hasPolarityConflict(a.text, b.text)) continue
         if (jaccard(grams.get(a.id)!, grams.get(b.id)!) < 0.75) continue
         const [keep, drop] = rank(a) >= rank(b) ? [a, b] : [b, a]
+        if (drop.pinned) continue
         this.store.patch(keep.id, { importance: Math.max(keep.importance, drop.importance), pinned: keep.pinned || drop.pinned,
           text: drop.text.length > keep.text.length && !keep.pinned ? drop.text : keep.text }, now, 'merge', drop.source)
         this.store.patch(drop.id, { supersededBy: keep.id }, now, 'merged')
@@ -451,6 +545,37 @@ export class Extractor {
 }
 
 type Cand = { kind: MemoryKind; text: string; slot: string; importance: number; confidence: number; eventAt?: number; pinned: boolean; source: string[]; ts: number }
+
+/**
+ * Secondary validation for LLM-emitted `op: 'supersede'`.
+ * Prevents background extraction from arbitrarily superseding pinned memories,
+ * distinct shared experiences / inside jokes, or unrelated preferences.
+ */
+export function canLlmSupersede(
+  old: Pick<Row, 'kind' | 'text' | 'slot' | 'pinned' | 'eventAt'>,
+  cand: Pick<Cand, 'kind' | 'text' | 'slot' | 'eventAt'>,
+): boolean {
+  if (old.pinned) return false
+  if (hasDistinctOrdinal(old.text, cand.text)) return false
+  if (old.slot && cand.slot && old.slot === cand.slot) return true
+
+  const pc = detectPolarityConflict(old.text, cand.text)
+  const isExplicitFlip = hasExplicitFlipReason(pc.reasons)
+  const hasCorrection = hasCorrectionCue(cand.text)
+  const overlap = hasTopicOverlap(old.text, cand.text)
+  const sameDomain = sameStateDomain(old.text, cand.text)
+
+  if (old.kind === 'event' || old.kind === 'relationship') {
+    if (((isExplicitFlip && hasExplicitFlipCue(cand.text)) || hasCorrection) && (overlap || sameConflictTarget(old.text, cand.text, pc.reasons))) return true
+    if (old.eventAt != null && cand.eventAt != null && Math.abs(old.eventAt - cand.eventAt) > 86_400_000 && overlap) return true
+    return false
+  }
+
+  if (sameDomain) return true
+  if ((pc.isConflict || negated(old.text) !== negated(cand.text)) && sameConflictTarget(old.text, cand.text, pc.reasons)) return true
+  if (hasCorrection && (overlap || sameConflictTarget(old.text, cand.text, pc.reasons))) return true
+  return false
+}
 
 const rank = (m: Row) => (m.pinned ? 100 : 0) + m.importance + m.source.length * 0.1 - m.createdAt / 1e15
 const negated = (t: string) => /不|没|沒|(?<![特级級类類性区區个個分告辨])[别別](?!人)|戒|讨厌|討厭|不再|\b(?:not|no longer|never|don'?t|doesn'?t|hates?|quit|stopped)\b/i.test(t) // i18n-ok: pattern

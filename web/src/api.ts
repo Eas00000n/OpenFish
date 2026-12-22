@@ -143,6 +143,7 @@ export const api = {
   addMemory: (m: Partial<MemoryItem>) => r<MemoryItem>('POST', '/api/memory', m),
   patchMemory: (id: string, p: Partial<MemoryItem>) => r<MemoryItem>('PATCH', '/api/memory/' + enc(id), p),
   deleteMemory: (id: string) => r<unknown>('DELETE', '/api/memory/' + enc(id)),
+  restoreMemory: (id: string, pet?: string) => r<MemoryItem>('POST', '/api/memory/' + enc(id) + '/restore', {}, undefined, pet),
   archive: (query: string) => r<ArchiveHit[]>('GET', '/api/archive' + q({ q: query })),
   context: () => r<ContextStats>('GET', '/api/context'),
   compact: () => r<unknown>('POST', '/api/context/compact', {}),

@@ -4787,7 +4787,21 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       emitStandaloneEvent({ type: 'memory', petId: p.id, op: 'add', memory: item })
       return jsonResponse(item)
     }
-    if (seg[0] === 'api' && seg[1] === 'memory' && seg[2]) {
+    if (seg[0] === 'api' && (seg[1] === 'memory' || seg[1] === 'memories') && seg[2] && seg[3] === 'restore' && seg.length === 4 && method === 'POST') {
+      const p = pet()
+      const mid = decodeURIComponent(seg[2])
+      const candidate = structuredClone(s)
+      const candidatePet = candidate.pets[p.id]
+      if (!candidatePet) throw httpErr(404, t('没有这条鱼，可能已经送走了'))
+      const item = candidatePet.memories.find(m => m.id === mid)
+      if (!item) throw httpErr(404, t('没有这条记忆'))
+      delete item.supersededBy
+      item.updatedAt = Date.now()
+      commitCandidateState(candidate)
+      emitStandaloneEvent({ type: 'memory', petId: p.id, op: 'update', memory: item })
+      return jsonResponse(item)
+    }
+    if (seg[0] === 'api' && seg[1] === 'memory' && seg[2] && seg.length === 3) {
       const p = pet()
       const mid = decodeURIComponent(seg[2])
       const idx = p.memories.findIndex(m => m.id === mid)

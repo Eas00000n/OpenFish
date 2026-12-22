@@ -103,6 +103,10 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
       if (allowed.text === '') throw new Error(t('记忆内容是空的'))
       return pub(store.tx(() => store.patch(id, allowed, now(), 'edit')))
     },
+    restoreSuperseded(id) {
+      const row = store.tx(() => store.restoreSuperseded(id, now()))
+      return row ? pub(row) : null
+    },
     remove(id) {
       store.tx(() => { if (!store.delete(id)) throw new Error(t('没有这条记忆')) })
     },

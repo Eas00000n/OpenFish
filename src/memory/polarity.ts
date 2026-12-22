@@ -15,10 +15,11 @@ const ZH_STATE_FLIP = [
   '戒掉', '戒了', '不再', '改喝', '改吃', '改用', '改为', '改去', '改到', '改在',
   '改听', '改期', '换成', '换了', '转投', '取消', '弃用', '退掉', '放弃', '暂停',
   '停止', '搬到', '搬离', '离开', '停业', '改变主意',
+  '分手', '跳槽', '辞职', '离职',
 ] as const
 
 const EN_STATE_FLIP_RE =
-  /\b(?:quit|stopped|gave\s+up|no\s+longer|not\s+anymore|switched\s+(?:from|to)|changed\s+to|cancel(?:led|ed)|abandoned)\b/i
+  /\b(?:quit|stopped|gave\s+up|no\s+longer|not\s+anymore|switched\s+(?:from|to)|changed\s+to|cancel(?:led|ed)|abandoned|moved\s+to|relocated\s+to|broke\s+up|rescheduled|resigned)\b/i
 
 const ZH_SAFE_NEG_RE = /不怎么|不容易|不会|不用担心|睡不着|听不见/g
 const ZH_NEGATED_AFFIRM_RE = /(?:不|没|没有|不太|不怎么|不再)(?:喜欢|爱喝|爱吃|爱用|打算|准备|计划|决定)/g
@@ -41,6 +42,7 @@ const POLARITY_STOP = new Set([
   '以前', '原本', '平时', '本来', '现在', '最近', '已经',
   'lov', 'enjoi', 'lik', 'prefer', 'alway', 'plan', 'hat', 'dislik', 'never', 'quit', 'stop',
   'switch', 'chang', 'cancel', 'cancell', 'abandon', 'everi', 'anymor', 'longer', 'use', 'want', 'drink', 'eat',
+  'resign', 'reschedul', 'relocat',
 ])
 
 const normalize = (text: string) => toSimplified((text || '').toLowerCase()).replace(/’/g, "'").trim()
@@ -91,6 +93,87 @@ const TIME_STOP = new Set([
 ])
 
 const EXPLICIT_FLIP_REASONS = new Set(['zh_state_flip', 'en_state_flip', 'zh_transition', 'en_transition'])
+
+const ZH_CORRECTION_RE = /其实不是|说错了|记错了|搞错了|弄错了|更正|纠正|改成|改到|改为|换成了|换成|改期|取消了|取消/
+const EN_CORRECTION_RE = /\b(?:actually\s+not|misspoke|misremembered|correction|corrected\s+to|changed\s+to|rescheduled(?:\s+to)?|replaced\s+with|cancel(?:led|ed))\b/i
+
+const ZH_ORDINAL_RE = /第[一二三四五六七八九十两\d]+[次回遍趟天周月年个]/g
+const EN_ORDINAL_RE = /\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th))\b/gi
+
+const ZH_RESIDENCE_RE = /住在|居住|定居|搬到|搬去|搬离|搬家|移居/
+const ZH_RESIDENCE_MOVE_RE = /搬到|搬去|搬离|搬家|移居/
+const EN_RESIDENCE_RE = /\b(?:live|lives|lived|living|reside|resides|moved\s+to|relocated\s+to)\b/i
+const EN_RESIDENCE_MOVE_RE = /\b(?:moved\s+to|relocated\s+to)\b/i
+
+const ZH_WORK_RE = /工作|上班|公司|职业|岗位|跳槽|辞职|离职|入职|转行/
+const ZH_WORK_CHANGE_RE = /跳槽|辞职|离职|入职|转行|换了工作|换工作/
+const EN_WORK_RE = /\b(?:work|works|worked|working|job|company|resigned|switched\s+jobs)\b/i
+const EN_WORK_CHANGE_RE = /\b(?:resigned|quit\s+(?:the\s+|my\s+|their\s+)?job|switched\s+jobs|new\s+job|changed\s+jobs)\b/i
+
+export function hasExplicitFlipReason(reasons: readonly string[]): boolean {
+  return reasons.some(r => EXPLICIT_FLIP_REASONS.has(r))
+}
+
+/** True when a text itself carries an explicit state-flip or transition cue. */
+export function hasExplicitFlipCue(text: string): boolean {
+  const s = normalize(text)
+  if (!s) return false
+  return hasZhStateFlip(s) || EN_STATE_FLIP_RE.test(s) || ZH_TRANSITION_RE.test(s) || EN_TRANSITION_RE.test(s)
+}
+
+/** Explicit correction or rescheduling wording (e.g. 其实不是/说错了/改成/改期/取消). */
+export function hasCorrectionCue(text: string): boolean {
+  const s = normalize(text)
+  if (!s) return false
+  return ZH_CORRECTION_RE.test(s) || EN_CORRECTION_RE.test(s)
+}
+
+/** True when both texts carry ordinal/occurrence markers that differ (e.g. 第一次 vs 第二次). */
+export function hasDistinctOrdinal(textA: string, textB: string): boolean {
+  const a = normalize(textA)
+  const b = normalize(textB)
+  if (!a || !b) return false
+  const ord = (s: string) => new Set([
+    ...(s.match(ZH_ORDINAL_RE) || []),
+    ...(s.match(EN_ORDINAL_RE) || []),
+  ])
+  const oa = ord(a)
+  const ob = ord(b)
+  if (!oa.size || !ob.size) return false
+  if (oa.size !== ob.size) return true
+  for (const x of oa) if (!ob.has(x)) return true
+  return false
+}
+
+/** True when two texts share at least one non-time content/topic term. */
+export function hasTopicOverlap(textA: string, textB: string): boolean {
+  const ta = topicTerms(textA)
+  const tb = topicTerms(textB)
+  for (const w of ta) if (tb.has(w)) return true
+  return false
+}
+
+/** True when two texts express a state transition in the same well-defined domain (residence or job). */
+export function sameStateDomain(textA: string, textB: string): boolean {
+  const a = normalize(textA)
+  const b = normalize(textB)
+  if (!a || !b) return false
+  const resA = ZH_RESIDENCE_RE.test(a) || EN_RESIDENCE_RE.test(a)
+  const resB = ZH_RESIDENCE_RE.test(b) || EN_RESIDENCE_RE.test(b)
+  if (resA && resB) {
+    const moveA = ZH_RESIDENCE_MOVE_RE.test(a) || EN_RESIDENCE_MOVE_RE.test(a)
+    const moveB = ZH_RESIDENCE_MOVE_RE.test(b) || EN_RESIDENCE_MOVE_RE.test(b)
+    if (moveA || moveB) return true
+  }
+  const workA = ZH_WORK_RE.test(a) || EN_WORK_RE.test(a)
+  const workB = ZH_WORK_RE.test(b) || EN_WORK_RE.test(b)
+  if (workA && workB) {
+    const chgA = ZH_WORK_CHANGE_RE.test(a) || EN_WORK_CHANGE_RE.test(a)
+    const chgB = ZH_WORK_CHANGE_RE.test(b) || EN_WORK_CHANGE_RE.test(b)
+    if (chgA || chgB) return true
+  }
+  return false
+}
 
 const EN_LIGHT_WORDS = new Set(['a', 'an', 'the', 'to', 'on', 'in', 'at', 'drink', 'eat'])
 
@@ -164,12 +247,9 @@ export function extractTargetProfile(text: string): TargetProfile {
  *   distinct qualifiers (热咖啡 vs 冰咖啡, 周末爬山 vs 周末加班, 早上 vs 晚上) coexist safely.
  */
 export function sameConflictTarget(textA: string, textB: string, reasons: readonly string[] = []): boolean {
-  const isExplicitFlip = reasons.some(r => EXPLICIT_FLIP_REASONS.has(r))
+  const isExplicitFlip = hasExplicitFlipReason(reasons)
   if (isExplicitFlip) {
-    const ta = topicTerms(textA)
-    const tb = topicTerms(textB)
-    for (const w of ta) if (tb.has(w)) return true
-    return false
+    return hasTopicOverlap(textA, textB) || sameStateDomain(textA, textB)
   }
 
   const pa = extractTargetProfile(textA)

@@ -744,10 +744,19 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         return send(res, 200, pet().memory.add({ ...b, kind: b.kind || 'event' }))
       }
       case 'PATCH /api/memory/:id':
+        if (seg.length !== 3) break
         return send(res, 200, pet().memory.update(id, await json(req)))
       case 'DELETE /api/memory/:id':
+        if (seg.length !== 3) break
         pet().memory.remove(id)
         return send(res, 200, { ok: true })
+      case 'POST /api/memory/:id':
+      case 'POST /api/memories/:id': {
+        if (seg.length !== 4 || seg[3] !== 'restore') break
+        const restored = pet().memory.restoreSuperseded?.(id) ?? null
+        if (!restored) throw new HttpError(404, t('没有这条记忆'))
+        return send(res, 200, restored)
+      }
       case 'GET /api/archive':
         return send(res, 200, pet().memory.searchArchive(q.get('q') ?? '', { limit: Math.min(100, Number(q.get('limit')) || 50) }))
       case 'GET /api/context':

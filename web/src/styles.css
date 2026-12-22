@@ -655,6 +655,24 @@ mark { background: var(--accent-soft); color: var(--text); border-radius: 3px; p
 .mem-history summary:hover { color: var(--text); }
 .mem-history ol { list-style: none; margin: 4px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
 .mem-history .when { margin-right: 8px; }
+.mem-history-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.mem-history-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.5; padding-top: 4px; }
+.mem-restore-btn { color: var(--accent-text); flex-shrink: 0; }
+.mem-restore-btn:hover { background: var(--accent-soft); color: var(--accent-text); }
+.mem-restore-btn:disabled { opacity: .5; cursor: default; }
+.mem-superseded-box { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 14px; }
+.mem-superseded-box summary {
+  cursor: pointer; display: inline-flex; align-items: center; gap: 8px; min-height: 36px;
+  padding: 0 6px; border-radius: 8px; font-size: .9375rem; font-weight: 600; color: var(--text-2);
+}
+.mem-superseded-box summary:hover { color: var(--text); background: var(--surface-2); }
+.mem-superseded-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mem-superseded-row { background: var(--surface); border-style: dashed; }
+.mem-superseded-row .mem-text { color: var(--text-2); }
+.mem-superseded-replaced {
+  margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--surface-2);
+  color: var(--text-2); font-size: .8125rem; line-height: 1.45; overflow-wrap: anywhere;
+}
 
 /* ---------- settings ---------- */
 .settings-layout { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 32px; max-width: 1000px; }

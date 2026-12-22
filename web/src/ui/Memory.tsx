@@ -46,6 +46,7 @@ function MemoryList() {
   const [err, setErr] = useState('')
   const [adding, setAdding] = useState(false)
   const [forget, setForget] = useState<MemoryItem | null>(null)
+  const [restoring, setRestoring] = useState<string | null>(null)
   const seq = useRef(0)
 
   const load = async () => {
@@ -62,17 +63,22 @@ function MemoryList() {
     return () => window.removeEventListener('openfish:memory', f)
   }, [dq])
 
-  // older versions of a fact (supersededBy set) are shown as its history, not as facts of their own
-  const { current, history } = useMemo(() => {
+  // older versions of a fact (supersededBy set) are shown as its history, and also in a dedicated superseded section
+  const { current, history, superseded, byId } = useMemo(() => {
     const all = items ?? []
+    const byId = new Map<string, MemoryItem>()
     const byNext = new Map<string, MemoryItem[]>()
-    for (const m of all) if (m.supersededBy) byNext.set(m.supersededBy, [...(byNext.get(m.supersededBy) ?? []), m])
+    for (const m of all) {
+      byId.set(m.id, m)
+      if (m.supersededBy) byNext.set(m.supersededBy, [...(byNext.get(m.supersededBy) ?? []), m])
+    }
     const history = (id: string, seen = new Set<string>()): MemoryItem[] => {
       if (seen.has(id)) return []
       seen.add(id)
       return (byNext.get(id) ?? []).flatMap(m => [m, ...history(m.id, seen)]).sort((a, b) => b.updatedAt - a.updatedAt)
     }
-    return { current: all.filter(m => !m.supersededBy), history }
+    const superseded = all.filter(m => !!m.supersededBy).sort((a, b) => b.updatedAt - a.updatedAt)
+    return { current: all.filter(m => !m.supersededBy), history, superseded, byId }
   }, [items])
 
   const groups = useMemo(() => {
@@ -104,6 +110,20 @@ function MemoryList() {
     } catch (e) { toast(errText(e), 'error') }
   }
 
+  const doRestore = async (id: string) => {
+    if (restoring) return
+    setRestoring(id)
+    try {
+      const restored = await api.restoreMemory(id)
+      setItems(list => list?.map(x => x.id === id ? restored : x) ?? null)
+      toast(t('已恢复这条记忆'))
+    } catch (e) {
+      toast(errText(e), 'error')
+    } finally {
+      setRestoring(null)
+    }
+  }
+
   return (
     <div className="mem">
       <div className="toolbar">
@@ -117,7 +137,7 @@ function MemoryList() {
       {adding && <AddMemory onDone={m => { setAdding(false); if (m) setItems(list => [m, ...(list ?? [])]) }} />}
       {err && <div className="state error" role="alert"><p>{err}</p><button type="button" className="btn" onClick={() => void load()}>{t('再试一次')}</button></div>}
       {!err && items === null && <div className="state" role="status"><span className="spinner" />{t('正在翻她的小本子…')}</div>}
-      {!err && items && current.length === 0 && (
+      {!err && items && current.length === 0 && superseded.length === 0 && (
         <div className="state empty">
           <img src="/art/stickers/huh.webp" alt="" width={140} height={140} />
           <p>{dq ? t('没找到和「{q}」有关的记忆。', { q: dq }) : t('{name}还没记住什么。多聊聊天，她会自己记下重要的事。', { name: petName(profile) })}</p>
@@ -126,9 +146,41 @@ function MemoryList() {
       {groups.map(g => (
         <section key={g.title} className="mem-group">
           <h2>{g.title}<span className="count">{g.list.length}</span></h2>
-          <ul>{g.list.map(m => <MemoryRow key={m.id} m={m} older={history(m.id)} onPatch={p => patch(m, p)} onForget={() => setForget(m)} />)}</ul>
+          <ul>{g.list.map(m => <MemoryRow key={m.id} m={m} older={history(m.id)} restoring={restoring} onPatch={p => patch(m, p)} onForget={() => setForget(m)} onRestore={id => void doRestore(id)} />)}</ul>
         </section>
       ))}
+      {!err && superseded.length > 0 && (
+        <details className="mem-superseded-box">
+          <summary>
+            <span>{t('已被替代的记忆')}</span>
+            <span className="count">{superseded.length}</span>
+          </summary>
+          <ul className="mem-superseded-list">
+            {superseded.map(m => {
+              const next = m.supersededBy ? byId.get(m.supersededBy) : undefined
+              return (
+                <li key={m.id} className="mem-item mem-superseded-row">
+                  <p className="mem-text">{m.text}</p>
+                  <p className="mem-superseded-replaced">
+                    {next ? t('被替代为：{text}', { text: next.text }) : t('原替代记忆已删除')}
+                  </p>
+                  <div className="mem-meta">
+                    <span>{kindName(m.kind)}</span>
+                    <span>{t('{day}记下', { day: inSentence(dayLabel(m.createdAt)) })}</span>
+                    <span className="grow" />
+                    <button type="button" className="mini mem-restore-btn" disabled={restoring === m.id} onClick={() => void doRestore(m.id)}>
+                      <Icon name="retry" size={18} />{t('恢复为有效记忆')}
+                    </button>
+                    <button type="button" className="mini danger" onClick={() => setForget(m)}>
+                      <Icon name="trash" size={18} />{t('忘掉')}
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </details>
+      )}
       {forget && (
         <Dialog title={t('让她忘掉这件事？')} onClose={() => setForget(null)} actions={<>
           <button type="button" className="btn danger" onClick={() => void doForget(forget)}><Icon name="trash" size={22} />{t('忘掉')}</button>
@@ -142,7 +194,7 @@ function MemoryList() {
   )
 }
 
-function MemoryRow({ m, older, onPatch, onForget }: { m: MemoryItem; older: MemoryItem[]; onPatch: (p: Partial<MemoryItem>) => Promise<boolean>; onForget: () => void }) {
+function MemoryRow({ m, older, restoring, onPatch, onForget, onRestore }: { m: MemoryItem; older: MemoryItem[]; restoring: string | null; onPatch: (p: Partial<MemoryItem>) => Promise<boolean>; onForget: () => void; onRestore: (id: string) => void }) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(m.text)
   const [kind, setKind] = useState(m.kind)
@@ -184,7 +236,16 @@ function MemoryRow({ m, older, onPatch, onForget }: { m: MemoryItem; older: Memo
       {older.length > 0 && (
         <details className="mem-history">
           <summary>{t('以前记的（{n} 条）', { n: older.length })}</summary>
-          <ol>{older.map(o => <li key={o.id}><span className="when">{dayLabel(o.updatedAt)}</span>{o.text}</li>)}</ol>
+          <ol>
+            {older.map(o => (
+              <li key={o.id} className="mem-history-item">
+                <span className="mem-history-text"><span className="when">{dayLabel(o.updatedAt)}</span>{o.text}</span>
+                <button type="button" className="mini mem-restore-btn" disabled={restoring === o.id} onClick={() => onRestore(o.id)}>
+                  <Icon name="retry" size={16} />{t('恢复')}
+                </button>
+              </li>
+            ))}
+          </ol>
         </details>
       )}
     </li>

@@ -212,6 +212,7 @@ export interface MemoryApi {
   list(q?: string): MemoryItem[]
   add(m: Partial<MemoryItem> & { text: string; kind: MemoryKind }): MemoryItem
   restore?(m: Partial<MemoryItem> & { text: string; kind: MemoryKind; slot?: string }, opts?: { emit?: boolean }): MemoryItem
+  restoreSuperseded?(id: string): MemoryItem | null
   update(id: string, p: Partial<MemoryItem>): MemoryItem
   remove(id: string): void // really forgets: also from the next snapshot and the search index
 }

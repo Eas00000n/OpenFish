@@ -264,6 +264,81 @@ test('Extractor.add: genuine same-target polarity flips supersede old memory', (
   }
 })
 
+test('Issue #33 regression: shared experiences, inside jokes, and distinct preferences coexist', () => {
+  const cases: Array<{ label: string; kind: 'relationship' | 'event' | 'preference'; first: string; second: string }> = [
+    {
+      label: '@yjw4399 whale tail vs whale sticker inside joke (relationship)',
+      kind: 'relationship',
+      first: '小鲸鱼的尾巴不能乱摸，后来我借你当过被子。',
+      second: '你们之间的梗：TA送我鲸鱼贴纸，我说收着，尾巴都翘起来了',
+    },
+    {
+      label: '@yjw4399 whale tail vs whale sticker inside joke (event)',
+      kind: 'event',
+      first: '小鲸鱼的尾巴不能乱摸，后来我借你当过被子。',
+      second: '你们之间的梗：TA送我鲸鱼贴纸，我说收着，尾巴都翘起来了',
+    },
+    {
+      label: 'first vs second movie together (event)',
+      kind: 'event',
+      first: '第一次一起看电影',
+      second: '第二次一起看电影',
+    },
+    {
+      label: 'drew whale vs gifted whale sticker (relationship)',
+      kind: 'relationship',
+      first: '之前画过鲸鱼送给TA',
+      second: 'TA送了我鲸鱼贴纸',
+    },
+    {
+      label: 'hot latte vs iced americano (preference)',
+      kind: 'preference',
+      first: 'TA喜欢喝热拿铁',
+      second: 'TA不太喝冰美式',
+    },
+  ]
+
+  for (const c of cases) {
+    const { store, extractor, tick } = makeExtractor()
+    const first = extractor.add({
+      kind: c.kind, text: c.first, slot: '', importance: 6, confidence: 0.9,
+      pinned: false, source: ['i33-1'], ts: tick(),
+    })!
+    const second = extractor.add({
+      kind: c.kind, text: c.second, slot: '', importance: 6, confidence: 0.9,
+      pinned: false, source: ['i33-2'], ts: tick(),
+    })!
+
+    const active = store.active()
+    assert.equal(active.length, 2, `${c.label}: expected both active, got ${active.map(r => r.text).join(' | ')}`)
+    assert.equal(store.get(first.id)?.supersededBy, undefined, `${c.label}: first must not be superseded`)
+    assert.equal(store.get(second.id)?.supersededBy, undefined, `${c.label}: second must not be superseded`)
+  }
+})
+
+test('Issue #33 regression: real state updates still supersede cleanly', () => {
+  const cases: Array<{ label: string; kind: 'profile' | 'preference' | 'event'; first: string; second: string }> = [
+    { label: 'residence move (profile)', kind: 'profile', first: 'TA住在上海', second: 'TA搬到杭州了' },
+    { label: 'coffee preference flip (preference)', kind: 'preference', first: 'TA喜欢喝咖啡', second: 'TA不喜欢喝咖啡' },
+    { label: 'cancelled gym plan (event)', kind: 'event', first: '每周五晚上去健身', second: '取消了周五的健身计划' },
+  ]
+
+  for (const c of cases) {
+    const { store, extractor, tick } = makeExtractor()
+    const first = extractor.add({
+      kind: c.kind, text: c.first, slot: '', importance: 5, confidence: 0.9,
+      pinned: false, source: ['ru-1'], ts: tick(),
+    })!
+    const second = extractor.add({
+      kind: c.kind, text: c.second, slot: '', importance: 5, confidence: 0.9,
+      pinned: false, source: ['ru-2'], ts: tick(),
+    })!
+
+    assert.equal(store.active().length, 1, `${c.label}: expected only newer item active`)
+    assert.equal(store.get(first.id)?.supersededBy, second.id, `${c.label}: old item should be superseded by new`)
+  }
+})
+
 test('Extractor.add: A4 required pairs behave identically on FTS5 prefilter path (>= 2000 active rows)', () => {
   const cases: Array<{ label: string; first: string; second: string; shouldSupersede: boolean }> = [
     { label: 'hot vs iced coffee (FTS)', first: 'TA喜欢喝热咖啡', second: 'TA不喜欢喝冰咖啡', shouldSupersede: false },

@@ -130,6 +130,20 @@ export class Store {
     if (next.text !== cur.text) { this.items.put(cur.n, next.text); this.history(id, ts, op, cur.text, next.text, source) }
     else if (op !== 'update' || source?.length) this.history(id, ts, op, null, null, source)
     if (next.supersededBy && !cur.supersededBy) this.items.del(cur.n) // history stays in the table, not in search
+    else if (!next.supersededBy && cur.supersededBy) this.items.put(cur.n, next.text)
+    const r = this.get(id)!
+    this.emit('update', pub(r))
+    return r
+  }
+
+  /** Restore a previously superseded memory back to active state and re-index it in FTS. */
+  restoreSuperseded(id: string, ts = Date.now()): Row | null {
+    const cur = this.get(id)
+    if (!cur) return null
+    if (!cur.supersededBy) return cur
+    this.db.prepare('update mem_item set superseded_by=null, updated_at=? where id=?').run(ts, id)
+    this.items.put(cur.n, cur.text)
+    this.history(id, ts, 'restore', cur.supersededBy, cur.text)
     const r = this.get(id)!
     this.emit('update', pub(r))
     return r
