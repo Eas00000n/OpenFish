@@ -24,6 +24,7 @@ function useDebounced<T>(v: T, ms: number) {
 export function Memory() {
   const [tab, setTab] = useState<'mem' | 'archive'>('mem')
   const profile = useStore(s => s.profile)
+  const petId = useStore(s => s.petId)
   return (
     <section className="page" aria-labelledby="mem-title">
       <header className="page-head">
@@ -33,7 +34,8 @@ export function Memory() {
           <button type="button" role="tab" aria-selected={tab === 'archive'} onClick={() => setTab('archive')}>{t('翻聊天记录')}</button>
         </div>
       </header>
-      {tab === 'mem' ? <MemoryList /> : <Archive />}
+      {/* another pet picked in the strip above: her list, her chat log; the tab stays */}
+      {tab === 'mem' ? <MemoryList key={petId} /> : <Archive key={petId} />}
     </section>
   )
 }
