@@ -104,6 +104,16 @@ test('Issue #24: Hakimi outbound channel stickers use web/public/art/hakimi/stic
     assert.equal(Buffer.compare(imgMsg.image!.data, hakimiBytes), 0, 'outbound sticker bytes must match hakimi/stickers/hug.webp')
     assert.notEqual(Buffer.compare(imgMsg.image!.data, whaleBytes), 0, 'outbound sticker bytes must not be whale sticker')
 
+    // Switching Hakimi to whale room & whale avatar (roomStyle=dafeifish) sends whale stickers
+    await sleep(300)
+    s.app.life.setAvatar?.('/art/avatars/classic.webp', { roomStyle: 'dafeifish' })
+    assert.equal(s.app.life.profile()?.roomStyle, 'dafeifish')
+    f.sent.length = 0
+    f.ctx!.emit({ type: 'message', chat, from: me, messageId: 'm2b', ts: Date.now(), text: '[mock:reply:抱抱你！{表情：抱抱}]' })
+    const whaleImgMsg = await waitFor(() => f.sent.find((x) => x.image?.sticker), 15_000, 'whale sticker image after roomStyle switch')
+    assert.equal(Buffer.compare(whaleImgMsg.image!.data, whaleBytes), 0, 'outbound sticker bytes must match whale stickers/hug.webp after switching to dafeifish room')
+    assert.notEqual(Buffer.compare(whaleImgMsg.image!.data, hakimiBytes), 0, 'outbound sticker bytes must not remain hakimi sticker')
+
     // Switching avatar to emoji falls back to text label
     await sleep(300)
     s.app.life.setAvatar?.('🐱')

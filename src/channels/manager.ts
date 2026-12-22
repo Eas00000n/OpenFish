@@ -15,10 +15,10 @@ import { getLang, relang, tFor } from '../i18n/index.ts'
 import { maskKey, isMasked } from '../core/config.ts'
 import { readFileRef, saveFile, sniffImage } from '../core/files.ts'
 import { STICKERS } from '../life/presets/index.ts'
+import { resolveRoomStyle } from '../weather/wardrobe.ts'
 
 const STICKER_DIR = resolve(fileURLToPath(new URL('../../web/public/art/stickers', import.meta.url)))
 const HAKIMI_STICKER_DIR = resolve(fileURLToPath(new URL('../../web/public/art/hakimi/stickers', import.meta.url)))
-const HAKIMI_SPECIES_RE = /^(hakimi|哈基米|ハキミ)$/i
 export const PAIR_MS = 10 * 60_000
 export const APP_ACTIVE_MS = 10 * 60_000 // the user wrote in the app this recently: her proactive messages stay in the app
 const STRANGER_EVERY_MS = 24 * 3600_000
@@ -497,7 +497,7 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
     const profile = app.life.profile()
     const avatar = profile?.avatar ?? ''
     if (label && /^(\/|https?:)/.test(avatar)) {
-      const isHakimiPet = HAKIMI_SPECIES_RE.test((profile?.species ?? '').trim()) || avatar.startsWith('/art/hakimi/')
+      const isHakimiPet = resolveRoomStyle(profile) === 'hakimi'
       const dirs = isHakimiPet ? [HAKIMI_STICKER_DIR, STICKER_DIR] : [STICKER_DIR]
       for (const dir of dirs) {
         const file = resolve(dir, `${id}.webp`)
