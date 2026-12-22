@@ -25,6 +25,7 @@ import { handleWeatherApi } from '../weather/http.ts'
 import { isExplicitRoomStyle, resolveRoomStyle } from '../weather/wardrobe.ts'
 import { handleChannelsApi } from '../channels/http.ts'
 import { handleMcpApi } from '../tools/mcp.ts'
+import { attachLocalVideosFromText, buildVideoStoryboard } from '../tools/x.ts'
 import {
   addMomentComment,
   deleteDiary,
@@ -391,7 +392,8 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       path === '/api/backup/import' ||
       path === '/api/update' ||
       path === '/api/update/dismiss' ||
-      path === '/api/diary/generate'
+      path === '/api/diary/generate' ||
+      path === '/api/uploads/video-storyboard'
     const route = fixed ? `${m} ${path}` : `${m} /${seg.slice(0, 2).join('/')}${seg.length > 2 ? '/:id' : ''}`
     const id = seg[2] ? decodeURIComponent(seg[2]) : ''
     const rethrowClient = (e: unknown): never => {
@@ -453,10 +455,13 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       case 'POST /api/rooms/:id': {
         const b = await json(req)
         if (seg[3] === 'messages') {
-          const { text, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker)
-          const images = Array.isArray(b.images) ? b.images.filter((x: unknown) => typeof x === 'string').slice(0, 9) : []
-          if (!text.trim() && !images.length) throw new HttpError(400, t('消息是空的'))
-          return send(res, 200, rooms().send(id, { text, images, ...(sticker ? { sticker } : {}), ...(typeof b.clientId === 'string' ? { clientId: b.clientId.slice(0, 80) } : {}), ...(typeof b.replyTo === 'string' ? { replyTo: b.replyTo } : {}) }))
+          const { text: rawText, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker)
+          const rawImages = Array.isArray(b.images) ? b.images.filter((x: unknown) => typeof x === 'string').slice(0, 9) : []
+          if (!rawText.trim() && !rawImages.length) throw new HttpError(400, t('消息是空的'))
+          const enriched = a.local && rawText.trim()
+            ? await attachLocalVideosFromText(pet(), rawText, rawImages, AbortSignal.timeout(30_000))
+            : { text: rawText, images: rawImages }
+          return send(res, 200, rooms().send(id, { text: enriched.text, images: enriched.images, ...(sticker ? { sticker } : {}), ...(typeof b.clientId === 'string' ? { clientId: b.clientId.slice(0, 80) } : {}), ...(typeof b.replyTo === 'string' ? { replyTo: b.replyTo } : {}) }))
         }
         if (seg[3] === 'stop') rooms().stop(id)
         else if (seg[3] === 'typing') rooms().userTyping(id, !!b.active)
@@ -501,10 +506,13 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       }
       case 'POST /api/messages': {
         const b = await json(req)
-        const { text, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker)
-        const images = Array.isArray(b.images) ? b.images.filter((x: unknown) => typeof x === 'string').slice(0, 9) : []
-        if (!text.trim() && !images.length) throw new HttpError(400, t('消息是空的'))
-        return send(res, 200, ag().send({ text, images, clientId: typeof b.clientId === 'string' ? b.clientId.slice(0, 80) : undefined, ...(sticker ? { sticker } : {}) }))
+        const { text: rawText, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker)
+        const rawImages = Array.isArray(b.images) ? b.images.filter((x: unknown) => typeof x === 'string').slice(0, 9) : []
+        if (!rawText.trim() && !rawImages.length) throw new HttpError(400, t('消息是空的'))
+        const enriched = a.local && rawText.trim()
+          ? await attachLocalVideosFromText(pet(), rawText, rawImages, AbortSignal.timeout(30_000))
+          : { text: rawText, images: rawImages }
+        return send(res, 200, ag().send({ text: enriched.text, images: enriched.images, clientId: typeof b.clientId === 'string' ? b.clientId.slice(0, 80) : undefined, ...(sticker ? { sticker } : {}) }))
       }
       case 'POST /api/uploads': {
         const ct = String(req.headers['content-type'] ?? '')
@@ -515,6 +523,23 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
           if (e instanceof FileError) throw new HttpError(400, e.message)
           throw e
         }
+      }
+      case 'POST /api/uploads/video-storyboard': {
+        const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024
+        const raw = await body(req, MAX_VIDEO_UPLOAD_BYTES)
+        if (!raw.length) throw new HttpError(400, t('视频内容是空的'))
+        const rawExt = String(req.headers['x-file-ext'] ?? '').trim()
+        const ext = /^\.[a-z0-9]{1,8}$/i.test(rawExt) ? rawExt.toLowerCase() : '.mp4'
+        const sb = await buildVideoStoryboard(raw, undefined, AbortSignal.timeout(45_000), { ext })
+        if (!sb) throw new HttpError(422, t('无法解析这个视频（请确认本机已安装 ffmpeg，或换成 MP4/WebM 格式）'))
+        res.writeHead(200, {
+          'content-type': 'image/jpeg',
+          'cache-control': 'no-store',
+          'x-video-duration': String(sb.duration ? Math.round(sb.duration) : 0),
+          'x-video-frames': String(sb.frames),
+          'x-video-grid': `${sb.cols}x${sb.rows}`,
+        })
+        return res.end(sb.data)
       }
       case 'POST /api/typing':
         ag().userTyping(!!(await json(req)).active)

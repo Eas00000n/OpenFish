@@ -3,7 +3,7 @@ import { closeView, decide, discard, get, listMatters, loadCareMenu, loadOlder, 
 import type { Approval, CareEvent, CareRef, ImageRef, PetProfile, ToolRun } from '../api.ts'
 import { Icon, type IconName } from '../icons.tsx'
 import { ViaMark } from './Channels.tsx'
-import { dayLabel, hm, isHakimi, isWhale, petName, stickerAlt, stickerName, STICKERS, stickerUrl } from '../util.ts'
+import { dayLabel, hm, isHakimi, isVideoFile, isWhale, petName, stickerAlt, stickerName, STICKERS, stickerUrl } from '../util.ts'
 import { t, tk } from '../i18n.ts'
 import { RichText } from './RichText.tsx'
 import { Composer } from './Composer.tsx'
@@ -143,7 +143,7 @@ export function Chat({ showHeader, showActivity }: { showHeader: boolean; showAc
       onDragLeave={e => { if (e.currentTarget === e.target) setDragging(false) }}
       onDrop={e => {
         e.preventDefault(); setDragging(false)
-        const files = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/'))
+        const files = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/') || isVideoFile(f))
         if (files.length) setDropped(files)
       }}>
       {showHeader && <ChatHeader />}
@@ -176,7 +176,7 @@ export function Chat({ showHeader, showActivity }: { showHeader: boolean; showAc
         </button>
       )}
       <Composer key={petId} target={{ kind: 'pet', id: petId }} name={name} busy={busy} dropped={dropped} onDroppedTaken={() => setDropped([])} />
-      {dragging && <div className="drop-veil" aria-hidden="true"><div><Icon name="image" size={48} />{t('松手，把图片放进输入框')}</div></div>}
+      {dragging && <div className="drop-veil" aria-hidden="true"><div><Icon name="image" size={48} />{t('松手，把图片或视频放进输入框')}</div></div>}
       {viewer && <Viewer images={viewer.images} start={viewer.i} onClose={() => setViewer(null)} />}
     </section>
   )

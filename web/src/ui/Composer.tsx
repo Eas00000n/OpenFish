@@ -5,12 +5,12 @@ import { Icon } from '../icons.tsx'
 import { GoMenu } from './Activity.tsx'
 import { Avatar } from './Avatar.tsx'
 import { onBack } from '../back.ts'
-import { coarsePointer, petName, prepareImage, STICKERS, stickerUrl } from '../util.ts'
+import { coarsePointer, formatDuration, isVideoFile, petName, prepareImage, prepareVideo, STICKERS, stickerUrl } from '../util.ts'
 import { t } from '../i18n.ts'
 import { CareTray } from './room/CareTray.tsx'
 import './r4.css'
 
-interface Pending { id: number; blob: Blob; url: string }
+interface Pending { id: number; blob: Blob; url: string; video?: { name: string; duration: number; frames: number; cols: number; rows: number } }
 let pid = 0
 function useNarrow() {
   const [n, setN] = useState(() => matchMedia('(max-width: 1180px)').matches)
@@ -75,15 +75,20 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
   }
 
   const addFiles = async (files: File[]) => {
-    const imgs = files.filter(f => f.type.startsWith('image/'))
-    if (!imgs.length) return
+    const media = files.filter(f => f.type.startsWith('image/') || isVideoFile(f))
+    if (!media.length) return
     const space = Math.max(0, MAX_IMAGES - pics.length - preparing)
-    if (imgs.length > space) toast(t('一次最多发 {n} 张图片', { n: MAX_IMAGES }), 'error')
-    setPreparing(n => n + Math.min(space, imgs.length))
-    for (const f of imgs.slice(0, space)) {
+    if (media.length > space) toast(t('一次最多发 {n} 个图片或视频', { n: MAX_IMAGES }), 'error')
+    setPreparing(n => n + Math.min(space, media.length))
+    for (const f of media.slice(0, space)) {
       try {
-        const blob = await prepareImage(f)
-        setPics(p => p.length >= MAX_IMAGES ? p : [...p, { id: ++pid, blob, url: URL.createObjectURL(blob) }])
+        if (isVideoFile(f)) {
+          const v = await prepareVideo(f, file => api.videoStoryboard(file))
+          setPics(p => p.length >= MAX_IMAGES ? p : [...p, { id: ++pid, blob: v.blob, url: URL.createObjectURL(v.blob), video: { name: v.name, duration: v.duration, frames: v.frames, cols: v.cols, rows: v.rows } }])
+        } else {
+          const blob = await prepareImage(f)
+          setPics(p => p.length >= MAX_IMAGES ? p : [...p, { id: ++pid, blob, url: URL.createObjectURL(blob) }])
+        }
       } catch (e) { toast(errText(e), 'error') }
       setPreparing(n => n - 1)
     }
@@ -158,8 +163,19 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
   const canSend = (text.trim() || pics.length) && !preparing
   const send = () => {
     if (!canSend) return
-    if (room) sendRoom(target.id, text.trim(), pics.map(p => p.blob))
-    else sendMessage(text.trim(), pics.map(p => p.blob))
+    const videoNotes = pics
+      .filter((p): p is Pending & { video: NonNullable<Pending['video']> } => !!p.video)
+      .map(p => {
+        const v = p.video
+        const dur = v.duration > 0 ? `，时长 ${formatDuration(v.duration)}` : '' // i18n-ok: model note
+        const grid = v.frames > 1
+          ? `已按时间顺序从 8%～92% 抽取 ${v.frames} 帧拼成 ${v.cols}×${v.rows} 分镜图（左上角标有时间点，从左到右、从上到下推进）` // i18n-ok: model note
+          : '已截取视频中段单帧画面' // i18n-ok: model note
+        return `[本地视频：${v.name}${dur}，${grid}；只能看到画面，听不到声音]` // i18n-ok: model note
+      })
+    const body = [text.trim(), ...videoNotes].filter(Boolean).join('\n')
+    if (room) sendRoom(target.id, body, pics.map(p => p.blob))
+    else sendMessage(body, pics.map(p => p.blob))
     setText('')
     setPics([])
     setMention(null)
@@ -233,7 +249,8 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
           {pics.map(p => (
             <li key={p.id} className="attach">
               <img src={p.url} alt="" />
-              <button type="button" className="attach-x" aria-label={t('去掉这张图片')}
+              {p.video && <span className="attach-badge">▶ {p.video.duration > 0 ? formatDuration(p.video.duration) : `${p.video.frames}f`}</span>}
+              <button type="button" className="attach-x" aria-label={p.video ? t('去掉这个视频') : t('去掉这张图片')}
                 onClick={() => { URL.revokeObjectURL(p.url); setPics(ps => ps.filter(x => x.id !== p.id)) }}>
                 <Icon name="close" size={16} />
               </button>
@@ -251,7 +268,7 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
           </div>
         ) : (
           <div className="composer-tools">
-            <button type="button" className="icon-btn" aria-label={t('发图片')} title={t('发图片')} onClick={() => fileIn.current?.click()}><Icon name="image" size={22} /></button>
+            <button type="button" className="icon-btn" aria-label={t('发图片或视频')} title={t('发图片或视频')} onClick={() => fileIn.current?.click()}><Icon name="image" size={22} /></button>
             <button type="button" className={'icon-btn' + (stickers ? ' on' : '')} aria-label={t('发表情')} aria-expanded={stickers} title={t('发表情')} onClick={() => { setGo(false); setFeed(false); setStickers(!stickers) }}><Icon name="smile" size={22} /></button>
             {!room && <button type="button" className={'icon-btn feed-btn' + (feed ? ' on' : '')} aria-expanded={feed} title={t('给她吃的、喝的，或者送她礼物')} onClick={() => { setStickers(false); setGo(false); setFeed(!feed) }}><FeedIcon size={20} />{t('喂她')}</button>}
             {!room && <button type="button" className={'icon-btn go-btn' + (go ? ' on' : '')} aria-expanded={go} title={t('让她去刷抖音、逛 B 站…')} onClick={() => { setStickers(false); setFeed(false); setGo(!go) }}><Icon name="compass" size={20} />{t('让她去…')}</button>}
@@ -270,7 +287,7 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
           onFocus={closeAll}
           onPaste={e => {
             const files = [...e.clipboardData.files]
-            if (files.some(f => f.type.startsWith('image/'))) { e.preventDefault(); void addFiles(files) }
+            if (files.some(f => f.type.startsWith('image/') || isVideoFile(f))) { e.preventDefault(); void addFiles(files) }
           }}
           onKeyDown={e => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return // the IME is still choosing characters
@@ -295,7 +312,7 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
           </button>
         )}
         <button type="submit" className="send-btn" disabled={!canSend} aria-label={t('发送')}><Icon name="send" size={22} /></button>
-        <input ref={fileIn} type="file" accept="image/*" multiple hidden onChange={e => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
+        <input ref={fileIn} type="file" accept="image/*,video/*,.mkv,.mov,.mp4,.webm" multiple hidden onChange={e => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
         <input ref={camIn} type="file" accept="image/*" capture="environment" hidden onChange={e => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
       </form>
       {narrow && (

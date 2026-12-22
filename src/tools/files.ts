@@ -7,6 +7,7 @@ import { saveFile } from '../core/files.ts'
 import type { App, Tool } from '../types.ts'
 import type { Guard, Resolved } from './guard.ts'
 import { decodeEntities, decodeText, fail, isInside, looksBinary, short, str, workspaceDir } from './util.ts'
+import { buildVideoStoryboardFromPath, formatVideoDuration, VIDEO_EXTS } from './x.ts'
 
 const IMAGE_MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 const PAGE_LINES = 400
@@ -20,7 +21,7 @@ export function fileTools(app: App, guard: Guard): Tool[] {
 
   const readFile: Tool = {
     name: 'read_file',
-    description: '读一个文件。文本按行分页返回（offset 从第几行开始，limit 读几行）；图片会直接给你看；也能读 .docx。相对路径在工作区里。',
+    description: '读一个文件。文本按行分页返回（offset 从第几行开始，limit 读几行）；图片会直接给你看；视频会抽成分镜图给你看；也能读 .docx。相对路径在工作区里。',
     parameters: {
       type: 'object',
       properties: {
@@ -32,7 +33,7 @@ export function fileTools(app: App, guard: Guard): Tool[] {
     },
     label: (a) => t('读文件：{name}', { name: base(a?.path) }),
     approval: (a) => guard.approval('read', a?.path),
-    async run(a) {
+    async run(a, c) {
       const r = guard.resolve(a.path)
       const no = check(r)
       if (no) return fail(no)
@@ -45,6 +46,16 @@ export function fileTools(app: App, guard: Guard): Tool[] {
         if (size > 10 * 1024 * 1024) return fail(t('图片太大了（超过 10MB）。'))
         const ref = saveFile(app, new Uint8Array(fs.readFileSync(r.real)), IMAGE_MIME[ext])
         return { text: t('图片 {name}（{size}），图片 id：{id}', { name: path.basename(r.real), size: kb(size), id: ref.id }), images: [ref.id], summary: t('看了图片') }
+      }
+      if (VIDEO_EXTS.has(ext)) {
+        const sb = await buildVideoStoryboardFromPath(r.real, undefined, c.signal)
+        if (!sb) return fail(t('无法解析这个视频（{name}），请确认本机已安装 ffmpeg。', { name: path.basename(r.real) }))
+        const ref = saveFile(app, new Uint8Array(sb.data), 'image/jpeg')
+        const dur = sb.duration ? `（${formatVideoDuration(sb.duration)}）` : '' // i18n-ok: formatted duration
+        const note = sb.frames > 1
+          ? t('视频 {name}{dur}（{size}），已按时间顺序抽取 {n} 帧拼成 {cols}×{rows} 分镜图（图片 id：{id}）；只能看到画面，听不到声音。', { name: path.basename(r.real), dur, size: kb(size), n: sb.frames, cols: sb.cols, rows: sb.rows, id: ref.id })
+          : t('视频 {name}{dur}（{size}），已截取单帧画面（图片 id：{id}）；只能看到画面，听不到声音。', { name: path.basename(r.real), dur, size: kb(size), id: ref.id })
+        return { text: note, images: [ref.id], summary: t('看了视频分镜') }
       }
       if (size > 50 * 1024 * 1024) return fail(t('文件太大（{size}），用 search_files 找里面的内容吧。', { size: kb(size) }))
       let text: string

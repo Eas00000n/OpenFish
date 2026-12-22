@@ -77,6 +77,34 @@ export const api = {
   messages: (before?: number, limit = 50, pet?: string) => r<ChatMessage[]>('GET', '/api/messages' + q({ before, limit }), undefined, undefined, pet),
   send: (m: { text: string; images: string[]; clientId: string; sticker?: string }, pet?: string) => r<ChatMessage>('POST', '/api/messages', m, undefined, pet),
   upload: (blob: Blob) => r<ImageRef>('POST', '/api/uploads', blob, { 'content-type': blob.type || 'image/jpeg' }),
+  videoStoryboard: async (file: File): Promise<{ blob: Blob; duration: number; frames: number; cols: number; rows: number }> => {
+    const extMatch = /\.[a-z0-9]{1,8}$/i.exec(file.name)
+    const ext = extMatch ? extMatch[0].toLowerCase() : '.mp4'
+    let res: Response
+    try {
+      res = await mobileFetch('/api/uploads/video-storyboard', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': file.type || 'application/octet-stream', 'x-file-ext': ext },
+        body: file,
+      })
+    } catch {
+      throw new ApiError(0, t('连不上 OpenFish，可能是电脑上的程序关了，或者网络断了'))
+    }
+    if (!res.ok) {
+      let msg = t('出错了（{status}）', { status: res.status })
+      try {
+        const data = await res.json()
+        if (data?.error) msg = data.error
+      } catch {}
+      throw new ApiError(res.status, msg)
+    }
+    const blob = await res.blob()
+    const duration = Number(res.headers.get('x-video-duration') || 0) || 0
+    const frames = Number(res.headers.get('x-video-frames') || 0) || 1
+    const [cols = 1, rows = 1] = (res.headers.get('x-video-grid') || '1x1').split('x').map((n) => Number(n) || 1)
+    return { blob, duration, frames, cols, rows }
+  },
   typing: (active: boolean, pet?: string) => r<unknown>('POST', '/api/typing', { active }, undefined, pet),
   stop: (pet?: string) => r<unknown>('POST', '/api/stop', {}, undefined, pet),
   settings: (pet?: string) => r<Config>('GET', '/api/settings', undefined, undefined, pet),
