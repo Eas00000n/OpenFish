@@ -810,35 +810,113 @@ function createEmptyPet(id: string, order: number, lang: Lang): StoredPet {
 
 let memState: StoredState | null = null
 const memFiles = new Map<string, StoredFile>()
-let filesLoaded = false
+let legacyFilesMigrated = false
+let filesReadyPromise: Promise<void> | null = null
+let filesDbPromise: Promise<IDBDatabase | null> | null = null
 
-function loadFiles(): Map<string, StoredFile> {
-  if (filesLoaded) return memFiles
-  filesLoaded = true
+const FILES_DB_NAME = 'openfish-sa-files'
+const FILES_STORE_NAME = 'files'
+
+function openFilesDb(): Promise<IDBDatabase | null> {
+  if (filesDbPromise) return filesDbPromise
+  if (typeof indexedDB === 'undefined') {
+    filesDbPromise = Promise.resolve(null)
+    return filesDbPromise
+  }
+  filesDbPromise = new Promise<IDBDatabase | null>((resolve) => {
+    try {
+      const req = indexedDB.open(FILES_DB_NAME, 1)
+      req.onupgradeneeded = () => {
+        const db = req.result
+        if (!db.objectStoreNames.contains(FILES_STORE_NAME)) {
+          db.createObjectStore(FILES_STORE_NAME, { keyPath: 'id' })
+        }
+      }
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => resolve(null)
+    } catch {
+      resolve(null)
+    }
+  })
+  return filesDbPromise
+}
+
+async function putFileInIdb(file: StoredFile): Promise<void> {
+  try {
+    const db = await openFilesDb()
+    if (!db) return
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(FILES_STORE_NAME, 'readwrite')
+        tx.objectStore(FILES_STORE_NAME).put(file)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => resolve()
+        tx.onabort = () => resolve()
+      } catch {
+        resolve()
+      }
+    })
+  } catch { /* ignore idb write errors */ }
+}
+
+function putFile(file: StoredFile): void {
+  memFiles.set(file.id, file)
+  void putFileInIdb(file)
+}
+
+function migrateLegacyLocalStorageFilesSync(): void {
+  if (legacyFilesMigrated) return
+  legacyFilesMigrated = true
   try {
     const raw = localStorage.getItem(FILES_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as Record<string, StoredFile>
       for (const [k, v] of Object.entries(parsed)) {
-        if (v && typeof v.dataUrl === 'string') memFiles.set(k, v)
+        if (v && typeof v.dataUrl === 'string') {
+          const id = v.id || k
+          const file: StoredFile = { ...v, id }
+          if (!memFiles.has(id)) memFiles.set(id, file)
+          void putFileInIdb(file)
+        }
       }
+      localStorage.removeItem(FILES_KEY)
     }
-  } catch { /* ignore */ }
-  return memFiles
+  } catch {
+    try { localStorage.removeItem(FILES_KEY) } catch { /* ignore */ }
+  }
 }
 
-function persistFiles(): void {
-  const entries = [...memFiles.values()].sort((a, b) => a.ts - b.ts)
-  let slice = entries.slice(-MAX_STORED_FILES)
-  while (slice.length > 0) {
-    try {
-      const obj = Object.fromEntries(slice.map(f => [f.id, f]))
-      localStorage.setItem(FILES_KEY, JSON.stringify(obj))
-      return
-    } catch {
-      slice = slice.slice(Math.max(1, Math.ceil(slice.length / 3)))
-    }
-  }
+async function ensureFilesReady(): Promise<void> {
+  migrateLegacyLocalStorageFilesSync()
+  if (filesReadyPromise) return filesReadyPromise
+  filesReadyPromise = (async () => {
+    const db = await openFilesDb()
+    if (!db) return
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(FILES_STORE_NAME, 'readonly')
+        const req = tx.objectStore(FILES_STORE_NAME).getAll()
+        req.onsuccess = () => {
+          const rows = Array.isArray(req.result) ? (req.result as StoredFile[]) : []
+          for (const f of rows) {
+            if (f && typeof f.id === 'string' && typeof f.dataUrl === 'string' && !memFiles.has(f.id)) {
+              memFiles.set(f.id, f)
+            }
+          }
+          resolve()
+        }
+        req.onerror = () => resolve()
+      } catch {
+        resolve()
+      }
+    })
+  })()
+  return filesReadyPromise
+}
+
+function loadFiles(): Map<string, StoredFile> {
+  migrateLegacyLocalStorageFilesSync()
+  return memFiles
 }
 
 export function resolveStandaloneFileUrl(url: string): string {
@@ -851,8 +929,56 @@ export function resolveStandaloneFileUrl(url: string): string {
   return url
 }
 
+function hydrateImageRefs(images: ImageRef[]): ImageRef[] {
+  if (!images.length) return images
+  return images.map(im => {
+    if (typeof im.url === 'string' && im.url.startsWith('/files/')) {
+      const resolved = resolveStandaloneFileUrl(im.url)
+      if (resolved !== im.url) return { ...im, url: resolved }
+    }
+    return im
+  })
+}
+
+function hydrateMessageImages<T extends { images: ImageRef[] }>(msg: T): T {
+  if (!msg.images?.length) return msg
+  return { ...msg, images: hydrateImageRefs(msg.images) }
+}
+
+function migrateLegacyInlineImages(state: StoredState): boolean {
+  let migrated = false
+  const stripList = (msgs: Array<{ images?: ImageRef[]; ts?: number }>) => {
+    for (const m of msgs) {
+      if (!Array.isArray(m.images) || !m.images.length) continue
+      for (const img of m.images) {
+        if (!img || typeof img.url !== 'string' || !img.url.startsWith('data:image/')) continue
+        const fid = typeof img.id === 'string' && img.id.trim() ? img.id.trim() : uid('img-')
+        const mimeMatch = img.url.match(/^data:([^;]+);/)
+        const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg'
+        if (!memFiles.has(fid)) {
+          putFile({
+            id: fid,
+            dataUrl: img.url,
+            mime,
+            width: img.width,
+            height: img.height,
+            ts: typeof m.ts === 'number' && Number.isFinite(m.ts) ? m.ts : Date.now(),
+          })
+        }
+        img.id = fid
+        img.url = `/files/${fid}`
+        migrated = true
+      }
+    }
+  }
+  for (const p of Object.values(state.pets)) stripList(p.messages)
+  for (const r of Object.values(state.rooms)) stripList(r.messages)
+  return migrated
+}
+
 function getState(): StoredState {
   if (memState) return memState
+  migrateLegacyLocalStorageFilesSync()
   const today = dayKey()
   let loaded: StoredState | null = null
   try {
@@ -880,7 +1006,9 @@ function getState(): StoredState {
     if (!Number.isFinite(p.order)) p.order = idx
     p.proactiveHistory ??= []
   })
+  const migratedInline = migrateLegacyInlineImages(loaded)
   memState = loaded
+  if (migratedInline) saveState()
   return memState
 }
 
@@ -2016,6 +2144,7 @@ function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 async function runPetTurn(pet: StoredPet): Promise<void> {
+  await ensureFilesReady()
   activeTurns.get(pet.id)?.abort()
   const ctl = new AbortController()
   activeTurns.set(pet.id, ctl)
@@ -2050,7 +2179,7 @@ async function runPetTurn(pet: StoredPet): Promise<void> {
       if (prev && prev.role === role && !m.images.length && !prev.images?.length) {
         prev.text = `${prev.text}\n${text}`.trim()
       } else {
-        history.push({ role, text, ...(m.images.length ? { images: m.images.map(im => im.url) } : {}) })
+        history.push({ role, text, ...(m.images.length ? { images: m.images.map(im => resolveStandaloneFileUrl(im.url)) } : {}) })
       }
     }
 
@@ -2621,6 +2750,15 @@ function exportStandaloneBackup(p: StoredPet): OpenFishPetBackup {
   }
   const syncId = ensurePetSyncId(p)
   const roomStyle = resolveStandaloneRoomStyle(p)
+  let lastUserTs: number | undefined
+  let lastPetTs: number | undefined
+  for (let i = p.messages.length - 1; i >= 0; i--) {
+    const m = p.messages[i]
+    if (!Number.isFinite(m.ts) || m.ts <= 0) continue
+    if (m.role === 'user' && lastUserTs === undefined) lastUserTs = m.ts
+    if (m.role === 'pet' && lastPetTs === undefined) lastPetTs = m.ts
+    if (lastUserTs !== undefined && lastPetTs !== undefined) break
+  }
   return {
     format: 'openfish-save-v1',
     exportedAt: Date.now(),
@@ -2632,6 +2770,15 @@ function exportStandaloneBackup(p: StoredPet): OpenFishPetBackup {
       persona: p.persona,
       lang: p.lang,
       knowledge: p.knowledge,
+      state: {
+        affection: Math.round(Math.max(0, Math.min(100, p.closeness))),
+        closeness: Math.round(Math.max(0, Math.min(100, p.closeness))),
+        fullness: Math.round(Math.max(0, Math.min(100, p.fullness))),
+        energy: Math.round(Math.max(0, Math.min(100, p.energy))),
+        moodScore: Math.max(-2, Math.min(2, p.moodScore)),
+        ...(lastUserTs ? { lastUserTs } : {}),
+        ...(lastPetTs ? { lastPetTs } : {}),
+      },
     } as OpenFishPetBackup['pet'] & { syncId: string; roomStyle: ExplicitRoomStyle },
     memories: p.memories
       .filter(m => !m.supersededBy)
@@ -2795,6 +2942,24 @@ export async function importStandaloneBackup(
   if (typeof rawPet.knowledge === 'string' && (rawPet.knowledge === 'kid' || rawPet.knowledge === 'normal' || rawPet.knowledge === 'ai')) {
     target.knowledge = rawPet.knowledge
   }
+  const rawState = rawPet.state && typeof rawPet.state === 'object' ? (rawPet.state as Record<string, unknown>) : null
+  if (rawState) {
+    const rawCloseness = typeof rawState.closeness === 'number' && Number.isFinite(rawState.closeness)
+      ? rawState.closeness
+      : (typeof rawState.affection === 'number' && Number.isFinite(rawState.affection) ? rawState.affection : undefined)
+    if (rawCloseness !== undefined) {
+      target.closeness = Math.max(0, Math.min(100, rawCloseness))
+    }
+    if (typeof rawState.fullness === 'number' && Number.isFinite(rawState.fullness)) {
+      target.fullness = Math.max(0, Math.min(100, rawState.fullness))
+    }
+    if (typeof rawState.energy === 'number' && Number.isFinite(rawState.energy)) {
+      target.energy = Math.max(0, Math.min(100, rawState.energy))
+    }
+    if (typeof rawState.moodScore === 'number' && Number.isFinite(rawState.moodScore)) {
+      target.moodScore = Math.max(-2, Math.min(2, rawState.moodScore))
+    }
+  }
   target.onboarded = true
   target.lastBodyTick = Date.now()
   ensureTodayTimeline(target)
@@ -2925,44 +3090,202 @@ export async function importStandaloneBackup(
 
 // ---------- Group Room Turn Runner ----------
 const activeRoomTurns = new Map<string, AbortController>()
+const ROOM_SKIP_RE = /^\W*SKIP\W*$/i
+
+function describePetAppearance(p: StoredPet, lang: Lang): string {
+  const style = resolveStandaloneRoomStyle(p)
+  const sp = (p.profile?.species ?? '').trim()
+  if (style === 'dafeifish') {
+    return L(
+      '大肥鱼（蓝白虎鲸/鲸鱼女孩，头两侧有小鲸鳍耳、身后有小鲸鱼尾鳍）',
+      '大肥魚（藍白虎鯨/鯨魚女孩，頭兩側有小鯨鰭耳、身後有小鯨魚尾鰭）',
+      'Chubby Whale Girl (blue-and-white orca whale girl with small whale-fin ears and a little whale tail fin)',
+      '大肥魚（青と白のシャチ／クジラの女の子、小さなクジラヒレの耳と尻尾）',
+    )[lang]
+  }
+  if (style === 'hakimi') {
+    return L(
+      '哈基米（紫发星夜猫娘，有毛茸茸的猫耳和猫尾巴）',
+      '哈基米（紫髮星夜貓娘，有毛茸茸的貓耳和貓尾巴）',
+      'Hakimi (lavender-violet starry-haired catgirl with fluffy cat ears and a cat tail)',
+      'ハキミ（紫髪の星夜猫娘、ふわふわの猫耳としっぽ）',
+    )[lang]
+  }
+  const tag = (p.profile?.tagline ?? '').trim()
+  if (sp && tag && !tag.includes(sp)) return `${sp}（${tag}）`
+  return sp || tag || L('自定义伙伴', '自訂夥伴', 'custom companion', 'カスタムパートナー')[lang]
+}
+
+function buildGroupSystemPrompt(
+  sr: StoredRoom,
+  pet: StoredPet,
+  allMembers: StoredPet[],
+  opts?: { spark?: boolean; topic?: string; isFirstSpark?: boolean; continuing?: boolean },
+): string {
+  const lang = pet.lang
+  const myName = pet.profile?.name || pet.id
+  const myDesc = describePetAppearance(pet, lang)
+  const userName = pet.profile?.userName || L('主人', '主人', 'User', 'ユーザー')[lang]
+  const others = allMembers.filter(m => m.id !== pet.id)
+  const othersList = others.map(o => `- ${o.profile?.name || o.id}: ${describePetAppearance(o, lang)}`).join('\n')
+  const otherNames = others.map(o => o.profile?.name || o.id).join(lang === 'en' ? ', ' : '、')
+  const roomName = sr.room.name || L('群聊', '群組', 'Group', 'グループ')[lang]
+
+  const sparkInstruction = opts?.spark
+    ? (opts.topic
+      ? (opts.isFirstSpark
+        ? L(
+          `\n【话题任务】${userName}给大家出了话题「${opts.topic}」，正在旁边围观！先由你用自己的口吻起个头，顺手 cue 一下${otherNames || '大家'}（问看法、吐槽或调侃一句）。不要回 SKIP。`,
+          `\n【話題任務】${userName}給大家出了話題「${opts.topic}」，正在旁邊圍觀！先由你用自己的口吻起個頭，順手 cue 一下${otherNames || '大家'}（問看法、吐槽或調侃一句）。不要回 SKIP。`,
+          `\n[Topic spark] ${userName} tossed out the topic "${opts.topic}" and is watching! Kick it off in your own voice and pull ${otherNames || 'everyone'} in (ask what they think or tease them). Do NOT reply SKIP.`,
+          `\n【お題】${userName}が「${opts.topic}」という話題を出して観戦中！まずあなたからいつもの口調で切り出して、${otherNames || 'みんな'}にも話を振って。SKIP は禁止。`,
+        )[lang]
+        : L(
+          `\n【话题接话】${userName}正在围观你们聊「${opts.topic}」。直接接前面群成员刚才的话往下聊（吐槽、调侃、反驳或补充新角度），别复读。`,
+          `\n【話題接話】${userName}正在圍觀你們聊「${opts.topic}」。直接接前面群成員剛才的話往下聊（吐槽、調侃、反駁或補充新角度），別複讀。`,
+          `\n[Topic banter] ${userName} is watching you guys chat about "${opts.topic}". React directly to what the previous member just said (tease, playfully disagree, or add a fresh angle) without echoing.`,
+          `\n【お題トーク】${userName}が「${opts.topic}」の話を観戦中。前のメンバーの言葉にそのままツッコんだり別視点を出したりして盛り上げて。繰り返しはNG。`,
+        )[lang])
+      : (opts.isFirstSpark
+        ? (opts.continuing
+          ? L(
+            `\n【继续围观】${userName}想继续围观你们聊天！顺着群里刚才的话题往下接，或者抛个有趣的新话头直接找${otherNames || '大家'}搭话、调侃。不要回 SKIP。`,
+            `\n【繼續圍觀】${userName}想繼續圍觀你們聊天！順著群裡剛才的話題往下接，或者拋個有趣的新話頭直接找${otherNames || '大家'}搭話、調侃。不要回 SKIP。`,
+            `\n[Keep watching] ${userName} wants to keep watching you guys banter! Pick up the recent chat or start a fun new thread directly with ${otherNames || 'everyone'}. Do NOT reply SKIP.`,
+            `\n【観戦つづき】${userName}がもっとみんなのおしゃべりを見たがっているよ！さっきの流れを続けるか面白い新ネタで${otherNames || 'みんな'}に話しかけて。SKIP は禁止。`,
+          )[lang]
+          : L(
+            `\n【围观开聊】${userName}想围观你们自己聊天！先随便起个有意思的话头（日常、美食、吐槽、或者问${otherNames || '大家'}一个好玩的问题），把大家拉进来。不要回 SKIP。`,
+            `\n【圍觀開聊】${userName}想圍觀你們自己聊天！先隨便起個有意思的話頭（日常、美食、吐槽、或者問${otherNames || '大家'}一個好玩的問題），把大家拉進來。不要回 SKIP。`,
+            `\n[Spectator banter] ${userName} wants to watch you guys chat! Start a fun conversation with ${otherNames || 'everyone'} — daily life, food, a hot take, or a cheeky question. Do NOT reply SKIP.`,
+            `\n【観戦スタート】${userName}がみんなのおしゃべりを観戦したいって！面白い話題や${otherNames || 'みんな'}への質問で口火を切って。SKIP は禁止。`,
+          )[lang])
+        : L(
+          `\n【围观互聊】${userName}正在旁边吃瓜看你们聊天！直接接前面成员刚才的话往下聊（可以吐槽、互损、反驳或追问），保持自然简短，别复读。`,
+          `\n【圍觀互聊】${userName}正在旁邊吃瓜看你們聊天！直接接前面成員剛才的話往下聊（可以吐槽、互損、反駁或追問），保持自然簡短，別複讀。`,
+          `\n[Spectator banter] ${userName} is watching for fun! Jump right off what the previous member just said — tease, playfully disagree, or ask a cheeky follow-up. Keep it short and natural, no echoing.`,
+          `\n【わいわい観戦】${userName}が横で楽しく見ているよ！前のメンバーの発言に直接ツッコんだり軽く反論したりして自然に続けて。繰り返しはNG。`,
+        )[lang]))
+    : ''
+
+  const groupRule = L(
+    `\n\n【群聊身份与规则】你在群「${roomName}」里。
+- 我是谁：你是「${myName}」——${myDesc}。只输出你自己接的一两句短话，不要替别人发言，也不要在开头加「[${myName}]」。
+- 群里的其他成员：
+- ${userName}（群主 / 养你们的人）
+${othersList ? othersList + '\n' : ''}- 【看图身份规则】群里有人发图片时，务必根据画面里的外貌特征（发色、耳朵、尾巴、服饰、物种等）仔细判断图里是谁或是什么——绝对不要把别人的照片、其他群成员或其他角色误认成你自己！
+- 【不复读规则】严格站在你自己的性格和视角发言；不要重复、改写或附和前面成员刚说过的话（别说“同意”“+1”“我也觉得”或把别人的话换个说法再说一遍）。如果前面已经有人把你想说的说完了，可以顺着吐槽/调侃对方、换个角度，或者简短带过；实在没新话就只回 SKIP。${sparkInstruction}`,
+    `\n\n【群組身分與規則】你在群組「${roomName}」裡。
+- 我是誰：你是「${myName}」——${myDesc}。只輸出你自己接的一兩句短話，不要替別人發言，也不要在開頭加「[${myName}]」。
+- 群組裡的其他成員：
+- ${userName}（群主 / 養你們的人）
+${othersList ? othersList + '\n' : ''}- 【看圖身分規則】群組裡有人傳圖片時，務必根據畫面裡的外貌特徵（髮色、耳朵、尾巴、服飾、物種等）仔細判斷圖裡是誰或什麼——絕對不要把別人的照片、其他群成員或其他角色誤認成你自己！
+- 【不複讀規則】嚴格站在你自己的性格和視角發言；不要重複、改寫或附和前面成員剛說過的話（別說「同意」「+1」「我也覺得」或換句話複述）。如果前面已經有人說完你想說的，可以順著吐槽/調侃對方、換個角度，或者簡短帶過；實在沒新話就只回 SKIP。${sparkInstruction}`,
+    `\n\n[Group Chat Identity & Rules] You are in group "${roomName}".
+- Who I am: You are "${myName}" — ${myDesc}. Reply ONLY as yourself in 1-2 short casual lines; never speak for others and never prefix with "[${myName}]".
+- Other members in this group:
+- ${userName} (the human / group owner)
+${othersList ? othersList + '\n' : ''}- [Image identity rule] When someone sends a picture in the group, carefully judge who or what is in the picture from its visual appearance (hair color, ears, tail, outfit, species) — NEVER assume a picture of another member or another character is yourself!
+- [Anti-echo rule] React strictly from your own persona and perspective; do NOT repeat, paraphrase, or echo what another member just said (no "agreed", "+1", or restating their point). If there is nothing fresh to add, either tease/respond to them from your own angle, stay brief, or reply only SKIP.${sparkInstruction}`,
+    `\n\n【グループチャット身分・ルール】あなたはグループ「${roomName}」にいます。
+- わたし自身：あなたは「${myName}」——${myDesc}。あなた自身の言葉だけで自然な1〜2言を返して。他人の代弁や行頭の「[${myName}]」は不要。
+- グループの他のメンバー：
+- ${userName}（グループ主）
+${othersList ? othersList + '\n' : ''}- 【画像の本人確認ルール】グループに画像が送られたときは、見た目（髪色・耳・しっぽ・服・種族など）から誰・何かを慎重に判断すること。他のメンバーや別キャラの画像を絶対に自分だと勘違いしないで！
+- 【オウム返し禁止ルール】自分の性格と視点だけで話すこと。前のメンバーが言ったことを繰り返したり言い換えたり（「同意」「それな」など）しない。新しい話題がなければ軽くツッコむか短く流し、何もなければ SKIP だけ返す。${sparkInstruction}`,
+  )[lang]
+
+  return buildSystemForPet(pet) + groupRule
+}
+
+function collectRecentRoomImages(messages: RoomMessage[], maxImages = 4): string[] {
+  const out: string[] = []
+  for (let i = messages.length - 1; i >= 0 && out.length < maxImages; i--) {
+    const imgs = messages[i]?.images
+    if (!Array.isArray(imgs) || !imgs.length) continue
+    for (let j = imgs.length - 1; j >= 0 && out.length < maxImages; j--) {
+      const resolved = resolveStandaloneFileUrl(imgs[j]?.url ?? '')
+      if (resolved) out.unshift(resolved)
+    }
+  }
+  return out
+}
+
+function commitRoomMessage(roomId: string, rmsg: RoomMessage, lastText: string): StoredRoom {
+  const candidate = structuredClone(getState())
+  const candidateRoom = candidate.rooms[roomId]
+  if (!candidateRoom) throw httpErr(404, t('这个群已经不在了'))
+  candidateRoom.messages.push(rmsg)
+  candidateRoom.room.lastMessage = { text: lastText, ts: rmsg.ts, from: rmsg.from }
+  commitCandidateState(candidate, t('手机存储空间不足，消息未保存，请清理空间后重试'))
+  return getState().rooms[roomId]
+}
+
+function buildRoomTranscript(s: StoredState, sr: StoredRoom, viewer: StoredPet): string {
+  const userName = viewer.profile?.userName || 'User'
+  return sr.messages.slice(-18).map(m => {
+    const who = m.from === 'user' ? userName : (s.pets[m.from]?.profile?.name || m.from)
+    const parts: string[] = []
+    if (m.text) parts.push(m.text)
+    if (m.images?.length) parts.push(m.images.length > 1 ? `[${m.images.length} images]` : '[image]')
+    if (m.sticker) parts.push(`[${m.sticker}]`)
+    return `[${who}] ${parts.join(' ') || '…'}`
+  }).join('\n')
+}
 
 async function runRoomTurn(sr: StoredRoom, userMsg: RoomMessage): Promise<void> {
-  const s = getState()
-  activeRoomTurns.get(sr.room.id)?.abort()
+  await ensureFilesReady()
+  const roomId = sr.room.id
+  const s0 = getState()
+  activeRoomTurns.get(roomId)?.abort()
   const ctl = new AbortController()
-  activeRoomTurns.set(sr.room.id, ctl)
+  activeRoomTurns.set(roomId, ctl)
 
-  const members = sr.room.members.map(id => s.pets[id]).filter((p): p is StoredPet => Boolean(p && p.onboarded))
+  const members = sr.room.members.map(id => s0.pets[id]).filter((p): p is StoredPet => Boolean(p && p.onboarded))
   if (!members.length) return
 
   const mentioned = members.filter(p => p.profile?.name && userMsg.text.includes(`@${p.profile.name}`))
   const speakers = (mentioned.length ? mentioned : members.slice(0, Math.min(2, members.length)))
 
   try {
-    for (const pet of speakers) {
+    for (const speaker of speakers) {
       if (ctl.signal.aborted) break
-      emitStandaloneEvent({ type: 'room_typing', roomId: sr.room.id, petId: pet.id, active: true })
-      const tg = resolveTargetForPet(pet)
-      const transcript = sr.messages.slice(-18).map(m => {
-        const who = m.from === 'user' ? (pet.profile?.userName || 'User') : (s.pets[m.from]?.profile?.name || m.from)
-        return `${who}: ${m.text || (m.sticker ? `[${m.sticker}]` : '[image]')}`
-      }).join('\n')
-      const groupRule = L(
-        `\n\n【群聊】你在群「${sr.room.name || '群聊'}」里，只输出你（「${pet.profile?.name}」）接的一两句短话，不要替别人发言。`,
-        `\n\n【群組】你在群組「${sr.room.name || '群組'}」裡，只輸出你（「${pet.profile?.name}」）接的一兩句短話，不要替別人發言。`,
-        `\n\n[Group chat] You are in "${sr.room.name || 'Group'}". Reply ONLY as "${pet.profile?.name}" in 1-2 casual lines.`,
-        `\n\n【グループチャット】グループ「${sr.room.name || 'グループ'}」での会話です。「${pet.profile?.name}」として自然な一言二言だけ返してください。`,
-      )[pet.lang]
+      const liveState = getState()
+      const liveRoom = liveState.rooms[roomId]
+      const pet = liveState.pets[speaker.id]
+      if (!liveRoom || !pet) break
+      const liveMembers = liveRoom.room.members.map(id => liveState.pets[id]).filter((p): p is StoredPet => Boolean(p && p.onboarded))
 
-      const res = await callLlm(tg, buildSystemForPet(pet) + groupRule, [{ role: 'user', text: transcript }], ctl.signal, 500)
+      emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: true })
+      const tg = resolveTargetForPet(pet)
+      const transcript = buildRoomTranscript(liveState, liveRoom, pet)
+      const images = collectRecentRoomImages(liveRoom.messages.slice(-6))
+      const sys = buildGroupSystemPrompt(liveRoom, pet, liveMembers)
+
+      const res = await callLlm(
+        tg,
+        sys,
+        [{ role: 'user', text: transcript, ...(images.length ? { images } : {}) }],
+        ctl.signal,
+        500,
+      )
       recordTokens(pet, 'group', res.usage)
-      const shaped = shapeReply(res.text, pet.human.typingSpeed, false)
-      const first = shaped.bubbles[0] ?? { text: res.text.trim(), delayMs: 600 }
+      const rawText = res.text.trim()
+      if (!rawText || ROOM_SKIP_RE.test(rawText)) {
+        emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
+        continue
+      }
+      const shaped = shapeReply(rawText, pet.human.typingSpeed, false)
+      const first = shaped.bubbles[0] ?? { text: rawText, delayMs: 600 }
+      if (!first.text && !first.sticker) {
+        emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
+        continue
+      }
       await sleepAbortable(first.delayMs, ctl.signal)
 
       const rmsg: RoomMessage = {
         id: uid('rm-'),
-        roomId: sr.room.id,
+        roomId,
         from: pet.id,
         text: first.text,
         images: [],
@@ -2970,13 +3293,12 @@ async function runRoomTurn(sr: StoredRoom, userMsg: RoomMessage): Promise<void> 
         ...(res.thinking || shaped.extractedThink ? { thinking: res.thinking || shaped.extractedThink } : {}),
         ts: Date.now(),
       }
-      sr.messages.push(rmsg)
-      sr.room.lastMessage = { text: rmsg.text || (rmsg.sticker ? t('[表情]') : ''), ts: rmsg.ts, from: pet.id }
-      saveState()
-      emitStandaloneEvent({ type: 'room_typing', roomId: sr.room.id, petId: pet.id, active: false })
+      commitRoomMessage(roomId, rmsg, rmsg.text || (rmsg.sticker ? t('[表情]') : ''))
+      emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
       emitStandaloneEvent({ type: 'room_message', message: rmsg })
     }
-    emitStandaloneEvent({ type: 'rooms', rooms: Object.values(s.rooms).map(r => r.room) })
+    const latest = getState()
+    emitStandaloneEvent({ type: 'rooms', rooms: Object.values(latest.rooms).map(r => r.room) })
   } catch (e) {
     if (!ctl.signal.aborted) {
       const msg = e instanceof Error ? e.message : String(e)
@@ -2984,9 +3306,104 @@ async function runRoomTurn(sr: StoredRoom, userMsg: RoomMessage): Promise<void> 
     }
   } finally {
     for (const pet of speakers) {
-      emitStandaloneEvent({ type: 'room_typing', roomId: sr.room.id, petId: pet.id, active: false })
+      emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
     }
-    if (activeRoomTurns.get(sr.room.id) === ctl) activeRoomTurns.delete(sr.room.id)
+    if (activeRoomTurns.get(roomId) === ctl) activeRoomTurns.delete(roomId)
+  }
+}
+
+async function runRoomSpark(sr: StoredRoom, topic: string): Promise<void> {
+  await ensureFilesReady()
+  const roomId = sr.room.id
+  const s0 = getState()
+  activeRoomTurns.get(roomId)?.abort()
+  const ctl = new AbortController()
+  activeRoomTurns.set(roomId, ctl)
+
+  const members = sr.room.members.map(id => s0.pets[id]).filter((p): p is StoredPet => Boolean(p && p.onboarded))
+  if (members.length < 2) return
+
+  // Pick starter who wasn't the last speaker when possible, then let peers respond sequentially (1-2 lively exchanges)
+  const lastMsg = [...sr.messages].reverse().find(m => m.from !== 'system')
+  const continuing = Boolean(lastMsg)
+  const ordered = [...members]
+  if (lastMsg && ordered.length > 1 && ordered[0].id === lastMsg.from) {
+    ordered.push(ordered.shift()!)
+  }
+  const speakers = ordered.slice(0, Math.min(3, ordered.length))
+
+  try {
+    for (let i = 0; i < speakers.length; i++) {
+      if (ctl.signal.aborted) break
+      const speaker = speakers[i]
+      const liveState = getState()
+      const liveRoom = liveState.rooms[roomId]
+      const pet = liveState.pets[speaker.id]
+      if (!liveRoom || !pet) break
+      const liveMembers = liveRoom.room.members.map(id => liveState.pets[id]).filter((p): p is StoredPet => Boolean(p && p.onboarded))
+
+      emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: true })
+      const tg = resolveTargetForPet(pet)
+      const transcript = buildRoomTranscript(liveState, liveRoom, pet)
+      const images = collectRecentRoomImages(liveRoom.messages.slice(-6))
+      const sys = buildGroupSystemPrompt(liveRoom, pet, liveMembers, {
+        spark: true,
+        topic: topic || undefined,
+        isFirstSpark: i === 0,
+        continuing,
+      })
+      const userPrompt = transcript
+        || (topic
+          ? L(`（话题：${topic}）`, `（話題：${topic}）`, `(Topic: ${topic})`, `（話題：${topic}）`)[pet.lang]
+          : L('（群里刚安静下来，大家开聊吧）', '（群組剛安靜下來，大家開聊吧）', '(The group is quiet — start chatting!)', '（グループが静かなので話を始めよう）')[pet.lang])
+
+      const res = await callLlm(
+        tg,
+        sys,
+        [{ role: 'user', text: userPrompt, ...(images.length ? { images } : {}) }],
+        ctl.signal,
+        500,
+      )
+      recordTokens(pet, 'group', res.usage)
+      const rawText = res.text.trim()
+      if (!rawText || (i > 0 && ROOM_SKIP_RE.test(rawText))) {
+        emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
+        continue
+      }
+      const shaped = shapeReply(rawText, pet.human.typingSpeed, false)
+      const first = shaped.bubbles[0] ?? { text: rawText, delayMs: 500 }
+      if (!first.text && !first.sticker) {
+        emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
+        continue
+      }
+      await sleepAbortable(first.delayMs, ctl.signal)
+
+      const rmsg: RoomMessage = {
+        id: uid('rm-'),
+        roomId,
+        from: pet.id,
+        text: first.text,
+        images: [],
+        ...(first.sticker ? { sticker: first.sticker } : {}),
+        ...(res.thinking || shaped.extractedThink ? { thinking: res.thinking || shaped.extractedThink } : {}),
+        ts: Date.now(),
+      }
+      commitRoomMessage(roomId, rmsg, rmsg.text || (rmsg.sticker ? t('[表情]') : ''))
+      emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
+      emitStandaloneEvent({ type: 'room_message', message: rmsg })
+    }
+    const latest = getState()
+    emitStandaloneEvent({ type: 'rooms', rooms: Object.values(latest.rooms).map(r => r.room) })
+  } catch (e) {
+    if (!ctl.signal.aborted) {
+      const msg = e instanceof Error ? e.message : String(e)
+      emitStandaloneEvent({ type: 'error', petId: speakers[0]?.id || 'main', message: msg })
+    }
+  } finally {
+    for (const pet of speakers) {
+      emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
+    }
+    if (activeRoomTurns.get(roomId) === ctl) activeRoomTurns.delete(roomId)
   }
 }
 
@@ -3118,37 +3535,110 @@ async function locateWeatherPlace(): Promise<WeatherInfo> {
 }
 
 // ---------- Image Upload Helper ----------
+const MAX_UPLOAD_IMAGE_EDGE = 1280
+const COMPRESS_IMAGE_MIN_BYTES = 180 * 1024
+const COMPRESS_IMAGE_QUALITY = 0.82
+const COMPRESSIBLE_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+
+async function blobToDataUrl(blob: Blob, fallbackMime: string): Promise<string> {
+  if (typeof FileReader === 'function') {
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result ?? ''))
+      reader.onerror = () => reject(httpErr(400, t('图片处理失败')))
+      reader.readAsDataURL(blob)
+    })
+  }
+  const buf = new Uint8Array(await blob.arrayBuffer())
+  let bin = ''
+  const chunk = 0x8000
+  for (let i = 0; i < buf.length; i += chunk) {
+    bin += String.fromCharCode(...buf.subarray(i, i + chunk))
+  }
+  const b64 = typeof btoa === 'function'
+    ? btoa(bin)
+    : Buffer.from(buf).toString('base64')
+  return `data:${blob.type || fallbackMime};base64,${b64}`
+}
+
+async function maybeCompressImageBlob(
+  blob: Blob,
+  mime: string,
+): Promise<{ blob: Blob; mime: string; width?: number; height?: number }> {
+  let width: number | undefined
+  let height: number | undefined
+  if (typeof createImageBitmap !== 'function') {
+    return { blob, mime }
+  }
+  const bmp = await createImageBitmap(blob).catch(() => null)
+  if (!bmp) return { blob, mime }
+  try {
+    width = bmp.width
+    height = bmp.height
+    const needsResize = width > MAX_UPLOAD_IMAGE_EDGE || height > MAX_UPLOAD_IMAGE_EDGE
+    const needsCompress = COMPRESSIBLE_IMAGE_MIMES.has(mime.toLowerCase()) && (needsResize || blob.size > COMPRESS_IMAGE_MIN_BYTES)
+    if (!needsCompress) return { blob, mime, width, height }
+
+    const scale = needsResize ? MAX_UPLOAD_IMAGE_EDGE / Math.max(width, height) : 1
+    const targetW = Math.max(1, Math.round(width * scale))
+    const targetH = Math.max(1, Math.round(height * scale))
+    let compressed: Blob | null = null
+
+    if (typeof OffscreenCanvas === 'function') {
+      try {
+        const canvas = new OffscreenCanvas(targetW, targetH)
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.drawImage(bmp, 0, 0, targetW, targetH)
+          if (typeof canvas.convertToBlob === 'function') {
+            compressed = await canvas.convertToBlob({ type: 'image/jpeg', quality: COMPRESS_IMAGE_QUALITY })
+          }
+        }
+      } catch { /* fallback to HTMLCanvasElement */ }
+    }
+    if (!compressed && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      try {
+        const canvas = document.createElement('canvas')
+        canvas.width = targetW
+        canvas.height = targetH
+        const ctx = canvas.getContext?.('2d')
+        if (ctx) {
+          ctx.drawImage(bmp, 0, 0, targetW, targetH)
+          compressed = await new Promise<Blob | null>((resolve) => {
+            if (typeof canvas.toBlob === 'function') {
+              canvas.toBlob((b) => resolve(b), 'image/jpeg', COMPRESS_IMAGE_QUALITY)
+            } else {
+              resolve(null)
+            }
+          })
+        }
+      } catch { /* keep original blob */ }
+    }
+
+    if (compressed && compressed.size > 0 && (needsResize || compressed.size < blob.size)) {
+      return { blob: compressed, mime: 'image/jpeg', width: targetW, height: targetH }
+    }
+    return { blob, mime, width, height }
+  } finally {
+    bmp.close()
+  }
+}
+
 async function handleUploadBlob(body: BodyInit | null | undefined, contentType: string): Promise<ImageRef> {
   if (!body) throw httpErr(400, t('只能上传图片'))
-  const blob = body instanceof Blob
+  const rawBlob = body instanceof Blob
     ? body
     : body instanceof ArrayBuffer || ArrayBuffer.isView(body)
       ? new Blob([body as BlobPart], { type: contentType || 'image/jpeg' })
       : new Blob([String(body)], { type: contentType || 'image/jpeg' })
-  const mime = blob.type || contentType || 'image/jpeg'
-  if (!mime.startsWith('image/')) throw httpErr(415, t('只能上传图片'))
+  const rawMime = rawBlob.type || contentType || 'image/jpeg'
+  if (!rawMime.startsWith('image/')) throw httpErr(415, t('只能上传图片'))
 
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result ?? ''))
-    reader.onerror = () => reject(httpErr(400, t('图片处理失败')))
-    reader.readAsDataURL(blob)
-  })
-
-  let width: number | undefined
-  let height: number | undefined
-  if (typeof createImageBitmap === 'function') {
-    const bmp = await createImageBitmap(blob).catch(() => null)
-    if (bmp) {
-      width = bmp.width
-      height = bmp.height
-      bmp.close()
-    }
-  }
+  const { blob, mime, width, height } = await maybeCompressImageBlob(rawBlob, rawMime)
+  const dataUrl = await blobToDataUrl(blob, mime)
 
   const id = uid('img-')
-  loadFiles().set(id, { id, dataUrl, mime, width, height, ts: Date.now() })
-  persistFiles()
+  putFile({ id, dataUrl, mime, width, height, ts: Date.now() })
   return { id, url: dataUrl, ...(width ? { width } : {}), ...(height ? { height } : {}) }
 }
 
@@ -4264,6 +4754,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
   try {
     // Serve stored uploaded files (/files/<id>)
     if (path.startsWith('/files/')) {
+      await ensureFilesReady()
       const id = decodeURIComponent(path.slice(7))
       const f = loadFiles().get(id)
       if (!f) throw httpErr(404, t('图片找不到了'))
@@ -4281,6 +4772,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
 
     // ---- Boot ----
     if (path === '/api/boot' && method === 'GET') {
+      await ensureFilesReady()
       ensureStandaloneProactiveTimer()
       const p = pet()
       const eff = effectiveConfigForPet(p)
@@ -4433,6 +4925,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
         return jsonResponse({ ok: true })
       }
       if (seg[3] === 'messages' && method === 'GET') {
+        await ensureFilesReady()
         const limit = Math.min(200, Number(q.get('limit')) || 50)
         const beforeId = q.get('before')
         let list = sr.messages
@@ -4440,39 +4933,52 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
           const idx = list.findIndex(m => m.id === beforeId)
           if (idx >= 0) list = list.slice(0, idx)
         }
-        return jsonResponse(list.slice(-limit))
+        return jsonResponse(list.slice(-limit).map(hydrateMessageImages))
       }
       if (seg[3] === 'search' && method === 'GET') {
+        await ensureFilesReady()
         const needle = (q.get('q') ?? '').trim().toLowerCase()
         if (!needle) return jsonResponse([])
-        return jsonResponse(sr.messages.filter(m => m.text.toLowerCase().includes(needle)).slice(-30))
+        return jsonResponse(sr.messages.filter(m => m.text.toLowerCase().includes(needle)).slice(-30).map(hydrateMessageImages))
       }
       if (seg[3] === 'messages' && method === 'POST') {
+        await ensureFilesReady()
         const b = await parseJsonBody(init)
         const { text, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker)
         const imgIds: string[] = Array.isArray(b.images) ? b.images.filter((x: unknown): x is string => typeof x === 'string').slice(0, 9) : []
         if (!text.trim() && !sticker && !imgIds.length) throw httpErr(400, t('消息是空的'))
-        const images: ImageRef[] = imgIds.map(fid => {
+        const storedImages: ImageRef[] = imgIds.map(fid => {
           const f = loadFiles().get(fid)
-          return { id: fid, url: f?.dataUrl ?? `/files/${fid}`, ...(f?.width ? { width: f.width } : {}), ...(f?.height ? { height: f.height } : {}) }
+          return { id: fid, url: `/files/${fid}`, ...(f?.width ? { width: f.width } : {}), ...(f?.height ? { height: f.height } : {}) }
         })
         const msg: RoomMessage = {
           id: uid('rm-'),
           roomId: rid,
           from: 'user',
           text,
-          images,
+          images: storedImages,
           ...(sticker ? { sticker } : {}),
           ...(typeof b.clientId === 'string' ? { clientId: b.clientId } : {}),
           ...(typeof b.replyTo === 'string' ? { replyTo: b.replyTo } : {}),
           ts: Date.now(),
         }
-        sr.messages.push(msg)
-        sr.room.lastMessage = { text: text || (sticker ? t('[表情]') : t('[图片]')), ts: msg.ts, from: 'user' }
-        saveState()
-        emitStandaloneEvent({ type: 'room_message', message: msg })
-        void runRoomTurn(sr, msg)
-        return jsonResponse(msg)
+        const persistedRoom = commitRoomMessage(rid, msg, text || (sticker ? t('[表情]') : t('[图片]')))
+        const hydratedMsg = hydrateMessageImages(msg)
+        emitStandaloneEvent({ type: 'room_message', message: hydratedMsg })
+        void runRoomTurn(persistedRoom, hydratedMsg)
+        return jsonResponse(hydratedMsg)
+      }
+      if (seg[3] === 'spark' && method === 'POST') {
+        const b = await parseJsonBody(init)
+        const topic = typeof b.topic === 'string' ? b.topic.trim().slice(0, 200) : ''
+        const validMembers = sr.room.members
+          .map(mid => s.pets[mid])
+          .filter((p): p is StoredPet => Boolean(p && p.onboarded))
+        if (validMembers.length < 2) {
+          throw httpErr(400, t('群里有两条以上才热闹'))
+        }
+        void runRoomSpark(sr, topic)
+        return jsonResponse({ ok: true })
       }
       if (seg[3] === 'stop' && method === 'POST') {
         activeRoomTurns.get(rid)?.abort()
@@ -4486,21 +4992,23 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
 
     // ---- Direct Messages ----
     if (path === '/api/messages' && method === 'GET') {
+      await ensureFilesReady()
       const p = pet()
       const before = Number(q.get('before')) || undefined
       const limit = Math.min(200, Number(q.get('limit')) || 50)
       const filtered = before ? p.messages.filter(m => m.ts < before) : p.messages
-      return jsonResponse(filtered.slice(-limit))
+      return jsonResponse(filtered.slice(-limit).map(hydrateMessageImages))
     }
     if (path === '/api/messages' && method === 'POST') {
+      await ensureFilesReady()
       const p = pet()
       const b = await parseJsonBody(init)
       const { text, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker)
       const imgIds: string[] = Array.isArray(b.images) ? b.images.filter((x: unknown): x is string => typeof x === 'string').slice(0, 9) : []
       if (!text.trim() && !sticker && !imgIds.length) throw httpErr(400, t('消息是空的'))
-      const images: ImageRef[] = imgIds.map(fid => {
+      const storedImages: ImageRef[] = imgIds.map(fid => {
         const f = loadFiles().get(fid)
-        return { id: fid, url: f?.dataUrl ?? `/files/${fid}`, ...(f?.width ? { width: f.width } : {}), ...(f?.height ? { height: f.height } : {}) }
+        return { id: fid, url: `/files/${fid}`, ...(f?.width ? { width: f.width } : {}), ...(f?.height ? { height: f.height } : {}) }
       })
       const refId = typeof b.replyTo === 'string' ? b.replyTo.trim().slice(0, 80) : ''
       const validReplyTo = refId && p.messages.some(x => x.id === refId) ? refId : undefined
@@ -4508,7 +5016,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
         id: uid('m-'),
         role: 'user',
         text,
-        images,
+        images: storedImages,
         ...(sticker ? { sticker } : {}),
         ...(typeof b.clientId === 'string' ? { clientId: b.clientId.slice(0, 80) } : {}),
         ...(validReplyTo ? { replyTo: validReplyTo } : {}),
@@ -4522,9 +5030,10 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       candidatePet.unread = 0
       commitCandidateState(candidate, t('手机存储空间不足，消息未保存，请清理空间后重试'))
       const persistedPet = getPet(p.id)
-      emitStandaloneEvent({ type: 'message', petId: persistedPet.id, message: msg })
+      const hydratedMsg = hydrateMessageImages(msg)
+      emitStandaloneEvent({ type: 'message', petId: persistedPet.id, message: hydratedMsg })
       void runPetTurn(persistedPet)
-      return jsonResponse(msg)
+      return jsonResponse(hydratedMsg)
     }
 
     // ---- Uploads, Typing, Stop ----
@@ -4748,6 +5257,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
         nextUrl = char === 'hakimi' ? `/art/hakimi/avatars/${rawId}.webp` : `/art/avatars/${rawId}.webp`
         nextRoomStyle = explicitRoom ?? (char === 'hakimi' ? 'hakimi' : 'dafeifish')
       } else if (typeof b.fileId === 'string') {
+        await ensureFilesReady()
         const f = loadFiles().get(b.fileId)
         if (!f) throw httpErr(400, t('图片找不到了'))
         nextUrl = f.dataUrl

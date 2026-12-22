@@ -8,6 +8,7 @@ import { LlmError } from '../core/llm.ts'
 import { fileInfo, readFileRef, saveFile } from '../core/files.ts'
 import { t, tFor } from '../i18n/index.ts'
 import { hash, rng } from '../life/util.ts'
+import { resolveRoomStyle } from '../weather/wardrobe.ts'
 import { realClock, type Clock } from './clock.ts'
 import { createStore, isChatter, openRoomsDb, type MemberRow, type MsgRow, type Relation, type Store } from './store.ts'
 import { type Cand, type Why, asksToStop, cleanBubble, growRelation, isRomantic, nearDuplicate, similarity, nicknames, planAnswer, planReaction, talkativeness } from './choose.ts'
@@ -60,6 +61,7 @@ interface Job {
 interface Run {
   jobs: Map<string, Job>; budget: number; steps: number; typingUntil: number; answeredSeq: number
   replanning: boolean; stopped: boolean; chatter: boolean; spark: boolean; romance: boolean; lastFail: number; factsToken: number
+  activeTurn: Promise<void> | null
 }
 interface PetInfo { id: string; app: App; name: string; lang: Lang; kid: boolean; userName: string }
 
@@ -85,7 +87,7 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
 
   const runOf = (id: string): Run => {
     let r = runs.get(id)
-    if (!r) runs.set(id, (r = { jobs: new Map(), budget: 1, steps: 0, typingUntil: 0, answeredSeq: 0, replanning: false, stopped: false, chatter: false, spark: false, romance: false, lastFail: 0, factsToken: 0 }))
+    if (!r) runs.set(id, (r = { jobs: new Map(), budget: 1, steps: 0, typingUntil: 0, answeredSeq: 0, replanning: false, stopped: false, chatter: false, spark: false, romance: false, lastFail: 0, factsToken: 0, activeTurn: null }))
     return r
   }
   const isLively = (id: string): boolean => store.room(id)?.chatter === 'lively'
@@ -269,16 +271,25 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     const room = store.room(roomId)
     const nm = names(roomId)
     const ids = store.members(roomId).map((m) => m.petId)
-    const desc = (id: string) => {
+    const memberInfo = (id: string): P.RoomMemberInfo => {
       const prof = summary(id)?.profile
-      return [prof?.species, prof?.tagline].filter(Boolean).join(p.lang === 'en' ? '; ' : p.lang === 'ja' ? '、' : '，').slice(0, 120) // i18n-ok
+      const roomStyle = prof ? resolveRoomStyle(prof) : undefined
+      return {
+        name: nm.get(id) ?? id,
+        species: prof?.species?.trim() || undefined,
+        desc: prof?.tagline?.trim().slice(0, 120) || undefined,
+        roomStyle: roomStyle && roomStyle !== 'none' ? roomStyle : undefined,
+        self: id === p.id,
+      }
     }
-    const parts = [
-      P.roomRules(p.lang, { room: room?.name ?? '', user: p.userName, me: nm.get(p.id) ?? p.name, kid: p.kid }),
-      P.membersBlock(p.lang, { name: p.userName, rel: P.userRel(p.lang) }, ids.map((id) => ({ name: nm.get(id) ?? id, desc: desc(id), self: id === p.id }))),
-    ]
-    if (sections.length) parts.push(P.notesHeader(p.lang) + '\n' + sections.map((s) => s.text).join('\n\n'))
-    return parts.join('\n\n')
+    return P.roomPrompt(p.lang, {
+      room: room?.name ?? '',
+      user: p.userName,
+      me: nm.get(p.id) ?? p.name,
+      kid: p.kid,
+      members: ids.map(memberInfo),
+      notes: sections.map((s) => s.text),
+    })
   }
   const toolsFor = (roomId: string, p: PetInfo) => {
     const nm = names(roomId)
@@ -340,6 +351,7 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     const note = [
       P.nowLine(p.lang, clock.now(), st),
       P.whyNote(p.lang, job.why, { user: p.userName, from: triggerFrom }),
+      images.length ? P.imageNote(p.lang) : '',
       job.instruction ?? (lively && (job.kind === 'react' || job.kind === 'chatter') ? P.livelyNote(p.lang, p.userName, triggerFrom) : ''),
       ...others.map((o) => P.relationNote(p.lang, nm.get(o) ?? o, store.relation(p.id, o))),
       kids.length ? P.kidNote(p.lang, kids) : '',
@@ -373,44 +385,64 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
     const sig = job.ctl.signal
     await clock.sleep(job.at - clock.now(), sig)
     for (let i = 0; i < 30 && run.typingUntil > clock.now() && !sig.aborted; i++) await clock.sleep(1000, sig)
+    // Wait for any active speaker in this room so each subsequent speaker sees earlier replies before generating theirs.
+    while (run.activeTurn && !sig.aborted && !closed && !run.stopped) {
+      let onAbort: (() => void) | undefined
+      await Promise.race([
+        run.activeTurn,
+        new Promise<void>((res) => {
+          onAbort = () => res()
+          sig.addEventListener('abort', onAbort, { once: true })
+        }),
+      ])
+      if (onAbort) sig.removeEventListener('abort', onAbort)
+    }
     if (sig.aborted || closed) return false
     if (run.stopped) return true
     const p = info(job.petId)
     if (!p || !store.members(roomId).some((m) => m.petId === p.id)) return true
-    if (job.sticker) {
-      const row = post(roomId, { from: p.id, text: '', sticker: job.sticker }, { kind: job.kind, step: run.steps })
-      afterPost(roomId, p, job, [row], '')
-      return true
-    }
-    if (job.trigger?.from === 'user') {
-      try {
-        p.app.life.onUserMessage(job.trigger.text)
-      } catch {}
-    }
-    job.phase = 'call'
-    typing(roomId, p.id, true)
+    let releaseTurn!: () => void
+    const myTurn = new Promise<void>((res) => { releaseTurn = res })
+    run.activeTurn = myTurn
     try {
-      for (let attempt = 0; ; attempt++) {
+      if (job.sticker) {
+        const row = post(roomId, { from: p.id, text: '', sticker: job.sticker }, { kind: job.kind, step: run.steps })
+        afterPost(roomId, p, job, [row], '')
+        return true
+      }
+      if (job.trigger?.from === 'user') {
         try {
-          await speak(roomId, p, job)
-          return !sig.aborted || (job.phase as Job['phase']) === 'speak'
-        } catch (e) {
-          if (sig.aborted || (e instanceof LlmError && e.code === 'aborted')) return false
-          const retry = attempt === 0 && (!(e instanceof LlmError) || e.retryable)
-          log(`${p.id} 在群里回复失败${retry ? '，再试一次' : ''}`, e)
-          if (!retry) throw e
-          await clock.sleep(4000, sig)
-          if (sig.aborted) return false
+          p.app.life.onUserMessage(job.trigger.text)
+        } catch {}
+      }
+      job.phase = 'call'
+      typing(roomId, p.id, true)
+      try {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await speak(roomId, p, job)
+            return !sig.aborted || (job.phase as Job['phase']) === 'speak'
+          } catch (e) {
+            if (sig.aborted || (e instanceof LlmError && e.code === 'aborted')) return false
+            const retry = attempt === 0 && (!(e instanceof LlmError) || e.retryable)
+            log(`${p.id} 在群里回复失败${retry ? '，再试一次' : ''}`, e)
+            if (!retry) throw e
+            await clock.sleep(4000, sig)
+            if (sig.aborted) return false
+          }
         }
+      } catch (e) {
+        if (clock.now() - run.lastFail > FAIL_QUIET && !closed) {
+          run.lastFail = clock.now()
+          post(roomId, { from: 'system', text: '' }, { sys: 'failed', name: names(roomId).get(p.id) ?? p.name, reason: errText(e) })
+        }
+        return true
+      } finally {
+        typing(roomId, p.id, false)
       }
-    } catch (e) {
-      if (clock.now() - run.lastFail > FAIL_QUIET && !closed) {
-        run.lastFail = clock.now()
-        post(roomId, { from: 'system', text: '' }, { sys: 'failed', name: names(roomId).get(p.id) ?? p.name, reason: errText(e) })
-      }
-      return true
     } finally {
-      typing(roomId, p.id, false)
+      if (run.activeTurn === myTurn) run.activeTurn = null
+      releaseTurn()
     }
   }
 

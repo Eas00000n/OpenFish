@@ -1,5 +1,5 @@
 // Her life: persona, onboarding, day, mood, sleep, proactive messages, reply shaping.
-import type { Activity, App, Body, ExplicitRoomStyle, ImportOnboardingRequest, ImportOnboardingResult, Lang, LifeApi, LifeEvent, MemoryItem, OutfitNow, PetProfile, PetStatus } from '../types.ts'
+import type { Activity, App, Body, ExplicitRoomStyle, ImportOnboardingRequest, ImportOnboardingResult, Lang, LifeApi, LifeEvent, MemoryItem, OutfitNow, PetBackupState, PetProfile, PetStatus } from '../types.ts'
 import { LANGS, resolveLang, t, tFor } from '../i18n/index.ts'
 import { careNote, crisis, low, optIn, optOut, urgent } from './care.ts'
 import { type Block, type DayPlan, keyAfter, planDay } from './day.ts'
@@ -42,6 +42,7 @@ export interface Life extends LifeApi {
   setRoomStyle(style: ExplicitRoomStyle): PetProfile
   setName(name: string): PetProfile
   reloadSheet(): void
+  restoreState(state: PetBackupState): void
   knowledge(): KnowledgeLevel
   setKnowledge(level: KnowledgeLevel): string
   lang(): Lang
@@ -678,7 +679,35 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     reloadSheet() {
       const saved = getKv<LifeSheet | null>('sheet', null)
       if (saved) sheet = { ...saved, knowledge: knowledgeLevel(saved.knowledge) }
+      const savedState = getKv<Partial<State> | null>('state', null)
+      if (savedState) S = { ...FRESH, ...savedState }
       plans.clear()
+      emitStatus(true)
+    },
+    restoreState(state: PetBackupState) {
+      if (!state || typeof state !== 'object') return
+      const savedState = getKv<Partial<State> | null>('state', null)
+      if (savedState) S = { ...FRESH, ...savedState }
+      const aff = typeof state.affection === 'number' && Number.isFinite(state.affection)
+        ? state.affection
+        : typeof state.closeness === 'number' && Number.isFinite(state.closeness)
+          ? state.closeness
+          : undefined
+      if (aff !== undefined) {
+        S.affection = clamp(aff)
+      }
+      if (typeof state.moodScore === 'number' && Number.isFinite(state.moodScore)) {
+        const clampedMood = Math.max(-2, Math.min(2, state.moodScore))
+        S.mood = Math.max(-20, Math.min(20, Math.round(clampedMood * 1000) / 100))
+        S.moodAt = now()
+      }
+      if (typeof state.lastUserTs === 'number' && Number.isFinite(state.lastUserTs) && state.lastUserTs > 0) {
+        S.lastUserTs = Math.round(state.lastUserTs)
+      }
+      if (typeof state.lastPetTs === 'number' && Number.isFinite(state.lastPetTs) && state.lastPetTs > 0) {
+        S.lastPetTs = Math.round(state.lastPetTs)
+      }
+      save()
       emitStatus(true)
     },
     status,

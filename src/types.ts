@@ -242,6 +242,15 @@ export interface ImportOnboardingResult {
   intro: string
   importedMemories: number
 }
+export interface PetBackupState {
+  affection?: number
+  closeness?: number
+  fullness?: number
+  energy?: number
+  moodScore?: number
+  lastUserTs?: number
+  lastPetTs?: number
+}
 export interface OpenFishPetBackup {
   format: 'openfish-save-v1'
   exportedAt: number
@@ -253,6 +262,7 @@ export interface OpenFishPetBackup {
     lang?: Lang
     knowledge?: KnowledgeLevel
     syncId?: string
+    state?: PetBackupState
   }
   memories: Array<{
     kind: MemoryKind
@@ -361,6 +371,8 @@ export interface LifeApi {
   setRoomStyle?(style: ExplicitRoomStyle): PetProfile
   /** Re-reads life_kv.sheet into memory (e.g. after restoring a backup) and emits fresh status. */
   reloadSheet?(): void
+  /** Restores saved pet state (affection/closeness, mood, fullness, energy, timestamps) from a backup and emits fresh status. */
+  restoreState?(state: PetBackupState): void
   knowledge?(): KnowledgeLevel
   lang?(): Lang; setLang?(lang: Lang): string // the language she speaks (config.lang); setLang re-renders an unedited persona from the next segment on, keeps the user's own edits, returns a short note for the UI or ''
   setKnowledge?(level: KnowledgeLevel): string // rewrites the 「你懂多少」 block (and, for kid, 恋人 -> family); the user's own edits stay. Returns a short Chinese note for the UI or ''

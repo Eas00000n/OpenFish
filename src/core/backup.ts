@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { App, BackupImportResult, KnowledgeLevel, Lang, MemoryItem, MemoryKind, OpenFishPetBackup, PetProfile } from '../types.ts'
+import type { App, BackupImportResult, KnowledgeLevel, Lang, MemoryItem, MemoryKind, OpenFishPetBackup, PetBackupState, PetProfile } from '../types.ts'
 import { t } from '../i18n/index.ts'
 import type { CoreAgent } from './agent.ts'
 import { tx } from './db.ts'
@@ -20,6 +20,36 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const isLang = (v: unknown): v is Lang => typeof v === 'string' && (VALID_LANGS as readonly string[]).includes(v)
 const isKnowledge = (v: unknown): v is KnowledgeLevel => typeof v === 'string' && (VALID_KNOWLEDGE as readonly string[]).includes(v)
 const isKind = (v: unknown): v is MemoryKind => typeof v === 'string' && (VALID_KINDS as readonly string[]).includes(v)
+const clampNum = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v))
+
+function sanitizePetState(raw: unknown): PetBackupState | undefined {
+  if (!isObj(raw)) return undefined
+  const out: PetBackupState = {}
+  const rawAff = typeof raw.affection === 'number' && Number.isFinite(raw.affection) ? raw.affection : undefined
+  const rawClose = typeof raw.closeness === 'number' && Number.isFinite(raw.closeness) ? raw.closeness : undefined
+  const aff = rawAff ?? rawClose
+  if (aff !== undefined) {
+    const clamped = Math.round(clampNum(aff, 0, 100))
+    out.affection = clamped
+    out.closeness = clamped
+  }
+  if (typeof raw.fullness === 'number' && Number.isFinite(raw.fullness)) {
+    out.fullness = Math.round(clampNum(raw.fullness, 0, 100))
+  }
+  if (typeof raw.energy === 'number' && Number.isFinite(raw.energy)) {
+    out.energy = Math.round(clampNum(raw.energy, 0, 100))
+  }
+  if (typeof raw.moodScore === 'number' && Number.isFinite(raw.moodScore)) {
+    out.moodScore = Math.round(clampNum(raw.moodScore, -2, 2) * 100) / 100
+  }
+  if (typeof raw.lastUserTs === 'number' && Number.isFinite(raw.lastUserTs) && raw.lastUserTs > 0) {
+    out.lastUserTs = Math.round(raw.lastUserTs)
+  }
+  if (typeof raw.lastPetTs === 'number' && Number.isFinite(raw.lastPetTs) && raw.lastPetTs > 0) {
+    out.lastPetTs = Math.round(raw.lastPetTs)
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
 
 export type BackupHub = Pick<CoreHub, 'pet'> & {
   pets: Pick<CoreHub['pets'], 'list' | 'create'> & Partial<Pick<CoreHub['pets'], 'remove'>>
@@ -72,6 +102,30 @@ export function exportPetBackup(app: App): OpenFishPetBackup {
   const syncId = getOrCreateSyncId(app)
   const sheet = readLifeKv<Record<string, unknown>>(app.db, 'sheet')
   const roomStyle = resolveRoomStyle(profile, sheet)
+  const status = app.life.status()
+  const savedState = readLifeKv<Record<string, unknown>>(app.db, 'state')
+  const affection = Math.round(clampNum(status.affection, 0, 100))
+  const fullness = Math.round(clampNum(status.fullness ?? 100 - status.hunger, 0, 100))
+  const energy = Math.round(clampNum(status.energy, 0, 100))
+  const rawMood = typeof savedState?.mood === 'number' && Number.isFinite(savedState.mood) ? savedState.mood : 0
+  const moodScore = Math.round(clampNum(rawMood / 10, -2, 2) * 100) / 100
+  const lastUserTs =
+    typeof savedState?.lastUserTs === 'number' && Number.isFinite(savedState.lastUserTs) && savedState.lastUserTs > 0
+      ? Math.round(savedState.lastUserTs)
+      : undefined
+  const lastPetTs =
+    typeof savedState?.lastPetTs === 'number' && Number.isFinite(savedState.lastPetTs) && savedState.lastPetTs > 0
+      ? Math.round(savedState.lastPetTs)
+      : undefined
+  const state: PetBackupState = {
+    affection,
+    closeness: affection,
+    fullness,
+    energy,
+    moodScore,
+    ...(lastUserTs !== undefined ? { lastUserTs } : {}),
+    ...(lastPetTs !== undefined ? { lastPetTs } : {}),
+  }
 
   const slotById = new Map<string, string>()
   try {
@@ -126,6 +180,7 @@ export function exportPetBackup(app: App): OpenFishPetBackup {
       ...(lang && isLang(lang) ? { lang } : {}),
       ...(knowledge && isKnowledge(knowledge) ? { knowledge } : {}),
       syncId,
+      state,
     },
     memories,
     messages,
@@ -195,6 +250,7 @@ export async function importPetBackup(
   const persona = rawPet.persona
   const lang = isLang(rawPet.lang) ? rawPet.lang : undefined
   const knowledge = isKnowledge(rawPet.knowledge) ? rawPet.knowledge : undefined
+  const sanitizedState = sanitizePetState(rawPet.state)
 
   // Phase 2: Optional createNew pet
   let target = targetApp
@@ -257,6 +313,20 @@ export async function importPetBackup(
       writeLifeKv(target.db, 'personaEdited', true)
       writeLifeKv(target.db, 'langChecked', true)
       writeLifeKv(target.db, 'syncId', resolvedSyncId)
+
+      if (sanitizedState) {
+        const existingState = readLifeKv<Record<string, unknown>>(target.db, 'state') ?? {}
+        const nextState: Record<string, unknown> = { ...existingState }
+        const aff = sanitizedState.affection ?? sanitizedState.closeness
+        if (aff !== undefined) nextState.affection = clampNum(aff, 0, 100)
+        if (sanitizedState.moodScore !== undefined) {
+          nextState.mood = Math.max(-20, Math.min(20, Math.round(sanitizedState.moodScore * 1000) / 100))
+          nextState.moodAt = Date.now()
+        }
+        if (sanitizedState.lastUserTs !== undefined) nextState.lastUserTs = sanitizedState.lastUserTs
+        if (sanitizedState.lastPetTs !== undefined) nextState.lastPetTs = sanitizedState.lastPetTs
+        writeLifeKv(target.db, 'state', nextState)
+      }
 
       // Clear stale wardrobe state only if wardrobe_kv exists (never swallow real DB errors)
       const hasWardrobe = !!target.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'wardrobe_kv'").get()
@@ -394,6 +464,9 @@ export async function importPetBackup(
   // Phase 4: Post-commit config patch, cache reload, and event notifications
   target.config.patch({ onboarded: true, ...(lang ? { lang, langChosen: true } : {}) })
   target.life.reloadSheet?.()
+  if (sanitizedState) {
+    target.life.restoreState?.(sanitizedState)
+  }
   ;(target.agent as CoreAgent | undefined)?.personaChanged?.()
   if (lastRestoredMemory) {
     try {
