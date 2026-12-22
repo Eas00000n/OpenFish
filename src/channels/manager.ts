@@ -14,6 +14,7 @@ import { channelHttp, parseProxy } from './net.ts'
 import { getLang, relang, tFor } from '../i18n/index.ts'
 import { maskKey, isMasked } from '../core/config.ts'
 import { readFileRef, saveFile, sniffImage } from '../core/files.ts'
+import { loadCustomStickers } from '../core/custom-stickers.ts'
 import { STICKERS } from '../life/presets/index.ts'
 import { resolveRoomStyle } from '../weather/wardrobe.ts'
 
@@ -493,6 +494,27 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
   }
 
   function stickerOut(app: App, id: string, L: Lang): Out {
+    if (id.startsWith('cs_')) {
+      const cs = loadCustomStickers(app.hub?.home ?? app.home).find((x) => x.id === id)
+      if (!cs) return { text: '' }
+      let f = readFileRef(app, cs.fileId)
+      if (!f) {
+        const defId = hub.defaultPet()
+        const main = defId ? hub.pets.get(defId) : null
+        if (main && main !== app) f = readFileRef(main, cs.fileId)
+      }
+      if (!f) {
+        for (const p of hub.pets.loaded()) {
+          if (p === app) continue
+          if ((f = readFileRef(p, cs.fileId))) break
+        }
+      }
+      if (f) {
+        const ext = f.mime.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png'
+        return { image: { data: Buffer.from(f.bytes), mime: f.mime, name: `${cs.id}.${ext}`, sticker: true } }
+      }
+      return { text: `[${cs.label}]` }
+    }
     const label = STICKERS[id]
     const profile = app.life.profile()
     const avatar = profile?.avatar ?? ''
@@ -548,7 +570,16 @@ export async function createChannels(hub: CoreHub, o: { now?: () => number; defs
       }
       if (m.sticker) {
         const st = stickerOut(app, m.sticker, L)
-        await sendOut(a, chatId, st.image && !pics ? { text: STICKERS[m.sticker] ? `[${tFor(L, STICKERS[m.sticker])}]` : '' } : st)
+        if (st.image && !pics) {
+          let fallback = STICKERS[m.sticker] ? `[${tFor(L, STICKERS[m.sticker])}]` : ''
+          if (!fallback && m.sticker.startsWith('cs_')) {
+            const cs = loadCustomStickers(app.hub?.home ?? app.home).find((x) => x.id === m.sticker)
+            if (cs) fallback = `[${cs.label}]`
+          }
+          await sendOut(a, chatId, { text: fallback })
+        } else {
+          await sendOut(a, chatId, st)
+        }
       }
     }
   }

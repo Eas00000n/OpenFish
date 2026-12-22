@@ -17,6 +17,7 @@ import { bodyNote } from './lang/body.ts'
 import { foodEmoji } from './presets/foods.ts'
 import { createSleep } from './sleep.ts'
 import { runImportOnboarding } from './import.ts'
+import { customStickerHint, loadCustomStickers } from '../core/custom-stickers.ts'
 
 export interface LifeOpts { now?: () => number; random?: () => number }
 /** Who she is in at most 600 characters, for side prompts (the activity's own context). Reads the saved pet; works before createLife too. */
@@ -326,6 +327,8 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
   }
 
   // ---------- notes and shaping ----------
+  const getCustomStickers = () => loadCustomStickers(app.hub?.home ?? app.home)
+
   function nowNote(): string {
     const t = now()
     const l = lang()
@@ -361,6 +364,8 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     if (crisis(said) && t - S.crisisAt < 10 * MIN) lines.push(careNote(l, 'crisis'))
     else if (S.crisisAt && t - S.crisisAt < DAY) lines.push(careNote(l, 'recent'))
     else if (low(said) && t - S.lowAt < 10 * MIN) lines.push(careNote(l, 'low'))
+    const csHint = customStickerHint(getCustomStickers(), l)
+    if (csHint) lines.push(csHint)
     return lines.join('\n')
   }
 
@@ -396,6 +401,7 @@ export function createLife(app: App, opts: LifeOpts = {}): Life {
     const out = shape(raw, {
       typingSpeed: app.config.get().human?.typingSpeed ?? 9, rand,
       serious: !!S.crisisAt && t - S.crisisAt < DAY, drowsy: t < S.drowsyUntil, lang: lang(),
+      customStickers: getCustomStickers(),
     })
     if (out.moodDelta) {
       const decay = S.moodAt ? 0.5 ** ((t - S.moodAt) / (4 * HOUR)) : 0

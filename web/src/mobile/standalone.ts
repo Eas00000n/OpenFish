@@ -2,7 +2,7 @@
 // Uses externalFetch from bridge.ts (CapacitorHttp when native on Android to bypass CORS, falling back to fetch).
 import type {
   Activity, Approval, ArchiveHit, BackupImportResult, Body, BodyBand, CareEvent, CareItem, CareKind, CareOutcome,
-  CareRef, CareRequest, ChannelInfo, ChannelKind, ChatMessage, Config, ContextStats, DeepPartial, DiaryEntry, ImageRef,
+  CareRef, CareRequest, ChannelInfo, ChannelKind, ChatMessage, Config, ContextStats, CustomSticker, DeepPartial, DiaryEntry, ImageRef,
   KnowledgeLevel, Lang, LifeEvent, MemoryItem, MemoryKind, ModelInfo, MomentComment, MomentPost, OnboardingQuestion,
   OpenFishPetBackup, Outfit, OutfitNow, PetProfile, PetProvider, PetStatus, PetSummary, Place, PokeReport,
   ProviderPreset, ProviderProfile, Room, RoomMessage, SkillInfo, SleepPatch, SleepSettings, ThinkingLevel, TokenCounts,
@@ -25,6 +25,7 @@ const MAX_STORED_FILES = 24
 const MAX_PETS = 12
 const MAX_MOMENTS = 80
 const MAX_DIARIES_PER_PET = 90
+const MAX_CUSTOM_STICKERS = 200
 declare const __OPENFISH_APP_VERSION__: string | undefined
 
 const STANDALONE_APP_VERSION =
@@ -373,8 +374,44 @@ for (const [id, names] of Object.entries(STICKER_LABELS)) {
   for (const v of Object.values(names)) STICKER_BY_LABEL[v.toLowerCase()] = id
 }
 
-function userSticker(text: string, sticker?: unknown): { text: string; sticker?: string } {
-  if (typeof sticker === 'string' && STICKER_LABELS[sticker]) return { text, sticker }
+function sanitizeCustomStickerLabel(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  return raw
+    .replace(/[\[\]【】:：\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 20)
+    .trim()
+}
+
+function resolveCustomSticker(raw: string, customStickers?: CustomSticker[]): CustomSticker | undefined {
+  if (!customStickers?.length) return undefined
+  const needle = raw.trim()
+  if (!needle) return undefined
+  const lower = needle.toLowerCase()
+  return customStickers.find(cs => cs.id === needle || cs.id.toLowerCase() === lower)
+    ?? customStickers.find(cs => cs.label.trim().toLowerCase() === lower)
+}
+
+function userSticker(text: string, sticker?: unknown, customStickers?: CustomSticker[]): { text: string; sticker?: string } {
+  if (typeof sticker === 'string') {
+    if (STICKER_LABELS[sticker]) return { text, sticker }
+    const cs = resolveCustomSticker(sticker, customStickers)
+    if (cs) {
+      const fallbackText = `[表情：${cs.label}]` // i18n-ok: text for the model
+      return { text: text.trim() ? text : fallbackText, sticker: cs.id }
+    }
+  }
+  if (customStickers?.length && text) {
+    const m = text.match(/[\[【]\s*(?:表情包|表情|貼圖|贴图|スタンプ|sticker)\s*[:：]\s*([^\]】]{1,24}?)\s*[\]】]/i)
+    if (m) {
+      const cs = resolveCustomSticker(m[1], customStickers)
+      if (cs) {
+        const fallbackText = `[表情：${cs.label}]` // i18n-ok: text for the model
+        return { text: text.trim() ? text : fallbackText, sticker: cs.id }
+      }
+    }
+  }
   return { text }
 }
 
@@ -728,6 +765,7 @@ interface StoredState {
     byPetKind: Record<string, Partial<Record<TokenKind, number>>>
     deletedPets: Record<string, { name: string; species: string; avatar: string }>
   }
+  customStickers?: CustomSticker[]
 }
 
 interface StoredFile {
@@ -919,6 +957,25 @@ function loadFiles(): Map<string, StoredFile> {
   return memFiles
 }
 
+function getStoredFile(fileId: string): StoredFile | undefined {
+  return loadFiles().get(fileId)
+}
+
+async function getStoredFileAsync(fileId: string): Promise<StoredFile | undefined> {
+  await ensureFilesReady()
+  return loadFiles().get(fileId)
+}
+
+function hydrateCustomSticker(cs: CustomSticker): CustomSticker {
+  const f = getStoredFile(cs.fileId)
+  return { ...cs, url: f?.dataUrl ?? cs.url }
+}
+
+function hydrateCustomStickers(list: CustomSticker[]): CustomSticker[] {
+  if (!list.length) return []
+  return list.map(hydrateCustomSticker)
+}
+
 export function resolveStandaloneFileUrl(url: string): string {
   if (!url) return ''
   if (url.startsWith('/files/')) {
@@ -994,6 +1051,7 @@ function getState(): StoredState {
       weather: { place: null, now: null },
       skills: { 'openfish-help': true, 'daily-companion': true, 'memory-keeper': true },
       tokenStats: { countedFrom: today, first: '', byPetDay: {}, byPetKind: {}, deletedPets: {} },
+      customStickers: [],
     }
   }
   if (!loaded.pets.main && Object.keys(loaded.pets).length === 0) {
@@ -1002,6 +1060,7 @@ function getState(): StoredState {
   loaded.skills ??= { 'openfish-help': true, 'daily-companion': true, 'memory-keeper': true }
   loaded.tokenStats ??= { countedFrom: today, first: '', byPetDay: {}, byPetKind: {}, deletedPets: {} }
   loaded.weather ??= { place: null, now: null }
+  loaded.customStickers ??= []
   Object.values(loaded.pets).forEach((p, idx) => {
     if (!Number.isFinite(p.order)) p.order = idx
     p.proactiveHistory ??= []
@@ -1778,7 +1837,7 @@ function protectCodeAndUrls(text: string): { text: string; restore: (s: string) 
   }
 }
 
-export function shapeReply(raw: string, typingSpeed = 10, drowsy = false): {
+export function shapeReply(raw: string, typingSpeed = 10, drowsy = false, customStickers?: CustomSticker[]): {
   bubbles: { text: string; sticker?: string; delayMs: number }[]
   moodDelta: number
   extractedThink?: string
@@ -1805,7 +1864,8 @@ export function shapeReply(raw: string, typingSpeed = 10, drowsy = false): {
   for (const part of rawParts) {
     let sticker: string | undefined
     let cleaned = part.replace(STICKER_RE, (_, rawId: string) => {
-      const k = STICKER_BY_LABEL[rawId.trim().toLowerCase()]
+      const trimmed = rawId.trim()
+      const k = STICKER_BY_LABEL[trimmed.toLowerCase()] ?? resolveCustomSticker(trimmed, customStickers)?.id
       if (k && !sticker) sticker = k
       return ''
     })
@@ -2087,6 +2147,18 @@ function classifyHttpLlmError(status: number, raw: string, preset?: ProviderPres
 // ---------- Live Chat Turn Runner ----------
 const activeTurns = new Map<string, AbortController>()
 
+function customStickersPromptNote(list: CustomSticker[] | undefined, lang: Lang): string {
+  if (!list?.length) return ''
+  const sep = lang === 'en' ? ', ' : '、'
+  const items = list.slice(0, 24).map(cs => `${cs.id}（${cs.label}）`).join(sep)
+  return L(
+    `自定义表情包可用（写 [sticker:id] 或 [sticker:名字]）：${items}`,
+    `自訂貼圖可用（寫 [sticker:id] 或 [sticker:名字]）：${items}`,
+    `Custom stickers available (use [sticker:id] or [sticker:label]): ${items}`,
+    `カスタムスタンプも使えます（[sticker:id] または [sticker:名前]）：${items}`,
+  )[lang]
+}
+
 function buildNowNote(pet: StoredPet): string {
   const s = getState()
   const st = statusOfPet(pet)
@@ -2121,7 +2193,8 @@ function buildNowNote(pet: StoredPet): string {
     pet.recentPoke = undefined
   }
   const tag = L('【现在】', '【現在】', '[Now]', '【現在】')[pet.lang]
-  return `\n\n${tag} ${parts.join(' | ')}`
+  const csNote = customStickersPromptNote(s.customStickers, pet.lang)
+  return `\n\n${tag} ${parts.join(' | ')}${csNote ? `\n${csNote}` : ''}`
 }
 
 function buildSystemForPet(pet: StoredPet): string {
@@ -2187,7 +2260,7 @@ async function runPetTurn(pet: StoredPet): Promise<void> {
     recordTokens(pet, 'chat', res.usage)
 
     const drowsy = isAsleepNow(pet)
-    const shaped = shapeReply(res.text, pet.human.typingSpeed, drowsy)
+    const shaped = shapeReply(res.text, pet.human.typingSpeed, drowsy, getState().customStickers)
     const showThink = res.thinking || shaped.extractedThink
 
     if (shaped.moodDelta) {
@@ -2393,7 +2466,7 @@ async function runProactiveForPet(pet: StoredPet): Promise<boolean> {
   try {
     const res = await callLlm(tg, buildSystemForPet(pet), history, undefined, 400)
     recordTokens(pet, 'chat', res.usage)
-    const shaped = shapeReply(res.text, pet.human.typingSpeed, false)
+    const shaped = shapeReply(res.text, pet.human.typingSpeed, false, getState().customStickers)
     if (!shaped.bubbles.length) {
       pet.proactiveHistory.push({ ts: Date.now(), status: 'skip', reason })
       if (pet.proactiveHistory.length > 30) pet.proactiveHistory = pet.proactiveHistory.slice(-30)
@@ -3195,7 +3268,8 @@ ${othersList ? othersList + '\n' : ''}- 【画像の本人確認ルール】グ�
 - 【オウム返し禁止ルール】自分の性格と視点だけで話すこと。前のメンバーが言ったことを繰り返したり言い換えたり（「同意」「それな」など）しない。新しい話題がなければ軽くツッコむか短く流し、何もなければ SKIP だけ返す。${sparkInstruction}`,
   )[lang]
 
-  return buildSystemForPet(pet) + groupRule
+  const csNote = customStickersPromptNote(getState().customStickers, lang)
+  return buildSystemForPet(pet) + groupRule + (csNote ? `\n${csNote}` : '')
 }
 
 function collectRecentRoomImages(messages: RoomMessage[], maxImages = 4): string[] {
@@ -3275,7 +3349,7 @@ async function runRoomTurn(sr: StoredRoom, userMsg: RoomMessage): Promise<void> 
         emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
         continue
       }
-      const shaped = shapeReply(rawText, pet.human.typingSpeed, false)
+      const shaped = shapeReply(rawText, pet.human.typingSpeed, false, liveState.customStickers)
       const first = shaped.bubbles[0] ?? { text: rawText, delayMs: 600 }
       if (!first.text && !first.sticker) {
         emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
@@ -3370,7 +3444,7 @@ async function runRoomSpark(sr: StoredRoom, topic: string): Promise<void> {
         emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
         continue
       }
-      const shaped = shapeReply(rawText, pet.human.typingSpeed, false)
+      const shaped = shapeReply(rawText, pet.human.typingSpeed, false, liveState.customStickers)
       const first = shaped.bubbles[0] ?? { text: rawText, delayMs: 500 }
       if (!first.text && !first.sticker) {
         emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
@@ -4777,7 +4851,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       const p = pet()
       const eff = effectiveConfigForPet(p)
       const langPref = s.config.ui.language
-      const boot: Boot = {
+      const boot: Boot & { customStickers: CustomSticker[] } = {
         onboarded: p.onboarded && Boolean(p.profile),
         hasKey: hasApiKey(eff),
         profile: p.profile,
@@ -4790,9 +4864,74 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
         pets: listPetSummaries(),
         rooms: Object.values(s.rooms).map(r => r.room),
         language: langPref && langPref !== 'system' ? langPref : uiLang(),
+        customStickers: hydrateCustomStickers(s.customStickers ?? []),
       }
       saveState()
       return jsonResponse(boot)
+    }
+
+    // ---- Custom Stickers ----
+    if (path === '/api/stickers' && method === 'GET') {
+      await ensureFilesReady()
+      return jsonResponse(hydrateCustomStickers(s.customStickers ?? []))
+    }
+    if (path === '/api/stickers' && method === 'POST') {
+      const b = await parseJsonBody(init)
+      const fileId = typeof b.fileId === 'string' ? b.fileId.trim() : ''
+      if (!fileId) throw httpErr(400, t('图片找不到了'))
+      const label = sanitizeCustomStickerLabel(b.label)
+      if (!label) throw httpErr(400, t('「{label}」不能是空的', { label: t('表情') }))
+      const stored = await getStoredFileAsync(fileId)
+      if (!stored) throw httpErr(404, t('图片找不到了'))
+      const existing = s.customStickers ?? []
+      if (existing.length >= MAX_CUSTOM_STICKERS) {
+        throw httpErr(400, t('「{label}」太长了', { label: t('表情') }))
+      }
+      const rawId = uid('').replace(/[^a-z0-9]/gi, '').slice(0, 12)
+      const created: CustomSticker = {
+        id: `cs_${rawId || Date.now().toString(36)}`,
+        label,
+        fileId,
+        url: `/files/${fileId}`,
+        createdAt: Date.now(),
+      }
+      const candidate = structuredClone(s)
+      candidate.customStickers = [...(candidate.customStickers ?? []), created]
+      commitCandidateState(candidate)
+      const hydratedList = hydrateCustomStickers(getState().customStickers ?? [])
+      emitStandaloneEvent({ type: 'stickers', petId: defaultPetId(), stickers: hydratedList })
+      return jsonResponse(hydrateCustomSticker(created))
+    }
+    if (seg[0] === 'api' && seg[1] === 'stickers' && seg[2] && !seg[3]) {
+      const sid = decodeURIComponent(seg[2])
+      if (method === 'PATCH') {
+        await ensureFilesReady()
+        const b = await parseJsonBody(init)
+        const label = sanitizeCustomStickerLabel(b.label)
+        if (!label) throw httpErr(400, t('「{label}」不能是空的', { label: t('表情') }))
+        const candidate = structuredClone(s)
+        const list = candidate.customStickers ?? []
+        const target = list.find(x => x.id === sid)
+        if (!target) throw httpErr(404, t('图片找不到了'))
+        target.label = label
+        commitCandidateState(candidate)
+        const hydratedList = hydrateCustomStickers(getState().customStickers ?? [])
+        emitStandaloneEvent({ type: 'stickers', petId: defaultPetId(), stickers: hydratedList })
+        return jsonResponse(hydrateCustomSticker(target))
+      }
+      if (method === 'DELETE') {
+        await ensureFilesReady()
+        const candidate = structuredClone(s)
+        const list = candidate.customStickers ?? []
+        const idx = list.findIndex(x => x.id === sid)
+        if (idx < 0) throw httpErr(404, t('图片找不到了'))
+        list.splice(idx, 1)
+        candidate.customStickers = list
+        commitCandidateState(candidate)
+        const hydratedList = hydrateCustomStickers(getState().customStickers ?? [])
+        emitStandaloneEvent({ type: 'stickers', petId: defaultPetId(), stickers: hydratedList })
+        return jsonResponse({ ok: true })
+      }
     }
 
     // ---- Pets ----
@@ -4944,7 +5083,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       if (seg[3] === 'messages' && method === 'POST') {
         await ensureFilesReady()
         const b = await parseJsonBody(init)
-        const { text, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker)
+        const { text, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker, s.customStickers)
         const imgIds: string[] = Array.isArray(b.images) ? b.images.filter((x: unknown): x is string => typeof x === 'string').slice(0, 9) : []
         if (!text.trim() && !sticker && !imgIds.length) throw httpErr(400, t('消息是空的'))
         const storedImages: ImageRef[] = imgIds.map(fid => {
@@ -5003,7 +5142,7 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
       await ensureFilesReady()
       const p = pet()
       const b = await parseJsonBody(init)
-      const { text, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker)
+      const { text, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker, s.customStickers)
       const imgIds: string[] = Array.isArray(b.images) ? b.images.filter((x: unknown): x is string => typeof x === 'string').slice(0, 9) : []
       if (!text.trim() && !sticker && !imgIds.length) throw httpErr(400, t('消息是空的'))
       const storedImages: ImageRef[] = imgIds.map(fid => {

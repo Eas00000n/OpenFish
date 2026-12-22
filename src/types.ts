@@ -95,7 +95,16 @@ export type AppEvent =
   | { type: 'wardrobe'; wardrobe: WardrobeState } // round 4: her clothes or the wardrobe settings changed (a 'status' follows too)
   | { type: 'weather'; weather: WeatherInfo } // round 4: new forecast or place. Weather is shared: emitted on the MAIN pet's bus only (wire petId 'main'); pages treat it as global
   | { type: 'channel'; channel: ChannelInfo } // chat apps: one channel of this pet changed (status, QR picture, pairing, owner, settings)
+  | { type: 'stickers'; stickers: CustomSticker[] } // hub-wide custom sticker pack changed
 export interface Bus { emit(e: AppEvent): void; on(fn: (e: AppEvent) => void): () => void }
+
+export interface CustomSticker {
+  id: string // 'cs_' + random hex
+  label: string // short display name / meaning (1..20 chars)
+  fileId: string // uploaded file id in files store
+  url: string // '/files/<fileId>' (or hydrated dataUrl in mobile standalone)
+  createdAt: number
+}
 
 // ---------- chat ----------
 export interface ChatMessage {

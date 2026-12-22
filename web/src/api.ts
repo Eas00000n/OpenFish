@@ -1,5 +1,5 @@
 import type {
-  Approval, ArchiveHit, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, LifeEvent, MemoryItem,
+  Approval, ArchiveHit, ChatMessage, Config, ContextStats, CustomSticker, DeepPartial, ImageRef, LifeEvent, MemoryItem,
   OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ModelInfo, Activity, ThinkingLevel, Lang, PetProvider, PetSummary, Room, RoomMessage,
 } from '../../src/types.ts'
 import { t, uiLang } from './i18n.ts'
@@ -13,6 +13,7 @@ export {
   resolveAssetUrl, setLanConfig, setMobileMode, type LanConfig, type MobileMode,
 }
 export type * from '../../src/types.ts'
+export type { CustomSticker } from '../../src/types.ts'
 
 export interface Boot {
   onboarded: boolean; hasKey: boolean; profile: PetProfile | null; status: PetStatus | null
@@ -20,6 +21,7 @@ export interface Boot {
   local?: boolean // opened on the computer itself (not a paired phone)
   knowledge?: Knowledge
   pets?: PetSummary[]; rooms?: Room[]; language?: Lang | 'system' // round 3; an older server sends none of these
+  customStickers?: CustomSticker[]
 }
 
 export interface KeyTest { providerId: string; baseUrl?: string; apiKey?: string; model: string; thinking?: ThinkingLevel }
@@ -68,7 +70,7 @@ const q = (o: Record<string, string | number | undefined>) => {
 }
 
 // Endpoints shared by all pets (no ?pet=).
-const SHARED = /^\/api\/(pets|rooms|events|pair|providers|models|avatars|skills|update|moments)(\/|\?|$)/
+const SHARED = /^\/api\/(pets|rooms|events|pair|providers|models|avatars|skills|update|moments|stickers)(\/|\?|$)/
 const r = <T>(method: string, url: string, body?: unknown, headers?: Record<string, string>, pet?: string) =>
   req<T>(method, SHARED.test(url) ? url : pq(url, pet), body, headers)
 
@@ -182,6 +184,12 @@ export const api = {
   generateDiary: (opts: { day?: string; force?: boolean } = {}, pet?: string) =>
     r<import('../../src/types.ts').DiaryEntry>('POST', '/api/diary/generate', opts, undefined, pet),
   deleteDiary: (day: string, pet?: string) => r<{ ok: boolean }>('DELETE', `/api/diary/${enc(day)}`, undefined, undefined, pet),
+
+  // ---------- custom sticker pack ----------
+  stickers: () => r<CustomSticker[]>('GET', '/api/stickers'),
+  addSticker: (p: { fileId: string; label: string }) => r<CustomSticker>('POST', '/api/stickers', p),
+  renameSticker: (id: string, label: string) => r<CustomSticker>('PATCH', '/api/stickers/' + enc(id), { label }),
+  deleteSticker: (id: string) => r<{ ok: boolean }>('DELETE', '/api/stickers/' + enc(id)),
 }
 /** What may change about a pet from the list. name and lang are asked of the hub on top of the contract's muted/order. */
 export interface PetPatch { muted?: boolean; order?: number; name?: string; lang?: Lang; provider?: PetProvider | null }

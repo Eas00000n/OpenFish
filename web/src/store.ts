@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, apiPet, createMobileEventSource, setApiPet, type PetPatch } from './api.ts'
 import type {
-  Activity, AppEvent, Approval, Boot, ChatMessage, Config, ContextStats, DeepPartial, ImageRef, LifeEvent, PetProfile, PetStatus, PetSummary,
+  Activity, AppEvent, Approval, Boot, ChatMessage, Config, ContextStats, CustomSticker, DeepPartial, ImageRef, LifeEvent, PetProfile, PetStatus, PetSummary,
   Room, RoomMessage, ToolRun, WireEvent, CareEvent, CareItem, CareRequest, WardrobeState, WeatherInfo,
 } from './api.ts'
 import { r4 } from './api-r4.ts'
@@ -86,6 +86,7 @@ export interface State extends PetState {
   hatching: string // id of the egg being hatched, '' if none
   sheet: Sheet
   weather: WeatherInfo | null // round 4: shared by all pets
+  customStickers: CustomSticker[]
 }
 
 const saved = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
@@ -97,7 +98,7 @@ let state: State = {
   phase: 'loading', local: true, bootError: '', conn: 'ok', unread: 0, unseen: 0, tab: 'chat', toasts: [],
   avatarPicker: false, liveOpen: saved('openfish:live') !== '0', listOpen: saved('openfish:list') !== '0',
   pets: [], rooms: [], petId: 'main', view: { kind: 'pet', id: 'main' }, per: { main: emptyPet() }, roomState: {}, order: savedOrder,
-  hatching: '', sheet: null, weather: null,
+  hatching: '', sheet: null, weather: null, customStickers: [],
 }
 const subs = new Set<() => void>()
 export const get = () => state
@@ -504,7 +505,7 @@ export async function boot() {
   try {
     const b: Boot = await api.boot('main')
     const pets = b.pets?.length ? b.pets : syntheticPets(b)
-    set({ pets, rooms: b.rooms ?? [] })
+    set({ pets, rooms: b.rooms ?? [], ...(b.customStickers ? { customStickers: b.customStickers } : {}) })
     setPet('main', fromBoot('main', b))
     // open what was open last time, if it still exists
     const last = saved('openfish:view') ?? ''
@@ -535,6 +536,7 @@ export function applyBoot(b: Boot) {
   setPet(id, fromBoot(id, b))
   if (b.pets?.length) set({ pets: b.pets })
   if (b.rooms) set({ rooms: b.rooms })
+  if (b.customStickers) set({ customStickers: b.customStickers })
   set({ local: b.local !== false, phase: !b.onboarded ? 'onboard' : !b.hasKey ? 'key' : 'ready' })
   adoptServerUi(b.config?.ui)
   if (b.config?.ui) setLangPref(b.language ?? b.config.ui.language)
@@ -612,6 +614,7 @@ async function catchUp() {
     const b = await api.boot('main')
     if (b.pets) set({ pets: b.pets })
     if (b.rooms) set({ rooms: b.rooms })
+    if (b.customStickers) set({ customStickers: b.customStickers })
     setPet('main', fromBoot('main', b))
     adoptServerUi(b.config?.ui)
     const pets = Object.keys(state.per).filter(id => state.per[id].loaded && (id === 'main' || state.pets.some(p => p.id === id)))
@@ -679,6 +682,7 @@ function onEvent(e: WireEvent | AppEvent) {
       return
     }
     case 'weather': set({ weather: e.weather }); return
+    case 'stickers': set({ customStickers: e.stickers }); return
     case 'room_typing':
       setRoom(e.roomId, s => {
         const typing = { ...s.typing }
@@ -764,6 +768,26 @@ export async function setWardrobe(p: { pin?: string | null; wear?: string; avata
 }
 export async function refreshWeather() {
   try { set({ weather: await r4.weather() }) } catch { /* an older server: no weather */ }
+}
+
+// ---------- custom sticker pack ----------
+export async function addCustomSticker(fileId: string, label: string): Promise<CustomSticker> {
+  const s = await api.addSticker({ fileId, label })
+  set(st => ({
+    customStickers: st.customStickers.some(x => x.id === s.id)
+      ? st.customStickers.map(x => x.id === s.id ? s : x)
+      : [...st.customStickers, s],
+  }))
+  return s
+}
+export async function renameCustomSticker(id: string, label: string): Promise<CustomSticker> {
+  const s = await api.renameSticker(id, label)
+  set(st => ({ customStickers: st.customStickers.map(x => x.id === s.id ? s : x) }))
+  return s
+}
+export async function deleteCustomSticker(id: string): Promise<void> {
+  await api.deleteSticker(id)
+  set(st => ({ customStickers: st.customStickers.filter(x => x.id !== id) }))
 }
 // The page language changed: menu and wardrobe names come from the server in the page's language, so ask again.
 onLangChange(() => {

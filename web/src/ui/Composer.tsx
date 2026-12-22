@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api } from '../api.ts'
-import { convKey, sendMessage, sendRoom, setPet, setRoom, stopPet, stopRoom, toast, errText, useStore, profileOf } from '../store.ts'
+import { api, resolveAssetUrl, type PetProfile } from '../api.ts'
+import { addCustomSticker, convKey, deleteCustomSticker, errText, profileOf, renameCustomSticker, sendMessage, sendRoom, setPet, setRoom, stopPet, stopRoom, toast, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { GoMenu } from './Activity.tsx'
 import { Avatar } from './Avatar.tsx'
@@ -229,16 +229,7 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
         </div>
       )}
       {stickers && (
-        <div className="popover" role="dialog" aria-label={t('选一个表情')}>
-          <div className={'sticker-grid' + (hasStickers ? '' : ' words')}>
-            {STICKERS.map(([id, label]) => (
-              <button type="button" key={id} className="sticker-btn" onClick={() => sendSticker(id, label)} aria-label={t(label)}>
-                {hasStickers && <img src={stickerUrl(id, profile)} alt="" width={64} height={64} loading="lazy" />}
-                <span>{t(label)}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <StickerPopover profile={profile} hasStickers={hasStickers} onSend={sendSticker} />
       )}
       {showMention && (
         <ul className="popover mention-list" role="listbox" id={'mention-' + key} aria-label={t('提到谁')}>
@@ -346,6 +337,261 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
   )
 }
 
+
+function cleanStickerLabel(filename: string): string {
+  const base = filename.replace(/\.[^.]+$/, '').replace(/\s+/g, ' ').trim()
+  const clipped = [...base].slice(0, 20).join('').trim()
+  return clipped || t('自定义表情')
+}
+
+function StickerPopover({ profile, hasStickers, onSend }: {
+  profile: PetProfile | null; hasStickers: boolean; onSend: (id: string, label: string) => void
+}) {
+  const customStickers = useStore(s => s.customStickers)
+  const [tab, setTab] = useState<'default' | 'custom'>('default')
+  const [managing, setManaging] = useState(false)
+  const [draft, setDraft] = useState<{ file: File; url: string; label: string } | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const [editing, setEditing] = useState<{ id: string; label: string } | null>(null)
+  const [busyId, setBusyId] = useState('')
+  const stickerIn = useRef<HTMLInputElement>(null)
+  const draftUrlRef = useRef('')
+  const renameLock = useRef(false)
+
+  useEffect(() => {
+    draftUrlRef.current = draft?.url ?? ''
+  }, [draft?.url])
+  useEffect(() => () => {
+    if (draftUrlRef.current) URL.revokeObjectURL(draftUrlRef.current)
+  }, [])
+  useEffect(() => {
+    if (customStickers.length === 0 && managing) {
+      setManaging(false)
+      setEditing(null)
+    }
+  }, [customStickers.length, managing])
+
+  const clearDraft = () => {
+    setDraft(d => {
+      if (d) URL.revokeObjectURL(d.url)
+      return null
+    })
+  }
+
+  const onPickFiles = async (picked: File[]) => {
+    const imgs = picked.filter(f => f.type.startsWith('image/'))
+    if (!imgs.length) return
+    setTab('custom')
+    setManaging(false)
+    setEditing(null)
+    if (imgs.length === 1) {
+      clearDraft()
+      const file = imgs[0]
+      setDraft({ file, url: URL.createObjectURL(file), label: cleanStickerLabel(file.name) })
+      return
+    }
+    clearDraft()
+    const batch = imgs.slice(0, 20)
+    setUploading(true)
+    setProgress({ done: 0, total: batch.length })
+    let added = 0
+    for (let i = 0; i < batch.length; i++) {
+      const f = batch[i]
+      try {
+        const blob = await prepareImage(f)
+        const ref = await api.upload(blob)
+        await addCustomSticker(ref.id, cleanStickerLabel(f.name))
+        added++
+      } catch (e) {
+        toast(errText(e), 'error')
+      }
+      setProgress({ done: i + 1, total: batch.length })
+    }
+    setUploading(false)
+    setProgress(null)
+    if (added > 0) toast(t('已添加 {n} 个表情', { n: added }))
+  }
+
+  const saveDraft = async () => {
+    if (!draft || uploading) return
+    const label = [...draft.label.trim()].slice(0, 20).join('').trim() || t('自定义表情')
+    setUploading(true)
+    try {
+      const blob = await prepareImage(draft.file)
+      const ref = await api.upload(blob)
+      await addCustomSticker(ref.id, label)
+      clearDraft()
+      setTab('custom')
+      toast(t('表情包已添加'))
+    } catch (e) {
+      toast(errText(e), 'error')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const saveRename = async () => {
+    if (!editing || renameLock.current) return
+    const { id, label: raw } = editing
+    const label = [...raw.trim()].slice(0, 20).join('').trim()
+    const cur = customStickers.find(x => x.id === id)
+    setEditing(null)
+    if (!label || !cur || label === cur.label) return
+    renameLock.current = true
+    setBusyId(id)
+    try {
+      await renameCustomSticker(id, label)
+    } catch (e) {
+      toast(errText(e), 'error')
+    } finally {
+      setBusyId('')
+      renameLock.current = false
+    }
+  }
+
+  const removeSticker = async (id: string) => {
+    if (busyId) return
+    setBusyId(id)
+    try {
+      await deleteCustomSticker(id)
+      if (editing?.id === id) setEditing(null)
+    } catch (e) {
+      toast(errText(e), 'error')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  return (
+    <div className="popover sticker-pop" role="dialog" aria-label={t('选一个表情')}>
+      <div className="sticker-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'default'}
+          className={'sticker-tab' + (tab === 'default' ? ' on' : '')}
+          onClick={() => { setTab('default'); setManaging(false); setEditing(null) }}>
+          {t('默认表情')}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'custom'}
+          className={'sticker-tab' + (tab === 'custom' ? ' on' : '')}
+          onClick={() => setTab('custom')}>
+          <span>{t('自定义表情')}</span>
+          {customStickers.length > 0 && <span className="sticker-count">{customStickers.length}</span>}
+        </button>
+        <div className="sticker-tab-actions">
+          <button type="button" className="sticker-act" disabled={uploading}
+            aria-label={t('添加表情')} title={t('添加表情')}
+            onClick={() => stickerIn.current?.click()}>
+            <Icon name="plus" size={14} /><span>{t('添加表情')}</span>
+          </button>
+          {tab === 'custom' && customStickers.length > 0 && (
+            <button type="button" className={'sticker-act' + (managing ? ' on' : '')}
+              onClick={() => { setManaging(m => !m); setEditing(null) }}>
+              {managing ? t('完成') : t('管理')}
+            </button>
+          )}
+        </div>
+        <input ref={stickerIn} type="file" accept="image/*" multiple hidden
+          onChange={e => { void onPickFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
+      </div>
+
+      {tab === 'default' ? (
+        <div className={'sticker-grid' + (hasStickers ? '' : ' words')}>
+          {STICKERS.map(([id, label]) => (
+            <button type="button" key={id} className="sticker-btn" onClick={() => onSend(id, label)} aria-label={t(label)}>
+              {hasStickers && <img src={stickerUrl(id, profile)} alt="" width={64} height={64} loading="lazy" />}
+              <span>{t(label)}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <>
+          {progress && (
+            <div className="sticker-progress" role="status">
+              <span className="spinner" aria-hidden="true" />
+              <span>{t('上传中（{done}/{total}）…', progress)}</span>
+            </div>
+          )}
+          {draft && (
+            <form className="sticker-add-form" onSubmit={e => { e.preventDefault(); void saveDraft() }}>
+              <img src={draft.url} alt="" />
+              <input
+                type="text"
+                maxLength={20}
+                value={draft.label}
+                placeholder={t('给表情起个名字')}
+                aria-label={t('给表情起个名字')}
+                autoFocus
+                disabled={uploading}
+                onChange={e => setDraft(d => d ? { ...d, label: e.target.value } : null)}
+                onKeyDown={e => {
+                  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); clearDraft() }
+                }}
+              />
+              <div className="sticker-add-actions">
+                <button type="submit" className="btn small primary" disabled={uploading || !draft.label.trim()}>
+                  {uploading ? t('上传中…') : t('保存')}
+                </button>
+                <button type="button" className="btn small" disabled={uploading} onClick={clearDraft}>
+                  {t('取消')}
+                </button>
+              </div>
+            </form>
+          )}
+          {customStickers.length === 0 && !draft && !uploading ? (
+            <div className="sticker-empty">
+              <p>{t('还没有自定义表情，点「添加表情」传图片就能用')}</p>
+              <button type="button" className="btn small primary" onClick={() => stickerIn.current?.click()}>
+                <Icon name="plus" size={16} />{t('添加表情')}
+              </button>
+            </div>
+          ) : (
+            <div className="sticker-grid">
+              {customStickers.map(cs => managing ? (
+                <div key={cs.id} className="sticker-tile managing">
+                  <img src={resolveAssetUrl(cs.url)} alt={cs.label} width={64} height={64} loading="lazy" />
+                  {editing?.id === cs.id ? (
+                    <form className="sticker-rename" onSubmit={e => { e.preventDefault(); void saveRename() }}>
+                      <input
+                        type="text"
+                        maxLength={20}
+                        value={editing.label}
+                        autoFocus
+                        disabled={busyId === cs.id}
+                        aria-label={t('给表情起个名字')}
+                        onChange={e => setEditing({ id: cs.id, label: e.target.value })}
+                        onKeyDown={e => {
+                          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditing(null) }
+                        }}
+                        onBlur={() => void saveRename()}
+                      />
+                    </form>
+                  ) : (
+                    <span title={cs.label}>{cs.label}</span>
+                  )}
+                  <div className="sticker-tile-ops">
+                    <button type="button" aria-label={t('重命名')} title={t('重命名')} disabled={busyId === cs.id}
+                      onClick={() => setEditing({ id: cs.id, label: cs.label })}>
+                      <Icon name="edit" size={12} />
+                    </button>
+                    <button type="button" className="del" aria-label={t('删除')} title={t('删除')} disabled={busyId === cs.id}
+                      onClick={() => void removeSticker(cs.id)}>
+                      <Icon name="close" size={12} />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button type="button" key={cs.id} className="sticker-btn custom" onClick={() => onSend(cs.id, cs.label)} aria-label={cs.label} title={cs.label}>
+                  <img src={resolveAssetUrl(cs.url)} alt={cs.label} width={64} height={64} loading="lazy" />
+                  <span>{cs.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
 
 /** A bowl with steam: 喂她 (food, drinks and gifts). Same stroke style as icons.tsx. */
 function FeedIcon({ size }: { size: number }) {

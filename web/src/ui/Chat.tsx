@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { closeView, decide, discard, get, listMatters, loadCareMenu, loadOlder, retry, set, setLiveOpen, setPet, useStore, type Msg } from '../store.ts'
-import type { Approval, CareEvent, CareRef, ImageRef, PetProfile, ToolRun } from '../api.ts'
+import { resolveAssetUrl, type Approval, type CareEvent, type CareRef, type ImageRef, type PetProfile, type ToolRun } from '../api.ts'
 import { Icon, type IconName } from '../icons.tsx'
 import { ViaMark } from './Channels.tsx'
 import { coarsePointer, dayLabel, hm, isHakimi, isVideoFile, isWhale, petName, stickerAlt, stickerName, STICKERS, stickerUrl } from '../util.ts'
@@ -302,11 +302,21 @@ export function Thought({ text }: { text: string }) {
 }
 
 const VALID_STICKER_IDS = new Set(STICKERS.map(s => s[0]))
+const STICKER_MARKER_RE = /^\[表情[:：][^\]]+\]$/
 
 function StickerImg({ id, profile }: { id: string; profile?: PetProfile | null }) {
+  const customStickers = useStore(s => s.customStickers)
   const [failed, setFailed] = useState(false)
-  const url = stickerUrl(id, profile)
+  const isCustom = id.startsWith('cs_')
+  const cs = isCustom ? customStickers.find(x => x.id === id) : undefined
+  const url = isCustom ? (cs ? resolveAssetUrl(cs.url) : '') : stickerUrl(id, profile)
   useEffect(() => { setFailed(false) }, [url])
+  if (isCustom) {
+    if (!cs || !url || failed) {
+      return <span className="sticker-text">{t('（{name}）', { name: cs?.label ?? t('自定义表情') })}</span>
+    }
+    return <img className="sticker custom" src={url} alt={t('表情：{name}', { name: cs.label })} width={128} height={128} loading="lazy" onError={() => setFailed(true)} />
+  }
   if (failed || !VALID_STICKER_IDS.has(id)) {
     return <span className="sticker-text">{t('（{name}）', { name: stickerName(id) })}</span>
   }
@@ -318,7 +328,7 @@ export function MsgBody({ text, images, sticker, mine, whale: _whale, profile, o
   text: string; images: ImageRef[]; sticker?: string; mine: boolean; whale?: boolean; profile?: PetProfile | null; open: (v: { images: ImageRef[]; i: number }) => void; children?: ReactNode
 }) {
   const st = sticker || (mine ? stickerFromText(text) : undefined)
-  const showText = text && !(st && stickerFromText(text))
+  const showText = text && !(st && (stickerFromText(text) || STICKER_MARKER_RE.test(text.trim())))
   return (
     <>
       {showText && <div className={'bubble ' + (mine ? 'user' : 'pet')}>{children}<RichText text={text} /></div>}

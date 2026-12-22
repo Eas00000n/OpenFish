@@ -4,7 +4,7 @@ import { tFor } from '../i18n/index.ts'
 import { STICKERS } from './presets/index.ts'
 import './lang/index.ts'
 
-export interface ShapeOpts { typingSpeed: number; rand: () => number; serious: boolean; drowsy: boolean; lang?: Lang }
+export interface ShapeOpts { typingSpeed: number; rand: () => number; serious: boolean; drowsy: boolean; lang?: Lang; customStickers?: { id: string; label: string }[] }
 export interface Shaped { bubbles: { text: string; sticker?: string; delayMs: number }[]; moodDelta: number }
 
 // a sticker may be named by id or by its label in any of the supported languages
@@ -13,7 +13,7 @@ for (const [id, label] of Object.entries(STICKERS)) for (const l of ['zh-CN', 'z
 const MAX_BUBBLES = 4
 
 const MOOD_RE = /[\[【(（]\s*(?:心情|mood)\s*[:：]?\s*([+＋\-－]?\s*\d)\s*[\]】)）]/gi
-const STICKER_RE = /[\[【]\s*(?:表情包|表情|貼圖|贴图|スタンプ|sticker)\s*[:：]\s*([^\]】]{1,16}?)\s*[\]】]/gi
+const STICKER_RE = /[\[【]\s*(?:表情包|表情|貼圖|贴图|スタンプ|sticker)\s*[:：]\s*([^\]】]{1,24}?)\s*[\]】]/gi
 const SPLIT_RE = /(?:\r?\n|^)[ \t]*(?:\/\/|／／)[ \t]*|[ \t]+(?:\/\/|／／)(?:[ \t]+|(?=\r?\n|$))/g
 
 // stock openers and service-desk closers; only removed when something real is left
@@ -80,7 +80,13 @@ export function shape(raw: string, o: ShapeOpts): Shaped {
   for (const part of parts) {
     let sticker: string | undefined
     let t = part.replace(STICKER_RE, (_, id: string) => {
-      const k = STICKERS[id] ? id : BY_LABEL[id.trim().toLowerCase()]
+      const rawId = id.trim()
+      let k: string | undefined = STICKERS[rawId] ? rawId : BY_LABEL[rawId.toLowerCase()]
+      if (!k && o.customStickers?.length) {
+        const low = rawId.toLowerCase()
+        const cs = o.customStickers.find(x => x.id === rawId || x.label.trim().toLowerCase() === low)
+        if (cs) k = cs.id
+      }
       if (k && !sticker) sticker = k
       return ''
     })

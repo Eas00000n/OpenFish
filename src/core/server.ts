@@ -6,7 +6,7 @@ import { networkInterfaces } from 'node:os'
 import { extname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import qrcode from 'qrcode-generator'
-import type { App, Config, ExplicitRoomStyle, Lang, PetSummary, RoomStyle } from '../types.ts'
+import type { App, Config, CustomSticker, ExplicitRoomStyle, Lang, PetSummary, RoomStyle } from '../types.ts'
 import type { CoreHub, CorePets } from './hub.ts'
 import { getLang, resolveLang, setLang } from '../i18n/index.ts'
 import type { CoreAgent } from './agent.ts'
@@ -17,6 +17,7 @@ import { FileError, MAX_IMAGE_BYTES, readFileRef, saveFile } from './files.ts'
 import { isProviderId, keySlot, presetList, presetOf } from './providers.ts'
 import { SettingsError, onSettingsApplied, updateSettings } from './settings.ts'
 import { userSticker } from './stickers.ts'
+import { addCustomSticker, loadCustomStickers, removeCustomSticker, renameCustomSticker } from './custom-stickers.ts'
 import { exportPetBackup, importPetBackup } from './backup.ts'
 import { checkForUpdate, dismissUpdate } from './update.ts'
 import { handleLifeApi } from '../life/http.ts'
@@ -367,6 +368,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       local: a.local,
       window: windowInfo(),
       version: SERVER_VERSION,
+      customStickers: loadCustomStickers(hub.home),
     }
   }
 
@@ -455,7 +457,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       case 'POST /api/rooms/:id': {
         const b = await json(req)
         if (seg[3] === 'messages') {
-          const { text: rawText, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker)
+          const { text: rawText, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker, loadCustomStickers(hub.home))
           const rawImages = Array.isArray(b.images) ? b.images.filter((x: unknown) => typeof x === 'string').slice(0, 9) : []
           if (!rawText.trim() && !rawImages.length) throw new HttpError(400, t('消息是空的'))
           const enriched = a.local && rawText.trim()
@@ -506,7 +508,7 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
       }
       case 'POST /api/messages': {
         const b = await json(req)
-        const { text: rawText, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker)
+        const { text: rawText, sticker } = userSticker(typeof b.text === 'string' ? b.text : '', b.sticker, loadCustomStickers(hub.home))
         const rawImages = Array.isArray(b.images) ? b.images.filter((x: unknown) => typeof x === 'string').slice(0, 9) : []
         if (!rawText.trim() && !rawImages.length) throw new HttpError(400, t('消息是空的'))
         const enriched = a.local && rawText.trim()
@@ -514,6 +516,47 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
           : { text: rawText, images: rawImages }
         const replyTo = typeof b.replyTo === 'string' && b.replyTo.trim() ? b.replyTo.trim().slice(0, 80) : undefined
         return send(res, 200, ag().send({ text: enriched.text, images: enriched.images, clientId: typeof b.clientId === 'string' ? b.clientId.slice(0, 80) : undefined, ...(sticker ? { sticker } : {}), ...(replyTo ? { replyTo } : {}) }))
+      }
+      // ---- custom stickers (src/core/custom-stickers.ts) ----
+      case 'GET /api/stickers':
+        return send(res, 200, loadCustomStickers(hub.home))
+      case 'POST /api/stickers': {
+        const b = await json(req)
+        const fileId = typeof b.fileId === 'string' ? b.fileId.trim() : ''
+        const label = typeof b.label === 'string' ? b.label : ''
+        if (!fileId) throw new HttpError(400, t('「{label}」格式不对', { label: t('图片') }))
+        const found = findFile(fileId, q.get('pet'))
+        if (!found) throw new HttpError(404, t('图片找不到了'))
+        try {
+          const defApp = hub.pet(null)
+          if (!readFileRef(defApp, fileId)) saveFile(defApp, found.bytes, found.mime)
+        } catch {}
+        try {
+          const created = addCustomSticker(hub.home, { fileId, label })
+          emitStickers(loadCustomStickers(hub.home))
+          return send(res, 200, created)
+        } catch (e) {
+          rethrowClient(e)
+        }
+      }
+      case 'PATCH /api/stickers/:id': {
+        if (seg.length !== 3) break
+        const b = await json(req)
+        try {
+          const updated = renameCustomSticker(hub.home, id, typeof b.label === 'string' ? b.label : '')
+          if (!updated) throw new HttpError(404, t('没有这样东西'))
+          emitStickers(loadCustomStickers(hub.home))
+          return send(res, 200, updated)
+        } catch (e) {
+          rethrowClient(e)
+        }
+      }
+      case 'DELETE /api/stickers/:id': {
+        if (seg.length !== 3) break
+        const removed = removeCustomSticker(hub.home, id)
+        if (!removed) throw new HttpError(404, t('没有这样东西'))
+        emitStickers(loadCustomStickers(hub.home))
+        return send(res, 200, { ok: true })
       }
       case 'POST /api/uploads': {
         const ct = String(req.headers['content-type'] ?? '')
@@ -909,9 +952,35 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
     throw new HttpError(404, t('没有这个接口'))
   }
 
+  function emitStickers(stickers: CustomSticker[]) {
+    const petId = hub.defaultPet() || 'main'
+    if (isHub(base)) hub.emit({ type: 'stickers', stickers, petId } as never)
+    else base.bus.emit({ type: 'stickers', stickers })
+  }
+
+  function findFile(id: string, petId: string | null) {
+    const seen = new Set<App>()
+    const candidates: App[] = []
+    const add = (p: App | null) => {
+      if (p && !seen.has(p)) {
+        seen.add(p)
+        candidates.push(p)
+      }
+    }
+    if (petId) add(hub.pet(petId))
+    try {
+      add(hub.pet(null))
+    } catch {}
+    for (const p of hub.pets.loaded()) add(p)
+    for (const p of candidates) {
+      const f = readFileRef(p, id)
+      if (f) return f
+    }
+    return null
+  }
+
   async function serveFile(res: ServerResponse, id: string, petId: string | null) {
-    let f = null
-    for (const p of petId ? [hub.pet(petId)] : [hub.pet(null), ...hub.pets.loaded()]) if ((f = readFileRef(p, id))) break
+    const f = findFile(id, petId)
     if (!f) throw new HttpError(404, t('图片找不到了'))
     res.writeHead(200, { 'content-type': f.mime, 'cache-control': 'private, max-age=31536000, immutable', 'content-length': f.bytes.length })
     res.end(f.bytes)
