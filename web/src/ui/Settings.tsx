@@ -5,7 +5,7 @@ import { errText, focusPet, patchPet, profileOf, refreshWardrobe, removePet, sav
 import { Icon, type IconName } from '../icons.tsx'
 import { isHakimi, isWhale, petName } from '../util.ts'
 import { shell } from '../shell.ts'
-import { t, num, fmtCompact, useLang, LANGS, LANG_NAMES } from '../i18n.ts'
+import { t, tk, num, fmtCompact, useLang, LANGS, LANG_NAMES } from '../i18n.ts'
 import { Dialog } from './Viewer.tsx'
 import { Avatar } from './Avatar.tsx'
 import { LangHeading, LangPicker, SizePicker, ThemePicker } from './Look.tsx'
@@ -756,9 +756,15 @@ function SkillsSection() {
 }
 
 const MINUTES = [10, 20, 30, 60, 120, 240, 0]
+const PACE: ['fast' | 'normal' | 'slow', string, string][] = [
+  ['fast', tk('偏快'), tk('原版快节奏：几秒一翻，看到什么随时发消息（token 消耗也更快）。')],
+  ['normal', tk('适中'), tk('推荐：每条多看一会儿，评论隔开一点发，刷着不累也更省额度。')],
+  ['slow', tk('悠闲'), tk('慢慢看：每条停留更久，偶尔挑最想说的发一句，绝不刷屏。')],
+]
 
 function ComputerSection({ config, name }: { config: Config; name: string }) {
   const c = config.computer ?? { enabled: true, desktop: false, maxMinutes: 30 }
+  const pace = c.pace ?? 'normal'
   const selfStart = !!c.selfStart
   const allowAll = !!c.allowAll
   const browserSound = !!c.browserSound
@@ -805,6 +811,16 @@ function ComputerSection({ config, name }: { config: Config; name: string }) {
           ))}
         </div>
         <small className="hint">{c.maxMinutes === 0 ? t('不限时长：她会一直陪你看长视频或逛网页，直到你手动点「停下」。') : t('到时间她会自己停下，跟你说说都看了什么。')}</small>
+      </fieldset>
+      <fieldset className="field" style={{ marginTop: 10 }}>
+        <legend className="field-label">{t('浏览节奏')}</legend>
+        <div className="presets" role="radiogroup">
+          {PACE.map(([v, label]) => (
+            <button key={v} type="button" role="radio" aria-checked={pace === v} className={'preset' + (pace === v ? ' on' : '')}
+              onClick={() => void save({ computer: { pace: v } }, true)}>{t(label)}</button>
+          ))}
+        </div>
+        <small className="hint">{t(PACE.find(p => p[0] === pace)?.[2] ?? '')}</small>
       </fieldset>
       <Toggle label={t('内置浏览器默认开启声音')} checked={browserSound} disabled={!c.enabled}
         onChange={v => void save({ computer: { browserSound: v } }, true)}

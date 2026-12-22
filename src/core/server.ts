@@ -512,7 +512,8 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         const enriched = a.local && rawText.trim()
           ? await attachLocalVideosFromText(pet(), rawText, rawImages, AbortSignal.timeout(30_000))
           : { text: rawText, images: rawImages }
-        return send(res, 200, ag().send({ text: enriched.text, images: enriched.images, clientId: typeof b.clientId === 'string' ? b.clientId.slice(0, 80) : undefined, ...(sticker ? { sticker } : {}) }))
+        const replyTo = typeof b.replyTo === 'string' && b.replyTo.trim() ? b.replyTo.trim().slice(0, 80) : undefined
+        return send(res, 200, ag().send({ text: enriched.text, images: enriched.images, clientId: typeof b.clientId === 'string' ? b.clientId.slice(0, 80) : undefined, ...(sticker ? { sticker } : {}), ...(replyTo ? { replyTo } : {}) }))
       }
       case 'POST /api/uploads': {
         const ct = String(req.headers['content-type'] ?? '')

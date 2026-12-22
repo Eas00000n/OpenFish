@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { closeView, decide, discard, get, listMatters, loadCareMenu, loadOlder, retry, set, setLiveOpen, useStore, type Msg } from '../store.ts'
+import { closeView, decide, discard, get, listMatters, loadCareMenu, loadOlder, retry, set, setLiveOpen, setPet, useStore, type Msg } from '../store.ts'
 import type { Approval, CareEvent, CareRef, ImageRef, PetProfile, ToolRun } from '../api.ts'
 import { Icon, type IconName } from '../icons.tsx'
 import { ViaMark } from './Channels.tsx'
-import { dayLabel, hm, isHakimi, isVideoFile, isWhale, petName, stickerAlt, stickerName, STICKERS, stickerUrl } from '../util.ts'
+import { coarsePointer, dayLabel, hm, isHakimi, isVideoFile, isWhale, petName, stickerAlt, stickerName, STICKERS, stickerUrl } from '../util.ts'
 import { t, tk } from '../i18n.ts'
 import { RichText } from './RichText.tsx'
 import { Composer } from './Composer.tsx'
@@ -43,7 +43,7 @@ function buildItems(messages: Msg[], tools: ToolRun[], approvals: Approval[]): I
       if (!lastTs || m.ts - lastTs > DIVIDER_GAP || new Date(m.ts).getDate() !== new Date(lastTs).getDate())
         items.push({ kind: 'divider', key: 'd' + m.id, ts: m.ts })
       const last = items[items.length - 1]
-      if (last.kind === 'group' && last.role === m.role && m.ts - last.msgs[last.msgs.length - 1].ts < GROUP_GAP) last.msgs.push(m)
+      if (last.kind === 'group' && last.role === m.role && m.ts - last.msgs[last.msgs.length - 1].ts < GROUP_GAP && !m.replyTo) last.msgs.push(m)
       else items.push({ kind: 'group', key: 'g' + m.id, role: m.role, msgs: [m] })
       lastTs = m.ts
     } else if (e.t) {
@@ -133,6 +133,12 @@ export function Chat({ showHeader, showActivity }: { showHeader: boolean; showAc
   const last = messages[messages.length - 1]
   const { scroller, top, onScroll, toBottom } = useTimelineScroll('p:' + petId, { first: messages[0]?.id, last: last && { id: last.id, mine: last.role === 'user' } },
     [tools, approvals, typing], n => set(s => ({ newBelow: typeof n === 'function' ? n(s.newBelow) : n })), () => void loadOlder())
+  const jump = (mid: string) => {
+    const el = scroller.current?.querySelector<HTMLElement>(`[data-mid="${CSS.escape(mid)}"]`)
+    if (!el) return
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash')
+  }
 
   const running = tools.some(x => x.state === 'running')
   const busy = typing || running || (waiting > 0 && Date.now() - waiting < 120_000)
@@ -156,7 +162,7 @@ export function Chat({ showHeader, showActivity }: { showHeader: boolean; showAc
         {!loaded && messages.length === 0 && <div className="state" role="status"><span className="spinner" /></div>}
         {loaded && messages.length === 0 && !typing && <EmptyChat />}
         <ol className="timeline">
-          {items.map(it => <li key={it.key} className={'tl-' + it.kind}>{renderItem(it, setViewer, profile)}</li>)}
+          {items.map(it => <li key={it.key} className={'tl-' + it.kind}>{renderItem(it, setViewer, profile, petId, messages, jump)}</li>)}
           {typing && (
             <li className="tl-group">
               <div className="group pet">
@@ -255,7 +261,7 @@ function EmptyChat() {
   )
 }
 
-function renderItem(it: Item, open: (v: { images: ImageRef[]; i: number }) => void, profile: ReturnType<typeof get>['profile']): ReactNode {
+function renderItem(it: Item, open: (v: { images: ImageRef[]; i: number }) => void, profile: ReturnType<typeof get>['profile'], petId: string, all: Msg[], jump: (id: string) => void): ReactNode {
   if (it.kind === 'divider') return <Divider ts={it.ts} />
   if (it.kind === 'tools') return <ToolLines runs={it.runs} />
   if (it.kind === 'approval') return <ApprovalCard a={it.a} />
@@ -268,7 +274,7 @@ function renderItem(it: Item, open: (v: { images: ImageRef[]; i: number }) => vo
         </button>
       )}
       <div className="bubbles">
-        {it.msgs.map((m, i) => <Bubble key={m.clientId || m.id} m={m} open={open} firstOfActivity={!!m.activityId && it.msgs[i - 1]?.activityId !== m.activityId} />)}
+        {it.msgs.map((m, i) => <Bubble key={m.clientId || m.id} m={m} petId={petId} all={all} jump={jump} open={open} firstOfActivity={!!m.activityId && it.msgs[i - 1]?.activityId !== m.activityId} />)}
         <div className="meta">{hm(it.msgs[it.msgs.length - 1].ts)}</div>
       </div>
     </div>
@@ -339,15 +345,37 @@ export function SendState({ m, onRetry, onDiscard }: { m: { local?: 'sending' | 
   )
 }
 
-function Bubble({ m, open, firstOfActivity }: { m: Msg; open: (v: { images: ImageRef[]; i: number }) => void; firstOfActivity?: boolean }) {
+const msgPreview = (m: Msg) => m.care
+  ? (m.care.kind === 'gift' ? t('送她：{what}', { what: m.care.name }) : t('给她：{what}', { what: m.care.name }))
+  : (m.text || (m.sticker ? t('[表情]') : m.images.length ? t('[图片]') : ''))
+
+function Bubble({ m, petId, all, jump, open, firstOfActivity }: {
+  m: Msg; petId: string; all: Msg[]; jump: (id: string) => void; open: (v: { images: ImageRef[]; i: number }) => void; firstOfActivity?: boolean
+}) {
   const profile = useStore(s => s.profile)
   const showThinking = useStore(s => s.config?.ui.showThinking !== false)
   const act = useStore(s => m.activityId ? s.activities[m.activityId] : undefined)
+  const [picked, setPicked] = useState(false)
+  const target = m.replyTo ? all.find(x => x.id === m.replyTo) : undefined
+  const reply = () => { setPet(petId, { replyTo: m.id }); setPicked(false) }
+  const quote = m.replyTo && (
+    <button type="button" className="quote" onClick={e => { e.stopPropagation(); if (target) jump(target.id) }} disabled={!target}>
+      <b>{target ? (target.role === 'user' ? t('你') : petName(profile)) : ''}</b><span>{target ? msgPreview(target) : t('（这条消息找不到了）')}</span>
+    </button>
+  )
   return (
-    <div className={'msg ' + m.role + (m.local ? ' ' + m.local : '') + (m.activityId ? ' remark' : '')}>
+    <div className={'msg ' + m.role + (m.local ? ' ' + m.local : '') + (m.activityId ? ' remark' : '') + (picked ? ' picked' : '')} data-mid={m.id}
+      onClick={e => { if (coarsePointer() && !m.local && !(e.target as HTMLElement).closest('button, a')) setPicked(!picked) }}>
       {m.role === 'pet' && m.thinking?.trim() && showThinking && <Thought text={m.thinking} />}
       {firstOfActivity && <span className="remark-mark"><Icon name="eye" size={14} />{act ? t(KIND[act.kind][1]) : t('边看边说的')}</span>}
-      {m.care ? <CareCard m={m} care={m.care} /> : <MsgBody text={m.text} images={m.images} sticker={m.sticker} mine={m.role === 'user'} profile={profile} open={open} />}
+      <div className="msg-row">
+        <div className="msg-col">
+          {m.care ? <>{quote}<CareCard m={m} care={m.care} /></> : <MsgBody text={m.text} images={m.images} sticker={m.sticker} mine={m.role === 'user'} profile={profile} open={open}>{quote}</MsgBody>}
+        </div>
+        {!m.local && (
+          <button type="button" className="reply-btn" onClick={reply} aria-label={t('回复这条')} title={t('回复')}><Icon name="reply" size={16} /></button>
+        )}
+      </div>
       {m.via && <ViaMark via={m.via} />}
       <SendState m={m} onRetry={() => retry(m.clientId!)} onDiscard={() => discard(m.clientId!)} />
     </div>

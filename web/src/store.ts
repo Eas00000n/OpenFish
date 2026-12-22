@@ -39,16 +39,17 @@ export interface PetState {
   activities: Record<string, Activity> // every activity seen, to label her remarks
   newBelow: number
   loaded: boolean // messages fetched at least once
+  replyTo: string // id of the message the user replies to, '' if none
   // round 4
   careMenu: CareItem[] | null // her feed/gift menu (null until the room or the composer asked)
   lastCare: CareEvent | null // the newest 'care' event: the room stage animates it
   wardrobe: WardrobeState | null
 }
 const PET_KEYS = ['config', 'profile', 'status', 'context', 'knowledge', 'messages', 'hasMore', 'loadingOlder', 'tools', 'approvals', 'decided',
-  'typing', 'waiting', 'compaction', 'today', 'activity', 'activities', 'newBelow', 'loaded', 'careMenu', 'lastCare', 'wardrobe'] as const
+  'typing', 'waiting', 'compaction', 'today', 'activity', 'activities', 'newBelow', 'loaded', 'replyTo', 'careMenu', 'lastCare', 'wardrobe'] as const
 const emptyPet = (): PetState => ({
   config: null, profile: null, status: null, context: null, knowledge: '', messages: [], hasMore: true, loadingOlder: false, tools: [],
-  approvals: [], decided: {}, typing: false, waiting: 0, compaction: 'idle', today: [], activity: null, activities: {}, newBelow: 0, loaded: false,
+  approvals: [], decided: {}, typing: false, waiting: 0, compaction: 'idle', today: [], activity: null, activities: {}, newBelow: 0, loaded: false, replyTo: '',
   careMenu: null, lastCare: null, wardrobe: null,
 })
 
@@ -282,12 +283,12 @@ export async function loadOlder() {
 }
 
 export function sendMessage(text: string, files: Blob[], sticker?: string) {
-  const id = state.petId, clientId = newId()
+  const id = state.petId, clientId = newId(), replyTo = petState(id).replyTo || undefined
   const local: Msg = {
-    id: 'local-' + clientId, clientId, role: 'user', text, sticker, ts: Date.now(), turnId: '', local: 'sending', files,
+    id: 'local-' + clientId, clientId, role: 'user', text, sticker, replyTo, ts: Date.now(), turnId: '', local: 'sending', files,
     images: files.map(f => ({ id: '', url: URL.createObjectURL(f) })),
   }
-  setPet(id, s => ({ messages: [...s.messages, local] }))
+  setPet(id, s => ({ messages: [...s.messages, local], replyTo: '' }))
   void deliver(id, local)
 }
 
@@ -311,7 +312,7 @@ async function upload(files: Blob[] | undefined) {
 async function deliver(id: string, m: Msg) {
   try {
     const refs = await upload(m.files)
-    const saved = await api.send({ text: m.text, images: refs.map(r => r.id), clientId: m.clientId!, sticker: m.sticker }, id)
+    const saved = await api.send({ text: m.text, images: refs.map(r => r.id), clientId: m.clientId!, replyTo: m.replyTo, sticker: m.sticker }, id)
     setPet(id, s => ({ messages: mergeMessages(s.messages, [saved]), waiting: Date.now() }))
     bumpLast({ kind: 'pet', id }, { text: m.text || (m.sticker ? t('[表情]') : t('[图片]')), ts: saved.ts, role: 'user' })
   } catch (e) {

@@ -75,7 +75,7 @@ const r = <T>(method: string, url: string, body?: unknown, headers?: Record<stri
 export const api = {
   boot: (pet?: string) => r<Boot>('GET', '/api/boot', undefined, undefined, pet),
   messages: (before?: number, limit = 50, pet?: string) => r<ChatMessage[]>('GET', '/api/messages' + q({ before, limit }), undefined, undefined, pet),
-  send: (m: { text: string; images: string[]; clientId: string; sticker?: string }, pet?: string) => r<ChatMessage>('POST', '/api/messages', m, undefined, pet),
+  send: (m: { text: string; images: string[]; clientId: string; sticker?: string; replyTo?: string }, pet?: string) => r<ChatMessage>('POST', '/api/messages', m, undefined, pet),
   upload: (blob: Blob) => r<ImageRef>('POST', '/api/uploads', blob, { 'content-type': blob.type || 'image/jpeg' }),
   videoStoryboard: async (file: File): Promise<{ blob: Blob; duration: number; frames: number; cols: number; rows: number }> => {
     const extMatch = /\.[a-z0-9]{1,8}$/i.exec(file.name)

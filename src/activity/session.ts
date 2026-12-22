@@ -1,6 +1,6 @@
 // One activity: screenshot -> (model) -> act -> look again, in its own small context.
 // Only her remarks and a short summary reach the main chat (app.agent.say), so the main prefix cache is untouched.
-import type { Activity, App, Lang, LlmMessage, LlmPart, ScreenDriver } from '../types.ts'
+import type { Activity, App, BrowsePace, Lang, LlmMessage, LlmPart, ScreenDriver } from '../types.ts'
 import { fmtCompact, tFor, type Vars } from '../i18n/index.ts'
 import { saveFile } from '../core/files.ts'
 import { diff, prepare, toDriver, type Frame } from './image.ts'
@@ -10,6 +10,22 @@ import { ADDRESS_KEYS, POPUP_TEXT, declared, judgeKey, judgeTarget, judgeTyping,
 import { detectCaptcha, detectLogin, pageText, siteName, videoInfo, type Site } from './sites.ts'
 
 export interface Limits { maxMs: number; maxCalls: number }
+export interface PaceSpec {
+  firstLookMs: [number, number]
+  afterActionMs: number
+  idleWatchSec: number
+  minStepGapMs: number
+  remarkWindowMs: number
+  remarkMax: number
+  remarkMinGapMs: number
+  remarkMaxLines: number
+  shareCooldownMs: number
+}
+export const BROWSE_PACE: Record<BrowsePace, PaceSpec> = {
+  fast: { firstLookMs: [900, 2200], afterActionMs: 700, idleWatchSec: 4, minStepGapMs: 0, remarkWindowMs: 45_000, remarkMax: 3, remarkMinGapMs: 0, remarkMaxLines: 2, shareCooldownMs: 120_000 },
+  normal: { firstLookMs: [2500, 5500], afterActionMs: 3500, idleWatchSec: 8, minStepGapMs: 8_000, remarkWindowMs: 60_000, remarkMax: 2, remarkMinGapMs: 25_000, remarkMaxLines: 2, shareCooldownMs: 180_000 },
+  slow: { firstLookMs: [4000, 10000], afterActionMs: 7000, idleWatchSec: 15, minStepGapMs: 16_000, remarkWindowMs: 120_000, remarkMax: 1, remarkMinGapMs: 60_000, remarkMaxLines: 1, shareCooldownMs: 300_000 },
+}
 export interface SessionOpts {
   app: App
   driver: ScreenDriver & { onInterrupt?(fn: (why: string) => void): () => void }
@@ -75,6 +91,11 @@ export function createSession(o: SessionOpts) {
     })
   const jitter = (ms: number) => ms * (0.75 + Math.random() * 0.5)
   const check = () => { if (sig.aborted) throw new Stopped() }
+  const paceId = (): BrowsePace => {
+    const p = app.config.get().computer?.pace
+    return p === 'fast' || p === 'normal' || p === 'slow' ? p : 'normal'
+  }
+  const pace = () => BROWSE_PACE[paceId()]
   const save = () => o.save(a, { seen, tokens, calls })
   const elapsed = () => activeMs + (a.state === 'running' ? Date.now() - activeFrom : 0)
   const set = (p: Partial<Activity>) => {
@@ -156,7 +177,7 @@ export function createSession(o: SessionOpts) {
     return { role: 'user', content: parts }
   }
 
-  const system = () => systemPrompt({ persona: o.persona, user: o.user, kind: a.kind, goal: a.goal, site, width: last?.width ?? 1280, height: last?.height ?? 800, lang: o.lang })
+  const system = () => systemPrompt({ persona: o.persona, user: o.user, kind: a.kind, goal: a.goal, site, width: last?.width ?? 1280, height: last?.height ?? 800, lang: o.lang, pace: paceId() })
 
   function trim() {
     if (history.length > KEEP_STEPS) {
@@ -214,14 +235,16 @@ export function createSession(o: SessionOpts) {
   function remark(lines: string[], share: boolean) {
     if (!lines.length || o.quiet?.()) return
     const now = Date.now()
-    while (sayTimes.length && now - sayTimes[0] > 45_000 * scale) sayTimes.shift()
-    if (sayTimes.length >= 3) {
+    const pc = pace()
+    while (sayTimes.length && now - sayTimes[0] > pc.remarkWindowMs * scale) sayTimes.shift()
+    if (sayTimes.length >= pc.remarkMax || (pc.remarkMinGapMs > 0 && sayTimes.length && now - sayTimes[sayTimes.length - 1] < pc.remarkMinGapMs * scale)) {
       hints.push(tl('你刚刚连着说了好几句，先安静看一会儿。'))
       return
     }
-    const text = lines.join('\n//\n')
+    const clipped = lines.slice(0, pc.remarkMaxLines)
+    const text = clipped.join('\n//\n')
     let images: string[] = []
-    if (share && last && now - lastShareAt > 120_000 * scale) {
+    if (share && last && now - lastShareAt > pc.shareCooldownMs * scale) {
       try {
         images = [saveFile(app, last.jpeg, 'image/jpeg').id]
         lastShareAt = now
@@ -230,7 +253,7 @@ export function createSession(o: SessionOpts) {
       }
     }
     sayTimes.push(now)
-    a.remarks += lines.length
+    a.remarks += clipped.length
     save()
     sayQueue = sayQueue.then(async () => {
       if (!app.agent.say) return app.log('activity', 'agent.say 不存在，旁白没发出去')
@@ -353,9 +376,10 @@ export function createSession(o: SessionOpts) {
 
   /** After switching to a new item: a quick look and a second one a moment later, so she never judges from one frame. */
   async function firstLook(): Promise<Frame[]> {
-    await sleep(jitter(900))
+    const [t1, t2] = pace().firstLookMs
+    await sleep(jitter(t1))
     const a1 = await capture()
-    await sleep(jitter(2200))
+    await sleep(jitter(t2))
     const a2 = await capture()
     return diff(a1.thumb, a2.thumb) < 0.004 ? [a2] : [a1, a2]
   }
@@ -394,14 +418,24 @@ export function createSession(o: SessionOpts) {
     const initInfo = videoInfo(lastText)
     lastSig = initInfo.sig
     lastPos = initInfo.pos
+    let lastDecideAt = 0
     for (;;) {
       check()
       if (elapsed() >= o.limits.maxMs || calls >= o.limits.maxCalls) return 'limit'
+      const minGap = pace().minStepGapMs
+      if (minGap > 0 && lastDecideAt > 0 && !inbox.length) {
+        let leftMs = minGap - (Date.now() - lastDecideAt) / Math.max(scale, 0.0001)
+        while (leftMs > 0 && !inbox.length) {
+          await sleep(Math.min(leftMs, 1000))
+          leftMs = minGap - (Date.now() - lastDecideAt) / Math.max(scale, 0.0001)
+        }
+      }
       if (detectLogin(lastText)) {
         loginSteps++
         hints.push(loginSteps >= 4 ? tl('登录框一直关不掉的话就是要登录了。') : tl('页面上有登录提示，能关就关掉接着看。'))
       } else loginSteps = 0
       const d = await decide(frames)
+      lastDecideAt = Date.now()
       check()
       if (!d) {
         if (badInRow >= 3) throw new Error(tl('模型一直回得不对，先停下了'))
@@ -432,7 +466,7 @@ export function createSession(o: SessionOpts) {
       const results: string[] = []
       let collected: Frame[] = []
       let moved = false
-      const plan = d.actions.length ? d.actions : [{ type: 'watch', seconds: 4 } as Step]
+      const plan = d.actions.length ? d.actions : [{ type: 'watch', seconds: pace().idleWatchSec } as Step]
       for (const s of plan) {
         check()
         if (s.type === 'watch') {
@@ -445,7 +479,7 @@ export function createSession(o: SessionOpts) {
         results.push(r.replace(NOT, tl('没做：')))
         if (r.startsWith(NOT)) break
         if (s.type === 'next' || s.type === 'open' || s.type === 'back') moved = true
-        await sleep(jitter(s.type === 'type' ? 400 : 700))
+        await sleep(jitter(s.type === 'type' ? 400 : pace().afterActionMs))
       }
       if (results.length) hints.push(tl('刚才：{what}', { what: results.join(tl('；')) }))
       if (moved) frames = await firstLook()
