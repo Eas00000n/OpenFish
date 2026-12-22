@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../api.ts'
-import { convKey, sendMessage, sendRoom, setRoom, stopPet, stopRoom, toast, errText, useStore, profileOf } from '../store.ts'
+import { convKey, sendMessage, sendRoom, setPet, setRoom, stopPet, stopRoom, toast, errText, useStore, profileOf } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { GoMenu } from './Activity.tsx'
 import { Avatar } from './Avatar.tsx'
@@ -43,8 +43,10 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
   const key = convKey(target)
   const room = target.kind === 'room'
   const profile = useStore(s => room ? null : s.profile)
-  const replyTo = useStore(s => room ? s.roomState[target.id]?.replyTo ?? '' : '')
-  const replyMsg = useStore(s => replyTo ? s.roomState[target.id]?.messages.find(m => m.id === replyTo) : undefined)
+  const replyTo = useStore(s => room ? s.roomState[target.id]?.replyTo ?? '' : s.per[target.id]?.replyTo ?? '')
+  const replyRoomMsg = useStore(s => room && replyTo ? s.roomState[target.id]?.messages.find(m => m.id === replyTo) : undefined)
+  const replyPetMsg = useStore(s => !room && replyTo ? s.per[target.id]?.messages.find(m => m.id === replyTo) : undefined)
+  const clearReply = () => room ? setRoom(target.id, { replyTo: '' }) : setPet(target.id, { replyTo: '' })
   const [text, setText] = useState(() => drafts.get(key)?.text ?? '')
   const [pics, setPics] = useState<Pending[]>(() => drafts.get(key)?.pics ?? [])
   const [preparing, setPreparing] = useState(0)
@@ -191,7 +193,19 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
     else sendMessage(text, [], id)
   }
 
-  const replyName = replyMsg ? (replyMsg.from === 'user' ? t('你') : replyMsg.from === 'system' ? '' : petName(profileOf(replyMsg.from))) : ''
+  const hasReply = !!(replyRoomMsg || replyPetMsg)
+  const replyName = replyRoomMsg
+    ? (replyRoomMsg.from === 'user' ? t('你') : replyRoomMsg.from === 'system' ? '' : petName(profileOf(replyRoomMsg.from)))
+    : replyPetMsg
+      ? (replyPetMsg.role === 'user' ? t('你') : petName(profile))
+      : ''
+  const replyPreview = replyRoomMsg
+    ? (replyRoomMsg.text || (replyRoomMsg.sticker ? t('[表情]') : t('[图片]')))
+    : replyPetMsg
+      ? (replyPetMsg.care
+          ? (replyPetMsg.care.kind === 'gift' ? t('送她：{what}', { what: replyPetMsg.care.name }) : t('给她：{what}', { what: replyPetMsg.care.name }))
+          : (replyPetMsg.text || (replyPetMsg.sticker ? t('[表情]') : t('[图片]'))))
+      : ''
   const stop = () => void (room ? stopRoom(target.id) : stopPet())
   const toggleTray = () => {
     const next = !tray
@@ -237,11 +251,11 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
           ))}
         </ul>
       )}
-      {replyMsg && (
+      {hasReply && (
         <div className="reply-strip">
           <Icon name="reply" size={16} />
-          <span className="reply-strip-text"><b>{t('回复 {name}', { name: replyName })}</b><span>{replyMsg.text || (replyMsg.sticker ? t('[表情]') : t('[图片]'))}</span></span>
-          <button type="button" className="icon-btn" aria-label={t('不回复这条了')} onClick={() => setRoom(target.id, { replyTo: '' })}><Icon name="close" size={16} /></button>
+          <span className="reply-strip-text"><b>{t('回复 {name}', { name: replyName })}</b><span>{replyPreview}</span></span>
+          <button type="button" className="icon-btn" aria-label={t('不回复这条了')} onClick={clearReply}><Icon name="close" size={16} /></button>
         </div>
       )}
       {(pics.length > 0 || preparing > 0) && (
@@ -301,7 +315,7 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
               if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(found[mention!.i] ?? found[0]); return }
               if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMention(null); return }
             }
-            if (e.key === 'Escape' && replyTo) { setRoom(target.id, { replyTo: '' }); return }
+            if (e.key === 'Escape' && replyTo) { clearReply(); return }
             if (e.key !== 'Enter' || e.shiftKey) return
             if (coarsePointer()) return // on phones Enter makes a new line; the button sends
             e.preventDefault(); send()

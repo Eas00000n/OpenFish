@@ -75,7 +75,7 @@ export function createAgent(app: App): CoreAgent {
   let stalled = false // the last turn failed; what is left waits for the next message
 
   // ---- bubbles (what the chat UI shows) ----
-  const insBubble = app.db.prepare('INSERT INTO bubbles(id, role, text, images, sticker, ts, turn_id, proactive, client_id, consumed, thinking, activity_id, care, via) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+  const insBubble = app.db.prepare('INSERT INTO bubbles(id, role, text, images, sticker, ts, turn_id, proactive, client_id, consumed, thinking, activity_id, care, via, reply_to) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
   const toChat = (r: any): ChatMessage => {
     const m: ChatMessage = { id: r.id, role: r.role, text: r.text, images: JSON.parse(r.images || '[]'), ts: r.ts, turnId: r.turn_id ?? '' }
     if (r.sticker) m.sticker = r.sticker
@@ -85,11 +85,35 @@ export function createAgent(app: App): CoreAgent {
     if (r.activity_id) m.activityId = r.activity_id
     if (r.care) try { m.care = JSON.parse(r.care) } catch { /* a broken card stays a plain bubble */ }
     if (r.via) try { m.via = JSON.parse(r.via) } catch { /* unknown origin: shown as typed in the app */ }
+    if (r.reply_to) m.replyTo = r.reply_to
     return m
   }
   // For pet bubbles `consumed` = already part of the model context (0 only for activity remarks not yet recorded).
   const saveBubble = (m: ChatMessage, consumed: boolean) =>
-    insBubble.run(m.id, m.role, m.text, JSON.stringify(m.images), m.sticker ?? null, m.ts, m.turnId, m.proactive ? 1 : 0, m.clientId ?? null, consumed ? 1 : 0, m.thinking ?? null, m.activityId ?? null, m.care ? JSON.stringify(m.care) : null, m.via ? JSON.stringify(m.via) : null)
+    insBubble.run(m.id, m.role, m.text, JSON.stringify(m.images), m.sticker ?? null, m.ts, m.turnId, m.proactive ? 1 : 0, m.clientId ?? null, consumed ? 1 : 0, m.thinking ?? null, m.activityId ?? null, m.care ? JSON.stringify(m.care) : null, m.via ? JSON.stringify(m.via) : null, m.replyTo ?? null)
+  const selReply = app.db.prepare('SELECT role, text, sticker, images, care FROM bubbles WHERE id = ?')
+  const formatUserLines = (items: ChatMessage[]): string => items.map((m) => {
+    let line = m.text
+    if (m.replyTo) {
+      const ref = selReply.get(m.replyTo) as any
+      if (ref) {
+        let snippet = String(ref.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+        if (!snippet && ref.care) {
+          try { snippet = String(JSON.parse(ref.care)?.name ?? '').trim() } catch {}
+        }
+        if (!snippet && ref.sticker) snippet = '[表情]' // i18n-ok: text for the model
+        if (!snippet) {
+          try { if (JSON.parse(ref.images || '[]').length) snippet = '[图片]' } catch {} // i18n-ok: text for the model
+        }
+        if (snippet) {
+          const who = ref.role === 'pet' ? '你' : userName(app) // i18n-ok: text for the model
+          const prefix = `（回复 ${who}「${snippet}」）` // i18n-ok: text for the model
+          line = m.text ? `${prefix} ${m.text}` : prefix
+        }
+      }
+    }
+    return line
+  }).filter(Boolean).join('\n')
   const thinkingOf = (t: Turn) => t.thinking.map((x) => x.trim()).filter(Boolean).join('\n\n')
   /** The thinking grew after the first bubble was shown (tool steps): update it in place. */
   function updateThinking(t: Turn) {
@@ -153,7 +177,7 @@ export function createAgent(app: App): CoreAgent {
 
   // ---- building this turn's user message ----
   async function userMessage(items: ChatMessage[], turnId: string): Promise<AppendItem> {
-    const text = items.map((m) => m.text).filter(Boolean).join('\n')
+    const text = formatUserLines(items)
     const images = items.flatMap((m) => m.images)
     const note: string[] = []
     try {
@@ -212,7 +236,7 @@ export function createAgent(app: App): CoreAgent {
     }
     const turnId = randomUUID()
     app.db.prepare(`UPDATE bubbles SET turn_id = ?, consumed = 1 WHERE id IN (${items.map(() => '?').join(',')})`).run(turnId, ...items.map((m) => m.id))
-    const text = items.map((m) => m.text).filter(Boolean).join('\n')
+    const text = formatUserLines(items)
     const images = items.flatMap((m) => m.images)
     // i18n-ok: text for the model
     const body = text || (images.length ? '（发了图片）' : '')
@@ -554,7 +578,7 @@ export function createAgent(app: App): CoreAgent {
   // ---- public ----
   const agent: CoreAgent = {
     ctx,
-    send({ text, images, clientId, sticker, care, via }) {
+    send({ text, images, clientId, sticker, care, via, replyTo }) {
       const refs: ImageRef[] = []
       for (const id of images ?? []) {
         const f = fileInfo(app, id)
@@ -563,6 +587,8 @@ export function createAgent(app: App): CoreAgent {
       const m: ChatMessage = { id: randomUUID(), role: 'user', text: String(text ?? '').slice(0, 20_000), images: refs, ts: Date.now(), turnId: '' }
       if (clientId) m.clientId = clientId
       if (sticker) m.sticker = sticker
+      const refId = typeof replyTo === 'string' ? replyTo.trim().slice(0, 80) : ''
+      if (refId && app.db.prepare('SELECT 1 FROM bubbles WHERE id = ?').get(refId)) m.replyTo = refId
       if (care) {
         const d = care.delta ?? {}
         const delta = Object.fromEntries((['fullness', 'energy', 'closeness'] as const).filter((k) => Number.isFinite(d[k]) && d[k] !== 0).map((k) => [k, Math.round(d[k]!)]))

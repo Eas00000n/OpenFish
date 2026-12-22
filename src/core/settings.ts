@@ -183,7 +183,7 @@ const RULES: Record<string, [string, Record<string, [string, Check]>]> = {
     showThinking: [tk('显示「她在想什么」'), bool], language: [tk('语言'), oneOf(['system', 'zh-CN', 'zh-TW', 'en', 'ja'])],
   }],
   computer: [tk('电脑操作'), {
-    enabled: [tk('她自己的浏览器窗口'), bool], desktop: [tk('让她用你真正的屏幕'), bool], maxMinutes: [tk('每次最多用多久'), num(0, 1440, true)], selfStart: [tk('闲着的时候可以自己去刷'), bool],
+    enabled: [tk('她自己的浏览器窗口'), bool], desktop: [tk('让她用你真正的屏幕'), bool], maxMinutes: [tk('每次最多用多久'), num(0, 1440, true)], pace: [tk('浏览节奏'), oneOf(['fast', 'normal', 'slow'])], selfStart: [tk('闲着的时候可以自己去刷'), bool],
     allowAll: [tk('浏览时全部自动允许'), bool], browserSound: [tk('内置浏览器默认开启声音'), bool], browserHidden: [tk('在后台刷，不弹出她的浏览器窗口'), bool],
   }],
   server: [tk('手机配对'), {

@@ -57,11 +57,12 @@ export interface Config {
     thinking?: ThinkingLevel } // thinking for chat replies, default 'low'
   tools: { workspace: string; approval: 'ask' | 'auto'; disabled: string[]; searchProvider: string; searchKey: string; mcpServers?: McpServerConfig[] }
   ui: { fontScale: number; sound: boolean; notifications: boolean; theme: ThemeId; showThinking: boolean; language?: Lang | 'system' }
-  computer: { enabled: boolean; desktop: boolean; maxMinutes: number; selfStart?: boolean; allowAll?: boolean; browserSound?: boolean; browserHidden?: boolean } // her own browser window / also the real desktop / session limit (0 = unlimited) / may scroll Douyin by herself when idle / auto-allow browser actions (never payments/passwords) / browser audio on by default / keep her browser window hidden in the background (shown only when she needs you)
+  computer: { enabled: boolean; desktop: boolean; maxMinutes: number; pace?: BrowsePace; selfStart?: boolean; allowAll?: boolean; browserSound?: boolean; browserHidden?: boolean } // her own browser window / also the real desktop / session limit (0 = unlimited) / browse speed + remark pace / may scroll Douyin by herself when idle / auto-allow browser actions (never payments/passwords) / browser audio on by default / keep her browser window hidden in the background (shown only when she needs you)
   server: { port: number; lan: boolean }
   onboarded: boolean
   lang?: Lang; langChosen?: boolean; petProvider?: PetProvider | null // round 3, per pet: the language she speaks (set at hatch from the UI language); her own provider/model/thinking instead of the shared one
 }
+export type BrowsePace = 'fast' | 'normal' | 'slow'
 export interface PetProvider { id: string; model: string; thinking?: ThinkingLevel; profileId?: string } // the key stays the shared one of that provider or a named profile
 export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high'
 export type ThemeId = 'system' | 'light' | 'dark' | 'navy' // default 'system' (light or dark)
@@ -104,6 +105,7 @@ export interface ChatMessage {
   activityId?: string // a live remark made during an activity
   care?: CareRef // round 4: a user bubble that is food/a drink/a gift handed over from the chat (or a gift from the room); shown as a card, text is what the model reads
   via?: ChannelVia // chat apps: a user bubble that came from Telegram/QQ/WeChat (the page marks it). User bubbles only: her answers go back to where the user last wrote from
+  replyTo?: string // id of the bubble this message replies to (1:1 chat quote-reply)
 }
 /** A longer computer-use session. It runs in its own small context; only her remarks and a short summary enter the main chat. */
 export interface Activity {
@@ -387,7 +389,7 @@ export interface LifeApi {
 
 // ---------- agent ----------
 export interface AgentApi {
-  send(m: { text: string; images: string[]; clientId?: string; sticker?: string; care?: CareRef; via?: ChannelVia }): ChatMessage // returns at once; the reply comes over the bus. care: stored in bubbles.care (JSON), round 4; via: bubbles.via (JSON), chat apps
+  send(m: { text: string; images: string[]; clientId?: string; sticker?: string; care?: CareRef; via?: ChannelVia; replyTo?: string }): ChatMessage // returns at once; the reply comes over the bus. care: stored in bubbles.care (JSON), round 4; via: bubbles.via (JSON), chat apps; replyTo: quoted bubble id
   userTyping(active: boolean): void
   /** She speaks first. The instruction is a one-off note to the model, the result a normal pet message (or nothing if she says SKIP).
    *  While she is busy (a turn, messages waiting) nothing happens, unless wait: then she says it as soon as she is free (reminders). */
