@@ -328,8 +328,11 @@ export function createAgent(app: App): CoreAgent {
           const said = String(msg.content ?? '').trim()
           if (said && !proactive) await speak(t, said, false)
           t.phase = 'tools'
+          // Archive the current turn's user input and assistant tool_calls before executing tools,
+          // so tools inspecting rowsOfTurn (e.g. remember / forget_memory) see what the user just said.
+          archive([...unarchived, { msg, text: said, turnId: t.id }])
           const results = await runTools(t, msg.tool_calls)
-          archive([...unarchived, { msg, text: said, turnId: t.id }, ...results])
+          archive(results)
           if (pending.length && !proactive) {
             await waitSettled(t.stop.signal)
             if (pending.length) await takeInto()
