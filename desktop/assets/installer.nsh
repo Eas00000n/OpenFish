@@ -10,6 +10,19 @@
 ; (or the custom OPENFISH_HOME / pointer directory, which also co-locates shell-data); they stay, so installing again picks up where she was.
 ; Saved as UTF-8 with BOM so NSIS reads the Chinese / Japanese text right.
 
+; Crisp text in the wizard (all languages, installer and uninstaller). NSIS's own language files pick 宋体 (SimSun),
+; 新細明體 and ＭＳ Ｐゴシック at 9pt, which have blocky hinted/bitmap glyphs on today's Windows; and an installer without
+; a DPI-aware manifest is bitmap-stretched by Windows at 125%/150% scaling (发虚). Use the modern ClearType UI fonts
+; instead and declare the installer DPI-aware so it is drawn at native pixels on HiDPI displays.
+; (Windows 10+ has all four fonts; Electron 45 does not run on older Windows anyway.)
+; ManifestDPIAware and SetFont are compile-time installer attributes: keep them here, before electron-builder
+; includes MUI2 and the language files.
+ManifestDPIAware true
+SetFont /LANG=2052 "Microsoft YaHei UI" 9   ; zh_CN
+SetFont /LANG=1028 "Microsoft JhengHei UI" 9 ; zh_TW
+SetFont /LANG=1033 "Segoe UI" 9             ; en_US
+SetFont /LANG=1041 "Yu Gothic UI" 9          ; ja_JP
+
 !macro customUnInit
   ; Only when a person started the uninstaller (Settings > Apps, or the Start menu), not for an update or a silent /S run.
   ${GetParameters} $R0
