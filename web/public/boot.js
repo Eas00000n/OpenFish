@@ -7,6 +7,7 @@
   var theme = pref === 'system' ? (dark ? 'dark' : 'light') : pref
   if (theme !== 'light' && theme !== 'dark' && theme !== 'navy') theme = 'light'
   d.setAttribute('data-theme', theme)
+  if (/Windows/i.test(navigator.userAgent || '')) d.setAttribute('data-os', 'win')
   var fs = parseFloat(ls['openfish:fs'])
   if (fs >= 0.8 && fs <= 1.6) d.style.setProperty('--fs', String(fs))
   var bg = { light: '#ffffff', dark: '#171717', navy: '#071330' }[theme]
