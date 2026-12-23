@@ -211,7 +211,7 @@
   border: 1px solid var(--line);
   box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
   transition: border-color .18s var(--ease), box-shadow .18s var(--ease);
-  animation: feedCardIn .26s var(--ease) both;
+  animation: feedCardIn .26s var(--ease);
 }
 .moment-card:hover {
   border-color: var(--line-strong);
@@ -568,7 +568,7 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
   overflow: hidden;
   transition: border-color .18s var(--ease);
-  animation: feedCardIn .26s var(--ease) both;
+  animation: feedCardIn .26s var(--ease);
 }
 .diary-card::before {
   content: "";
@@ -609,7 +609,7 @@
 .diary-weekday {
   font-family: var(--font);
   font-weight: 500;
-  opacity: .85;
+  color: var(--text-2);
 }
 .diary-today-badge {
   display: inline-flex;

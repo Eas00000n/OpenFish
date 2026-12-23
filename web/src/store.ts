@@ -124,6 +124,8 @@ export function set(p: Partial<State> | ((s: State) => Partial<State>)) {
   state = mirror(next)
   if (state.tab !== tab) followTab(tab, state.tab)
   for (const f of subs) f()
+  // Coming back to the chat tab shows the open conversation: read it even if no new message event arrives.
+  if (state.tab === 'chat' && tab !== 'chat') readVisible()
 }
 /** Change one pet, whether or not it is on screen. */
 export function setPet(id: string, f: Partial<PetState> | ((p: PetState) => Partial<PetState>)) {
@@ -203,6 +205,23 @@ function markRead(v: NonNullable<View>) {
   const k = convKey(v)
   clearTimeout(readTimers.get(k))
   readTimers.set(k, setTimeout(() => { (v.kind === 'pet' ? api.readPet(v.id) : api.roomRead(v.id)).catch(() => {}) }, 400))
+}
+
+/** The owner can see this chat and it has unread messages: clear the badge and tell the server at once. */
+export function readVisible() {
+  const s = state
+  if (document.hidden || s.tab !== 'chat' || !s.view) return
+  const v = s.view
+  const cur = v.kind === 'pet' ? summaryOf(v.id) : s.rooms.find(r => r.id === v.id)
+  if (cur && cur.unread > 0) markRead(v)
+}
+
+let visibleHooked = false
+function hookVisibleRead() {
+  if (visibleHooked) return
+  visibleHooked = true
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) readVisible() })
+  if (typeof window !== 'undefined') window.addEventListener('focus', readVisible)
 }
 
 export function openPet(id: string) {
@@ -588,6 +607,7 @@ let retryMs = 1000
 let everConnected = false
 
 export function connect() {
+  hookVisibleRead()
   es?.close()
   es = createMobileEventSource('/api/events')
   es.onopen = () => {
@@ -654,9 +674,12 @@ const preview = (m: { text: string; images: ImageRef[]; sticker?: string }) => m
 function onEvent(e: WireEvent | AppEvent) {
   switch (e.type) {
     case 'pets': {
-      // the server's unread wins, except for the conversation on screen
+      // the server's unread wins, except for the conversation on screen (and make sure the server learns it was read)
       const v = state.view
-      set({ pets: e.pets.map(p => v?.kind === 'pet' && v.id === p.id && onScreen(v) ? { ...p, unread: 0 } : p) })
+      const active = v?.kind === 'pet' && onScreen(v) ? v : null
+      const activeUnread = active ? e.pets.find(p => p.id === active.id)?.unread ?? 0 : 0
+      set({ pets: e.pets.map(p => active && active.id === p.id ? { ...p, unread: 0 } : p) })
+      if (active && activeUnread > 0) markRead(active)
       for (const p of e.pets) if (p.status && state.per[p.id]) setPet(p.id, x => x.status === p.status ? {} : { status: p.status })
       // her avatar may follow her clothes (round 4): the list carries the new one
       for (const p of e.pets) { const pr = state.per[p.id]?.profile; if (pr && p.profile && pr.avatar !== p.profile.avatar) setProfile({ ...pr, avatar: p.profile.avatar }, p.id) }
@@ -664,7 +687,10 @@ function onEvent(e: WireEvent | AppEvent) {
     }
     case 'rooms': {
       const v = state.view
-      set({ rooms: e.rooms.map(r => v?.kind === 'room' && v.id === r.id && onScreen(v) ? { ...r, unread: 0 } : r) })
+      const active = v?.kind === 'room' && onScreen(v) ? v : null
+      const activeUnread = active ? e.rooms.find(r => r.id === active.id)?.unread ?? 0 : 0
+      set({ rooms: e.rooms.map(r => active && active.id === r.id ? { ...r, unread: 0 } : r) })
+      if (active && activeUnread > 0) markRead(active)
       return
     }
     case 'room_message': {
@@ -678,7 +704,7 @@ function onEvent(e: WireEvent | AppEvent) {
         const before = state.rooms.find(r => r.id === m.roomId)?.lastMessage
         if (!before || before.ts < m.ts) bumpLast({ kind: 'room', id: m.roomId }, { text: preview(m), ts: m.ts, from: m.from })
         incoming({ kind: 'room', id: m.roomId }, m.from, m)
-      }
+      } else if (known && m.from !== 'user' && m.from !== 'system' && onScreen({ kind: 'room', id: m.roomId })) markRead({ kind: 'room', id: m.roomId })
       return
     }
     case 'weather': set({ weather: e.weather }); return
@@ -703,6 +729,7 @@ function petEvent(id: string, e: AppEvent) {
       if (loaded) setPet(id, s => ({ messages: mergeMessages(s.messages, [m]), waiting: m.role === 'pet' ? 0 : s.waiting }))
       if (!known) bumpLast({ kind: 'pet', id }, { text: preview(m), ts: m.ts, role: m.role })
       if (m.role === 'pet' && !known && (m.text || m.sticker || m.images.length)) incoming({ kind: 'pet', id }, id, m)
+      else if (m.role === 'pet' && known && onScreen({ kind: 'pet', id })) markRead({ kind: 'pet', id })
       break
     }
     case 'typing': setPet(id, { typing: e.active }); break
@@ -823,12 +850,13 @@ function applySettingsPatch(id: string, patch: DeepPartial<Config>) {
 }
 
 // a pet that stopped typing without telling us (lost event) stops showing the dots after a minute
-setInterval(() => {
+const typingTimer = setInterval(() => {
   const now = Date.now()
   for (const [id, r] of Object.entries(state.roomState)) {
     if (Object.values(r.typing).some(ts => now - ts > 60_000))
       setRoom(id, s => ({ typing: Object.fromEntries(Object.entries(s.typing).filter(([, ts]) => now - ts <= 60_000)) }))
   }
 }, 10_000)
+;(typingTimer as { unref?: () => void }).unref?.()
 
 export { apiPet }

@@ -16,11 +16,14 @@ const known = (v: unknown): v is LangPref => v === 'system' || v === 'zh-CN' || 
 /** Browser languages in order of preference; the first one decides. */
 export const browserLang = (): Lang => resolveLang(navigator.languages?.[0] || navigator.language || 'en')
 
+// Latin/digits first (Segoe UI on Windows), then the CJK faces: fallback is per glyph, so a Chinese sentence
+// gets Segoe UI for "map"/"12:52" and Microsoft YaHei UI for the hanzi. Putting a CJK font first makes Windows
+// draw Latin with YaHei's poorly hinted Latin glyphs, which look blurry at UI sizes.
 const FONTS: Record<Lang, string> = {
-  'zh-CN': '-apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Segoe UI", sans-serif',
-  'zh-TW': '-apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans CJK TC", "Source Han Sans TC", "Segoe UI", sans-serif',
+  'zh-CN': '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Hiragino Sans GB", sans-serif',
+  'zh-TW': '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans CJK TC", "Source Han Sans TC", sans-serif',
   en: '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei UI", sans-serif',
-  ja: '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", "Source Han Sans JP", "Segoe UI", sans-serif',
+  ja: '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", "Source Han Sans JP", sans-serif',
 }
 
 let pref: LangPref = (() => { const v = store?.getItem(KEY); return known(v) ? v : 'system' })()
