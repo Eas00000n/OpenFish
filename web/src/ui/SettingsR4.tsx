@@ -149,6 +149,7 @@ export function WeatherSection({ name }: { name: string }) {
   const [searching, setSearching] = useState(false)
   const [locating, setLocating] = useState(false)
   const [locErr, setLocErr] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
   const [busy, setBusy] = useState(false)
   useEffect(() => { r4.weather().then(i => { setInfo(i); setErr('') }).catch(e => setErr(errText(e))) }, [])
   useEffect(() => { void refreshWardrobe(petId) }, [petId, info?.place?.lat, info?.place?.lon, info?.now?.at])
@@ -175,6 +176,17 @@ export function WeatherSection({ name }: { name: string }) {
     catch (e) { setLocErr(errText(e)) }
     setLocating(false)
   }
+  const refresh = async () => {
+    if (!info?.place || refreshing || busy) return
+    setRefreshing(true)
+    try {
+      const next = await r4.refreshWeather()
+      setInfo(next)
+      if (next.error) toast(next.error, 'error')
+      else toast(t('天气已更新'))
+    } catch (e) { toast(errText(e), 'error') }
+    setRefreshing(false)
+  }
 
   const now = info?.now
   const cur = wr?.current
@@ -186,7 +198,15 @@ export function WeatherSection({ name }: { name: string }) {
         <div className="wx-now" role="status">
           <span className="wx-emoji" aria-hidden="true">{now ? (now.cond === 'clear' && !now.isDay ? '🌙' : COND_EMOJI[now.cond]) : info.place ? '📡' : '📍'}</span>
           <div className="wx-body">
-            <span className="wx-place">{info.place ? placeName(info.place) : t('还没设地方')}</span>
+            <div className="wx-head">
+              <span className="wx-place">{info.place ? placeName(info.place) : t('还没设地方')}</span>
+              {info.place && (
+                <button type="button" className="btn small wx-refresh" disabled={refreshing || busy || locating} onClick={() => void refresh()} aria-label={t('刷新天气')}>
+                  {refreshing ? <span className="spinner" /> : <Icon name="retry" size={14} />}
+                  <span>{refreshing ? t('刷新中…') : t('刷新天气')}</span>
+                </button>
+              )}
+            </div>
             {now && <span className="wx-line">{t('现在{cond}，{temp}°C（体感 {feels}°C）', { cond: condName(now.cond), temp: deg(now.tempC), feels: deg(now.feelsC) })}</span>}
             {now && <span className="wx-line">{t('今天 {min}~{max}°C，{cond}', { min: deg(now.todayMinC), max: deg(now.todayMaxC), cond: condName(now.todayCond) })}</span>}
             {now && info.stale && <span className="wx-line bad">{t('这是{when}的天气，现在连不上天气服务，有网了会自己再查', { when: ago(now.at) })}</span>}

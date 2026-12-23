@@ -44,6 +44,8 @@ export const r4 = {
   setPlace: (place: Place | null) => req<WeatherInfo>('PUT', '/api/weather/place', { place }),
   /** Only when the user pressed 「定位我」: the server asks an IP lookup service once. */
   locate: () => req<WeatherInfo>('POST', '/api/weather/locate', {}),
+  /** Force a fresh forecast now (bypasses the 60 min cache and 30 min failure backoff). */
+  refreshWeather: () => req<WeatherInfo>('POST', '/api/weather/refresh', {}),
   // ---- her wardrobe (per pet) ----
   wardrobe: (pet?: string) => req<WardrobeState>('GET', pq('/api/wardrobe?lang=' + getLang(), pet)),
   /** pin: wear it every day (null = follow the weather again); wear: today only; avatarFollows: whale only. */
