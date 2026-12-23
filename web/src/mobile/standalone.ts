@@ -5793,6 +5793,9 @@ export async function standaloneFetch(urlStr: string, init?: RequestInit): Promi
     if (path === '/api/weather/locate' && method === 'POST') {
       return jsonResponse(await locateWeatherPlace())
     }
+    if (path === '/api/weather/refresh' && method === 'POST') {
+      return jsonResponse(await refreshStandaloneWeather(true))
+    }
     if (path === '/api/wardrobe' && method === 'GET') {
       const p = pet()
       const lang = resolveLang(q.get('lang') || uiLang())
