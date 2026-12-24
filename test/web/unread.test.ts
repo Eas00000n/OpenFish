@@ -114,3 +114,16 @@ test('switching back to the chat tab reads the open conversation', async () => {
   await sleep(500)
   assert.ok(calls.some(c => c.method === 'POST' && c.url === '/api/pets/main/read'))
 })
+
+test('sending a message in a chat that still has an unread badge clears it and marks it read on the server', async () => {
+  calls.length = 0
+  fakeDocument.hidden = false
+  store.set({ pets: [pet('main', 2), pet('p2', 3)], view: { kind: 'pet', id: 'main' }, tab: 'chat' })
+
+  store.sendMessage('刚看到', [])
+  assert.equal(unread('main'), 0, 'sending in the active chat clears its unread badge')
+  assert.equal(unread('p2'), 3, 'other chats keep their unread')
+
+  await sleep(500)
+  assert.ok(calls.some(c => c.method === 'POST' && c.url === '/api/pets/main/read'), 'the server is told the chat was read')
+})
