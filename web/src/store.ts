@@ -309,6 +309,7 @@ export function sendMessage(text: string, files: Blob[], sticker?: string) {
     images: files.map(f => ({ id: '', url: URL.createObjectURL(f) })),
   }
   setPet(id, s => ({ messages: [...s.messages, local], replyTo: '' }))
+  readVisible()
   void deliver(id, local)
 }
 
@@ -486,6 +487,7 @@ export function sendRoom(id: string, text: string, files: Blob[], sticker?: stri
     images: files.map(f => ({ id: '', url: URL.createObjectURL(f) })),
   }
   setRoom(id, s => ({ messages: [...s.messages, local], replyTo: '' }))
+  readVisible()
   void deliverRoom(local)
 }
 export function retryRoom(id: string, clientId: string) {

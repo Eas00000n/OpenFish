@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, resolveAssetUrl, type PetProfile } from '../api.ts'
-import { addCustomSticker, convKey, deleteCustomSticker, errText, profileOf, renameCustomSticker, sendMessage, sendRoom, setPet, setRoom, stopPet, stopRoom, toast, useStore } from '../store.ts'
+import { addCustomSticker, convKey, deleteCustomSticker, errText, profileOf, readVisible, renameCustomSticker, sendMessage, sendRoom, setPet, setRoom, stopPet, stopRoom, toast, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
 import { GoMenu } from './Activity.tsx'
 import { Avatar } from './Avatar.tsx'
@@ -221,7 +221,7 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
   }
 
   return (
-    <div className="composer-wrap">
+    <div className="composer-wrap" onMouseDown={readVisible}>
       {go && !room && <GoMenu onClose={() => setGo(false)} />}
       {feed && !room && (
         <div className="popover care-pop" role="dialog" aria-label={t('喂她')}>
@@ -289,7 +289,8 @@ export function Composer({ target, busy, dropped, onDroppedTaken, members, name 
           onChange={e => { setText(e.target.value); signalTyping(e.target.value.length > 0); lookForMention(e.target) }}
           onSelect={e => { if (mention) lookForMention(e.currentTarget) }}
           onBlur={() => { signalTyping(false); setMention(null) }}
-          onFocus={closeAll}
+          onFocus={() => { closeAll(); readVisible() }}
+          onClick={readVisible}
           onPaste={e => {
             const files = [...e.clipboardData.files]
             if (files.some(f => f.type.startsWith('image/') || isVideoFile(f))) { e.preventDefault(); void addFiles(files) }
