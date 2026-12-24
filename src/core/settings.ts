@@ -50,9 +50,21 @@ const key: Check = (v, l) => {
   if (typeof v !== 'string') throw new SettingsError(t('「{label}」要是一段文字', { label: t(l) }))
   return v.trim()
 }
-const list: Check = (v, l) => {
-  if (!Array.isArray(v) || v.length > 200 || !v.every((x) => typeof x === 'string')) throw new SettingsError(t('「{label}」格式不对', { label: t(l) }))
-  return v
+const toolNames: Check = (v, l) => {
+  if (!Array.isArray(v) || v.length > 50) throw new SettingsError(t('「{label}」格式不对', { label: t(l) }))
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const x of v) {
+    if (typeof x !== 'string') throw new SettingsError(t('「{label}」格式不对', { label: t(l) }))
+    const s = x.trim()
+    if (!s) continue
+    if (s.length > 80) throw new SettingsError(t('「{label}」格式不对', { label: t(l) }))
+    if (!seen.has(s)) {
+      seen.add(s)
+      out.push(s)
+    }
+  }
+  return out
 }
 const CLEAR_KEY = '\0CLEAR'
 const headersCheck: Check = (v, l) => {
@@ -174,7 +186,7 @@ const RULES: Record<string, [string, Record<string, [string, Check]>]> = {
     proactive: [tk('主动找你'), oneOf(['off', 'low', 'normal', 'high'])], respectSleep: [tk('到点就睡觉'), bool], thinking: [tk('思考强度'), oneOf(['off', 'low', 'medium', 'high'])],
   }],
   tools: [tk('让她干活'), {
-    workspace: [tk('工作文件夹'), text(1000)], approval: [tk('动你电脑上的东西之前'), oneOf(['ask', 'auto'])], disabled: [tk('关掉的工具'), list],
+    workspace: [tk('工作文件夹'), text(1000)], approval: [tk('动你电脑上的东西之前'), oneOf(['ask', 'auto'])], disabled: [tk('关掉的工具'), toolNames],
     searchProvider: [tk('搜索服务'), oneOf(['auto', 'tavily', 'brave', 'bocha'])], searchKey: [tk('搜索服务的 key'), key],
     mcpServers: [tk('MCP 服务'), mcpServersCheck],
   }],

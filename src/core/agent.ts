@@ -7,6 +7,8 @@ import { fileInfo } from './files.ts'
 import { t } from '../i18n/index.ts'
 
 const MAX_STEPS = 12
+const MAX_DUPLICATE_CALLS = 2
+const MAX_DENIALS = 2
 const APPROVAL_TIMEOUT = 5 * 60_000
 const TOOL_TEXT_LIMIT = 20_000
 const TYPING_TTL = 6000
@@ -24,6 +26,30 @@ interface Turn {
   proactive: boolean
   thinking: string[] // raw reasoning of each model call in this turn, for display only
   firstBubble: ChatMessage | null
+}
+
+interface TurnBreaker {
+  callCounts: Map<string, number>
+  deniedNames: Set<string>
+  deniedSigs: Set<string>
+  deniedTotal: number
+  tripped: boolean
+}
+
+function stableJson(v: unknown): string {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v)
+  if (Array.isArray(v)) return '[' + v.map(stableJson).join(',') + ']'
+  const entries = Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  return '{' + entries.map(([k, val]) => JSON.stringify(k) + ':' + stableJson(val)).join(',') + '}'
+}
+function toolSignature(name: string, rawArgs: string): string {
+  const trimmed = rawArgs.trim()
+  if (!trimmed) return `${name}\0{}`
+  try {
+    return `${name}\0${stableJson(JSON.parse(trimmed))}`
+  } catch {
+    return `${name}\0${trimmed}`
+  }
 }
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -260,6 +286,8 @@ export function createAgent(app: App): CoreAgent {
     let unarchived: AppendItem[] = []
     let archivedSome = false
     let overflowRetried = false
+    let forceNoTools = false
+    const breaker: TurnBreaker = { callCounts: new Map(), deniedNames: new Set(), deniedSigs: new Set(), deniedTotal: 0, tripped: false }
     const takeInto = async () => {
       const items = takePending()
       held.push(...items)
@@ -286,6 +314,7 @@ export function createAgent(app: App): CoreAgent {
         if (t.stop.signal.aborted) return finishStopped(t, unarchived)
         const working = unarchived.map((u) => u.msg)
         if (ctx.tokens(working).total > budget(app)) await tryCompact('emergency')
+        const noTools = forceNoTools || step >= MAX_STEPS - 1
         t.phase = 'thinking'
         t.call = new AbortController()
         const onStop = () => t.call?.abort()
@@ -293,7 +322,7 @@ export function createAgent(app: App): CoreAgent {
         app.bus.emit({ type: 'typing', active: true })
         let res
         try {
-          res = await llm.chat(ctx.request(working, { signal: t.call.signal, toolChoice: step >= MAX_STEPS - 1 ? 'none' : undefined }))
+          res = await llm.chat(ctx.request(working, { signal: t.call.signal, ...(noTools ? { tools: [], toolChoice: 'none' } : {}) }))
         } catch (e) {
           app.bus.emit({ type: 'typing', active: false })
           if (t.stop.signal.aborted) return finishStopped(t, unarchived)
@@ -325,14 +354,46 @@ export function createAgent(app: App): CoreAgent {
         const msg = res.message
         if (typeof res.thinking === 'string') t.thinking.push(res.thinking)
         if (msg.tool_calls?.length) {
+          if (noTools) {
+            // Hard ceiling: never run tools when tools were disabled (e.g. provider ignored toolChoice/omitted tools).
+            app.log('agent', `模型在禁用工具后仍返回了 ${msg.tool_calls.length} 个工具调用，强制结束本回合`)
+            app.bus.emit({ type: 'typing', active: false })
+            const raw = String(msg.content ?? '').trim()
+            if (proactive && (!raw || isSkip(raw) || t.newInput || pending.length)) {
+              if (unarchived.length) ctx.repair()
+              return []
+            }
+            if (raw) {
+              const out = await speak(t, raw, !!proactive)
+              updateThinking(t)
+              const cleanMsg: LlmMessage = {
+                role: 'assistant',
+                content: out.all ? raw : out.raw,
+                ...(typeof msg.reasoning_content === 'string' ? { reasoning_content: msg.reasoning_content } : {}),
+              }
+              archive([...unarchived, { msg: cleanMsg, text: out.raw, turnId: t.id }])
+              try {
+                app.memory.afterTurn(t.id)
+              } catch (e) {
+                app.log('agent', 'afterTurn 出错', e)
+              }
+              app.bus.emit({ type: 'context', context: ctx.stats() })
+              return out.sent
+            }
+            // i18n-ok: text for the model
+            archive([...unarchived, { hidden: true, msg: { role: 'assistant', content: '（工具调用已达上限，这次没有继续执行）' }, text: '', turnId: t.id }])
+            app.bus.emit({ type: 'context', context: ctx.stats() })
+            return []
+          }
           const said = String(msg.content ?? '').trim()
           if (said && !proactive) await speak(t, said, false)
           t.phase = 'tools'
           // Archive the current turn's user input and assistant tool_calls before executing tools,
           // so tools inspecting rowsOfTurn (e.g. remember / forget_memory) see what the user just said.
           archive([...unarchived, { msg, text: said, turnId: t.id }])
-          const results = await runTools(t, msg.tool_calls)
+          const results = await runTools(t, msg.tool_calls, breaker)
           archive(results)
+          if (breaker.tripped) forceNoTools = true
           if (pending.length && !proactive) {
             await waitSettled(t.stop.signal)
             if (pending.length) await takeInto()
@@ -415,15 +476,38 @@ export function createAgent(app: App): CoreAgent {
   }
 
   // ---- tools ----
-  async function runTools(tn: Turn, calls: NonNullable<LlmMessage['tool_calls']>): Promise<AppendItem[]> {
+  async function runTools(tn: Turn, calls: NonNullable<LlmMessage['tool_calls']>, breaker: TurnBreaker): Promise<AppendItem[]> {
     const conf = app.config.get().tools
+    const plan = calls.map((c) => {
+      const name = c.function.name
+      const sig = toolSignature(name, c.function.arguments)
+      if (breaker.deniedSigs.has(sig) || breaker.deniedNames.has(name) || breaker.deniedTotal >= MAX_DENIALS) {
+        breaker.tripped = true
+        return { c, sig, blocked: 'denied' as const }
+      }
+      const count = breaker.callCounts.get(sig) ?? 0
+      if (count >= MAX_DUPLICATE_CALLS) {
+        breaker.tripped = true
+        return { c, sig, blocked: 'duplicate' as const }
+      }
+      breaker.callCounts.set(sig, count + 1)
+      return { c, sig, blocked: null }
+    })
     return Promise.all(
-      calls.map(async (c): Promise<AppendItem> => {
+      plan.map(async ({ c, sig, blocked }): Promise<AppendItem> => {
         const reply = (text: string, images: string[] = []): AppendItem => {
           // i18n-ok: text for the model
           if (text.length > TOOL_TEXT_LIMIT) text = text.slice(0, TOOL_TEXT_LIMIT) + `\n……（太长了，后面 ${text.length - TOOL_TEXT_LIMIT} 个字省略）`
           const content: string | LlmPart[] = images.length ? [{ type: 'text', text }, ...images.map((id): LlmPart => ({ type: 'image_url', image_url: { url: `/files/${id}` } }))] : text
           return { turnId: tn.id, text, msg: { role: 'tool', tool_call_id: c.id, content } }
+        }
+        if (blocked === 'denied') {
+          // i18n-ok: text for the model
+          return reply('对方已经拒绝了这个操作，不要再重试，直接回应对方即可。')
+        }
+        if (blocked === 'duplicate') {
+          // i18n-ok: text for the model
+          return reply(`已停止重复调用相同工具（${c.function.name}），请不要再重试，直接用文字回复对方。`)
         }
         const tool = app.tools.get(c.function.name)
         // i18n-ok: text for the model
@@ -453,6 +537,11 @@ export function createAgent(app: App): CoreAgent {
             return reply('主人还没回答，程序就关掉了，这个操作没有执行（主人没有拒绝，只是没来得及回答）。')
           }
           if (d === 'deny') {
+            if (!tn.stop.signal.aborted) {
+              breaker.deniedNames.add(tool.name)
+              breaker.deniedSigs.add(sig)
+              breaker.deniedTotal++
+            }
             end('denied', t('主人没同意'))
             // i18n-ok: text for the model
             return reply('主人没有同意（或者太久没回应），这个操作没有执行。')

@@ -195,7 +195,7 @@ export function createContext(app: App) {
     /** Full chat request: frozen prefix + archived messages + this turn's unarchived messages. */
     request(extra: LlmMessage[], o: Partial<CoreLlmRequest> = {}): CoreLlmRequest {
       const s = ctx.segment()
-      const tools = ctx.tools()
+      const tools = o.tools !== undefined ? o.tools : ctx.tools()
       return {
         purpose: 'chat',
         thinking: app.config.get().human.thinking ?? 'low',

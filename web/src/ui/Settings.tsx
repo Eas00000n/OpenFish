@@ -679,6 +679,16 @@ function ToolsSection({ config }: { config: Config }) {
           </label>
         </div>
       </fieldset>
+      <Toggle
+        label={t('允许执行终端指令')}
+        checked={!(tc.disabled ?? []).includes('run_command')}
+        onChange={v => {
+          const cur = tc.disabled ?? []
+          const next = v ? cur.filter(x => x !== 'run_command') : [...new Set([...cur, 'run_command'])]
+          void save({ tools: { disabled: next } }, true)
+        }}
+        desc={t('默认开启。关闭后她不能运行命令行/终端指令，但不影响读写文件、联网搜索和记事。')}
+      />
       <label className="field">
         <span className="field-label">{t('搜索服务的 key')}<small>{t('可以不填')}</small></span>
         <div className="inline-input">

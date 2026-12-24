@@ -365,10 +365,20 @@ export function createLlm(app: LlmApp): CoreLlm {
       const t = anthropicBlocks(r.messages[i].content, false).map((b) => b.text ?? '').join('')
       if (t) system.push({ type: 'text', text: t })
     }
+    const hasTools = !!r.tools?.length
     for (; i < r.messages.length; i++) {
       const m = r.messages[i]
       if (m.role === 'tool') {
         const blocks = anthropicBlocks(m.content, p.vision)
+        if (!hasTools) {
+          // Anthropic rejects tool_result blocks when `tools` is omitted; forward as plain user content.
+          // i18n-ok: text for the model
+          const fallback = blocks.length ? blocks : [{ type: 'text', text: '（空）' }]
+          const last = msgs[msgs.length - 1]
+          if (last?.role === 'user') last.content.push(...fallback)
+          else msgs.push({ role: 'user', content: fallback })
+          continue
+        }
         // i18n-ok: text for the model
         const res = { type: 'tool_result', tool_use_id: m.tool_call_id, content: blocks.length ? blocks : [{ type: 'text', text: '（空）' }] }
         const last = msgs[msgs.length - 1]
@@ -379,16 +389,18 @@ export function createLlm(app: LlmApp): CoreLlm {
         const state = m.provider_state?.by.startsWith('anthropic:') ? (m.provider_state.data as { content?: any[] }) : null
         const text = typeof m.content === 'string' ? m.content : ''
         // signed thinking goes back byte for byte, but only if the visible part was not cut afterwards
-        const same = !!state?.content && state.content.filter((b) => b.type === 'text').map((b) => b.text).join('') === text
+        const same = hasTools && !!state?.content && state.content.filter((b) => b.type === 'text').map((b) => b.text).join('') === text
         if (same) msgs.push({ role: 'assistant', content: state!.content! })
         else {
           const content: any[] = text ? [{ type: 'text', text }] : []
-          for (const c of m.tool_calls ?? []) {
-            let input: unknown = {}
-            try {
-              input = c.function.arguments.trim() ? JSON.parse(c.function.arguments) : {}
-            } catch {}
-            content.push({ type: 'tool_use', id: c.id, name: c.function.name, input })
+          if (hasTools) {
+            for (const c of m.tool_calls ?? []) {
+              let input: unknown = {}
+              try {
+                input = c.function.arguments.trim() ? JSON.parse(c.function.arguments) : {}
+              } catch {}
+              content.push({ type: 'tool_use', id: c.id, name: c.function.name, input })
+            }
           }
           msgs.push({ role: 'assistant', content: content.length ? content : [{ type: 'text', text: '……' }] })
         }
