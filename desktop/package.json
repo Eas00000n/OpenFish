@@ -2,7 +2,7 @@
   "name": "openfish-desktop",
   "desktopName": "openfish-desktop.desktop",
   "productName": "OpenFish",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "description": "OpenFish 桌面版",
