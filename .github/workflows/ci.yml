@@ -32,6 +32,9 @@ jobs:
       - name: Install desktop dependencies
         run: npm ci --prefix desktop --ignore-scripts
 
+      - name: Install ffmpeg for media/video tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Typecheck (core)
         run: npm run typecheck
 

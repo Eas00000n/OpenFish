@@ -14,9 +14,20 @@ import { makeApp } from './helpers.ts'
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 const BIG_PNG = Buffer.concat([PNG, Buffer.alloc(3500)])
 
+function hasFfmpeg(): boolean {
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore', windowsHide: true })
+    return true
+  } catch {
+    return false
+  }
+}
+
+const ffmpegAvailable = hasFfmpeg()
+
 let server: http.Server
 let base = ''
-let audioFixture: Buffer
+let audioFixture: Buffer = Buffer.alloc(0)
 let fixtureDir = ''
 let t: ReturnType<typeof makeApp>
 
@@ -35,10 +46,12 @@ function resetHits() {
 before(async () => {
   t = makeApp()
   netPolicy.allow.add('127.0.0.1')
-  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfish-bili-fix-'))
-  const m4aPath = path.join(fixtureDir, 'sine.m4a')
-  execFileSync('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:a', 'aac', '-b:a', '32k', m4aPath])
-  audioFixture = fs.readFileSync(m4aPath)
+  if (ffmpegAvailable) {
+    fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfish-bili-fix-'))
+    const m4aPath = path.join(fixtureDir, 'sine.m4a')
+    execFileSync('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:a', 'aac', '-b:a', '32k', m4aPath])
+    audioFixture = fs.readFileSync(m4aPath)
+  }
 
   server = http.createServer((req, res) => {
     const u = new URL(req.url ?? '/', base)
@@ -189,7 +202,7 @@ test('pickLowestAudioUrl sorts DASH tracks by bandwidth ascending and falls back
   )
 })
 
-test('fetchBilibiliVideo analyzes lowest-bandwidth DASH audio via Gemini inline_data', async () => {
+test('fetchBilibiliVideo analyzes lowest-bandwidth DASH audio via Gemini inline_data', { skip: !ffmpegAvailable && 'ffmpeg not installed' }, async () => {
   resetHits()
   const prev = structuredClone(t.app.config.get().provider)
   try {
@@ -226,7 +239,7 @@ test('fetchBilibiliVideo analyzes lowest-bandwidth DASH audio via Gemini inline_
   }
 })
 
-test('fetchBilibiliVideo uses OpenAI-compatible input_audio when provider is openai audio model', async () => {
+test('fetchBilibiliVideo uses OpenAI-compatible input_audio when provider is openai audio model', { skip: !ffmpegAvailable && 'ffmpeg not installed' }, async () => {
   resetHits()
   const prev = structuredClone(t.app.config.get().provider)
   try {
