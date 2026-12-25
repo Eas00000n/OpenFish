@@ -13,6 +13,8 @@ const BIG_PNG = Buffer.concat([PNG, Buffer.alloc(3500)])
 let server: http.Server
 let base = ''
 let mode: '429' | '200' = '429'
+let geminiMode: 'ok' | '500' = 'ok'
+let geminiRequests: { path: string; apiKey: string | string[] | undefined; body: any }[] = []
 let t: ReturnType<typeof makeApp>
 
 before(async () => {
@@ -20,6 +22,32 @@ before(async () => {
   netPolicy.allow.add('127.0.0.1')
   server = http.createServer((req, res) => {
     const u = new URL(req.url ?? '/', base)
+    if (u.pathname.startsWith('/v1beta/models/') && u.pathname.endsWith(':generateContent')) {
+      const chunks: Buffer[] = []
+      req.on('data', (c) => chunks.push(c))
+      req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+        geminiRequests.push({ path: u.pathname, apiKey: req.headers['x-goog-api-key'], body })
+        if (geminiMode === '500') {
+          res.writeHead(500, { 'content-type': 'application/json' })
+          return res.end(JSON.stringify({ error: { message: 'boom' } }))
+        }
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        return res.end(JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { thought: true, text: 'internal reasoning' },
+                  { text: '温柔的钢琴独奏，节奏舒缓，画面为静态动画封面。' },
+                ],
+              },
+            },
+          ],
+        }))
+      })
+      return
+    }
     if (u.pathname === '/oembed') {
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
       return res.end(JSON.stringify({
@@ -153,4 +181,124 @@ test('webFetchTool returns non-null safe response for YouTube URLs', () => {
   const tool = webFetchTool(t.app)
   assert.match(tool.description, /YouTube/)
   assert.equal(tool.label({ url: 'https://www.youtube.com/watch?v=vcUQorDqZ68' }), '看网页：youtube.com')
+})
+
+test('fetchYouTubeVideo calls Gemini generateContent with file_data and start_offset when Gemini is active', async () => {
+  mode = '429'
+  geminiMode = 'ok'
+  geminiRequests = []
+  const prev = structuredClone(t.app.config.get().provider)
+  try {
+    t.app.config.patch({
+      provider: {
+        ...prev,
+        id: 'gemini',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+        apiKey: 'test-yt-gemini-key',
+        model: 'models/gemini-4-helium',
+        activeProfile: undefined,
+        profiles: [],
+      },
+    })
+    const res = await fetchYouTubeVideo(t.app, 'https://www.youtube.com/watch?v=vcUQorDqZ68&t=30', {
+      includeMedia: true,
+      oembedEndpoints: [`${base}/oembed`],
+      watchBase: base,
+      thumbBase: `${base}/thumb`,
+      geminiBaseUrl: `${base}/v1beta`,
+    })
+    assert.ok(res)
+    assert.equal(geminiRequests.length, 1)
+    assert.equal(geminiRequests[0].path, '/v1beta/models/gemini-4-helium:generateContent')
+    assert.equal(geminiRequests[0].apiKey, 'test-yt-gemini-key')
+    const part0 = geminiRequests[0].body.contents[0].parts[0]
+    assert.equal(part0.file_data.file_uri, 'https://www.youtube.com/watch?v=vcUQorDqZ68')
+    assert.equal(part0.video_metadata.start_offset, '30s')
+    assert.equal(part0.video_metadata.end_offset, '270s')
+    assert.equal(part0.video_metadata.fps, 0.5)
+    assert.match(res.text, /音画感知（0:30–4:30，截取片段）：/)
+    assert.match(res.text, /温柔的钢琴独奏/)
+    assert.doesNotMatch(res.text, /internal reasoning/)
+    assert.match(res.text, /实际听过音频并看过该视频片段/)
+  } finally {
+    t.app.config.patch({ provider: prev })
+  }
+})
+
+test('fetchYouTubeVideo honors activeProfile and falls back cleanly on Gemini failure or non-Gemini provider', async () => {
+  mode = '429'
+  geminiRequests = []
+  const prev = structuredClone(t.app.config.get().provider)
+  try {
+    // 1. activeProfile pointing to Gemini profile triggers Gemini even when top-level provider is deepseek.
+    geminiMode = 'ok'
+    t.app.config.patch({
+      provider: {
+        ...prev,
+        id: 'deepseek',
+        baseUrl: 'https://api.deepseek.com',
+        apiKey: 'test-ds-key',
+        model: 'models/gemini-4-helium',
+        activeProfile: 'gem-prof',
+        profiles: [
+          {
+            id: 'gem-prof',
+            name: 'Gemini',
+            providerId: 'gemini',
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+            apiKey: 'profile-gemini-key',
+          },
+        ],
+      },
+    })
+    const profRes = await fetchYouTubeVideo(t.app, 'https://www.youtube.com/watch?v=vcUQorDqZ68', {
+      includeMedia: false,
+      oembedEndpoints: [`${base}/oembed`],
+      watchBase: base,
+      thumbBase: `${base}/thumb`,
+      geminiBaseUrl: `${base}/v1beta`,
+    })
+    assert.ok(profRes)
+    assert.equal(geminiRequests.length, 1)
+    assert.equal(geminiRequests[0].apiKey, 'profile-gemini-key')
+    assert.match(profRes.text, /实际听过音频并看过该视频片段/)
+
+    // 2. Gemini 500 falls back cleanly to oEmbed note.
+    geminiMode = '500'
+    const failRes = await fetchYouTubeVideo(t.app, 'https://www.youtube.com/watch?v=vcUQorDqZ68', {
+      includeMedia: false,
+      oembedEndpoints: [`${base}/oembed`],
+      watchBase: base,
+      thumbBase: `${base}/thumb`,
+      geminiBaseUrl: `${base}/v1beta`,
+    })
+    assert.ok(failRes)
+    assert.equal(geminiRequests.length, 2)
+    assert.match(failRes.text, /没有简介、字幕或音频/)
+
+    // 3. Non-Gemini provider skips Gemini call altogether.
+    t.app.config.patch({
+      provider: {
+        ...prev,
+        id: 'deepseek',
+        baseUrl: 'https://api.deepseek.com',
+        apiKey: 'test-ds-key',
+        model: 'deepseek-flash',
+        activeProfile: undefined,
+        profiles: [],
+      },
+    })
+    const dsRes = await fetchYouTubeVideo(t.app, 'https://www.youtube.com/watch?v=vcUQorDqZ68', {
+      includeMedia: false,
+      oembedEndpoints: [`${base}/oembed`],
+      watchBase: base,
+      thumbBase: `${base}/thumb`,
+      geminiBaseUrl: `${base}/v1beta`,
+    })
+    assert.ok(dsRes)
+    assert.equal(geminiRequests.length, 2)
+    assert.match(dsRes.text, /没有简介、字幕或音频/)
+  } finally {
+    t.app.config.patch({ provider: prev })
+  }
 })

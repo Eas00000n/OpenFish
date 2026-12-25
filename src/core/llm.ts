@@ -172,6 +172,28 @@ export function resolveTarget(c: Config['provider'], b: any): Target {
   return { providerId, baseUrl, apiKey, ...(headers ? { headers } : {}), ...(profileId ? { profileId } : {}) }
 }
 
+export interface ActiveProviderTarget {
+  providerId: string
+  baseUrl: string
+  apiKey: string
+  headers?: Record<string, string>
+  model: string
+}
+
+/** Resolves the active non-utility provider target matching createLlm's resolution rules (without leaking keys across hosts). */
+export function resolveActiveProvider(c: Config['provider'], model?: string): ActiveProviderTarget {
+  const prof = c.activeProfile ? c.profiles?.find((x) => x.id === c.activeProfile) : undefined
+  if (prof) {
+    const providerId = isProviderId(prof.providerId) ? prof.providerId : 'custom'
+    const baseUrl = prof.baseUrl || presetOf(providerId)?.baseUrl || c.baseUrl
+    const apiKey = prof.apiKey || c.keys?.[keySlot(providerId, baseUrl)] || (providerId === c.id && baseUrl === c.baseUrl ? c.apiKey : '')
+    const headers = mergePresetHeaders(providerId, prof.headers ?? (providerId === c.id && sameOrigin(baseUrl, c.baseUrl) ? c.headers : undefined))
+    return { providerId, baseUrl, apiKey, ...(headers ? { headers } : {}), model: model ?? c.model }
+  }
+  const headers = mergePresetHeaders(c.id, c.headers)
+  return { providerId: c.id, baseUrl: c.baseUrl, apiKey: c.apiKey, ...(headers ? { headers } : {}), model: model ?? c.model }
+}
+
 // ---- DSML leaked tool-call recovery (DeepSeek / OpenAI-compatible gateways) ----
 const DSML_MARK = '[\\uFF5C|]{1,2}\\s*DSML\\s*[\\uFF5C|]{1,2}'
 export const DSML_TAG_RE = new RegExp(`</?${DSML_MARK}`)

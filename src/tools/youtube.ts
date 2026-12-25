@@ -3,6 +3,7 @@ import { saveFile } from '../core/files.ts'
 import type { App } from '../types.ts'
 import { isBotWall, request } from './net.ts'
 import { decodeEntities, short, stripTags } from './util.ts'
+import { analyzeYouTubeMedia, formatClipTime, parseTimeSeconds } from './media-audio.ts'
 
 const YT_HOSTS = new Set([
   'youtube.com',
@@ -42,10 +43,12 @@ export interface YouTubePlayerMetadata {
 
 export interface YouTubeFetchOptions {
   includeMedia?: boolean
+  mediaAnalysis?: boolean
   signal?: AbortSignal
   oembedEndpoints?: string[]
   watchBase?: string
   thumbBase?: string
+  geminiBaseUrl?: string
 }
 
 export interface YouTubeFetchResult {
@@ -342,7 +345,6 @@ export async function fetchYouTubeVideo(app: App, rawUrl: string, opts: YouTubeF
   const title = meta.title ?? oembed?.title
   const author = meta.author ?? oembed?.authorName
   const description = meta.description
-  if (!title && !description) return null
 
   let captionText = ''
   if (meta.captionUrl && !opts.signal?.aborted) {
@@ -354,12 +356,29 @@ export async function fetchYouTubeVideo(app: App, rawUrl: string, opts: YouTubeF
     }
   }
 
+  let startSeconds: number | undefined
+  try {
+    const sp = new URL(parsed.url).searchParams
+    startSeconds = parseTimeSeconds(sp.get('t') ?? sp.get('start'))
+  } catch {}
+
+  const [thumbId, media] = await Promise.all([
+    opts.includeMedia ? saveThumbnail(app, parsed.id, oembed?.thumbnailUrl, opts.signal, opts.thumbBase) : Promise.resolve(null),
+    opts.mediaAnalysis !== false && !opts.signal?.aborted
+      ? analyzeYouTubeMedia(app, parsed.canonicalUrl, {
+          signal: opts.signal,
+          startSeconds,
+          durationSeconds: meta.lengthSeconds,
+          contextHint: title,
+          geminiBaseUrl: opts.geminiBaseUrl,
+        })
+      : Promise.resolve(null),
+  ])
+
+  if (!title && !description && !media) return null
+
   const images: string[] = []
-  let thumbId: string | null = null
-  if (opts.includeMedia) {
-    thumbId = await saveThumbnail(app, parsed.id, oembed?.thumbnailUrl, opts.signal, opts.thumbBase)
-    if (thumbId) images.push(thumbId)
-  }
+  if (thumbId) images.push(thumbId)
 
   const kindLabel = parsed.kind === 'shorts' ? 'YouTube Shorts' : parsed.kind === 'live' ? 'YouTube 直播' : 'YouTube 视频'
   const lines: string[] = [kindLabel]
@@ -376,11 +395,27 @@ export async function fetchYouTubeVideo(app: App, rawUrl: string, opts: YouTubeF
   if (captionText) {
     lines.push('', `字幕摘录${meta.captionLang ? `（${meta.captionLang}）` : ''}：`, captionText)
   }
+  if (media) {
+    const rangeLabel = media.endSeconds !== undefined
+      ? `${formatClipTime(media.startSeconds)}–${formatClipTime(media.endSeconds)}`
+      : `${formatClipTime(media.startSeconds)} 起`
+    lines.push('', `音画感知（${rangeLabel}${media.clipped ? '，截取片段' : ''}）：`, media.text)
+  }
   if (thumbId) {
     lines.push('', `封面图（图片 id：${thumbId}）`)
   }
   const gotWatch = Boolean(description || meta.lengthSeconds !== undefined)
-  if (captionText) {
+  if (media) {
+    const rangeLabel = media.endSeconds !== undefined
+      ? `${formatClipTime(media.startSeconds)}–${formatClipTime(media.endSeconds)}`
+      : `${formatClipTime(media.startSeconds)} 起`
+    lines.push(
+      '',
+      `说明：已通过音画感知实际听过音频并看过该视频片段（${rangeLabel}${media.clipped ? '，超出部分未覆盖' : ''}）` +
+        `${captionText ? '，同时附有公开字幕' : ''}` +
+        `${thumbId ? '与封面图' : ''}。对未覆盖的片段或未提供的字幕/简介不要编造。`,
+    )
+  } else if (captionText) {
     lines.push('', '说明：已获取到标题、简介/元数据、公开字幕与封面（若有），但听不到音频/音乐，也看不到完整动态画面；不要编造没听过或没看过的细节。')
   } else if (gotWatch) {
     lines.push('', '说明：已获取到标题、简介/元数据与封面（若有），但听不到音频/音乐，也没有字幕和完整动态画面；不要编造没听过或没看过的细节。')
