@@ -1823,6 +1823,26 @@ function knowledgeSectionText(lang: Lang, level: KnowledgeLevel, U: string): str
 const MOOD_RE = /[\[【(（]\s*(?:心情|mood)\s*[:：]?\s*([+＋\-－]?\s*\d)\s*[\]】)）]/gi
 const STICKER_RE = /[\[【]\s*(?:表情包|表情|貼圖|贴图|スタンプ|sticker)\s*[:：]\s*([^\]】]{1,24}?)\s*[\]】]/gi
 const SPLIT_RE = /\n[ \t]*(?:\/\/|／／)[ \t]*(?:\n|$)|^[ \t]*(?:\/\/|／／)[ \t]*\n|\n[ \t]*(?:\/\/|／／)[ \t]+|[ \t]+\/\/[ \t]+/g
+const DSML_FUNCTION_CALLS_RE = /<[｜|]{1,2}\s*DSML\s*[｜|]{1,2}\s*function_calls\b[^>]*>[\s\S]*?(?:<\/[｜|]{1,2}\s*DSML\s*[｜|]{1,2}\s*function_calls\s*>|$)/gi
+const DSML_INVOKE_RE = /<[｜|]{1,2}\s*DSML\s*[｜|]{1,2}\s*invoke\b[\s\S]*?(?:<\/[｜|]{1,2}\s*DSML\s*[｜|]{1,2}\s*invoke\s*>|$)/gi
+const DSML_TAG_RE = /<\/?[｜|]{1,2}\s*DSML\s*[｜|]{1,2}[^>]*>/gi
+
+export function stripDsmlMarkup(text: string): string {
+  if (!text || !/DSML/i.test(text)) return text
+  const saved: string[] = []
+  const keep = (m: string) => `\u0000${saved.push(m) - 1}\u0000`
+  const masked = text
+    .replace(/```[\s\S]*?(?:```|$)/g, keep)
+    .replace(/`[^`\n]+`/g, keep)
+  const stripped = masked
+    .replace(DSML_FUNCTION_CALLS_RE, '')
+    .replace(DSML_INVOKE_RE, '')
+    .replace(DSML_TAG_RE, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  return stripped.replace(/\u0000(\d+)\u0000/g, (_, i) => saved[Number(i)] ?? '')
+}
 
 function protectCodeAndUrls(text: string): { text: string; restore: (s: string) => string } {
   const saved: string[] = []
@@ -1843,10 +1863,10 @@ export function shapeReply(raw: string, typingSpeed = 10, drowsy = false, custom
   extractedThink?: string
 } {
   let extractedThink: string | undefined
-  let text = (raw ?? '').replace(/<think>([\s\S]*?)<\/think>/gi, (_, th: string) => {
+  let text = stripDsmlMarkup((raw ?? '').replace(/<think>([\s\S]*?)<\/think>/gi, (_, th: string) => {
     if (th?.trim()) extractedThink = (extractedThink ? extractedThink + '\n' : '') + th.trim()
     return ''
-  }).trim()
+  }).trim())
 
   if (!text || /^SKIP\b/i.test(text)) return { bubbles: [], moodDelta: 0, extractedThink }
 
@@ -3189,11 +3209,87 @@ function describePetAppearance(p: StoredPet, lang: Lang): string {
   return sp || tag || L('自定义伙伴', '自訂夥伴', 'custom companion', 'カスタムパートナー')[lang]
 }
 
+// i18n-ok: privacy filter patterns mirroring src/memory/guard.ts and src/rooms/privacy.ts
+const ROOM_MEM_GUARD_SECRET = /密码|验证码|口令|身份证|护照号|银行卡|信用卡|卡号|cvv|api\s*key|token|私钥|助记词|password|passcode|verification code|social security|\bssn\b|passport (?:number|no)|credit card|bank card|card number|seed phrase|private key|pin code|sk-[a-z0-9]{8,}|\d{11,}|\d{3,4}[- ]?\d{7,8}|\d+\s*(?:号楼|栋|单元|室)/i
+const ROOM_MEM_SECRET = /秘密|别告诉|不要告诉|别跟.{0,6}说|偷偷|私下|只告诉你|悄悄|保密|secret|don'?t tell|between us|privately/i
+const ROOM_MEM_HEALTH = /病|医院|医生|看医|吃药|药|抑郁|焦虑|失眠|心理|怀孕|手术|癌|疼|痛|过敏|体检|诊断|治疗|住院|发烧|受伤|残疾|health|sick|\bill\b|hospital|doctor|medic|depress|anxi|therap|pregnan|surgery|cancer|pain|allerg|diagnos|injur/i
+const ROOM_MEM_LOVE = /暗恋|恋爱|对象|男朋友|女朋友|男友|女友|前任|分手|表白|约会|老公|老婆|结婚|离婚|出轨|暧昧|喜欢上|单身|相亲|性|crush|dating|boyfriend|girlfriend|\bex\b|break ?up|divorce|affair|\bsex|single|married/i
+const ROOM_MEM_MONEY = /钱|工资|薪|存款|欠|借|贷|负债|穷|破产|收入|理财|股票|基金|花呗|信用|账单|salary|debt|loan|money|income|broke|rent|mortgage|savings|bill/i
+const ROOM_MEM_WORK = /失业|裁员|辞职|被开|开除|离职|骂|批评|绩效|加班|kpi|跳槽|找工作|面试|挂科|考试没|没考上|处分|fired|laid off|\bquit|unemploy|boss|performance|job hunt|interview|fail(?:ed)? (?:the|an|my) exam/i
+const ROOM_MEM_HARD = /吵架|冷战|家暴|离家|葬礼|去世|死|自杀|自残|不想活|哭|难过|伤心|崩溃|害怕|恐惧|丢脸|尴尬|funeral|died|death|suicid|self-harm|cried|crying|scared|ashamed|embarrass/i
+const ROOM_MEM_PLACE = /住在|住址|地址|小区|门牌|学校在|公司在|在哪上班|电话|手机号|微信号|身份证|address|lives? (?:at|in)|phone|wechat/i
+const ROOM_MEM_PERSON = /同事|同学|朋友|室友|邻居|老板|领导|老师|学长|学姐|学弟|学妹|他|她|某人|那个人|一个人|colleague|classmate|friend|roommate|neighbo|\bhe\b|\bshe\b|\bhim\b|\bher\b|someone/i
+const ROOM_MEM_GENERAL = /叫|名字|昵称|外号|爱吃|喜欢吃|喜欢喝|爱喝|不吃|不爱吃|讨厌吃|口味|喜欢(?:看|玩|听|猫|狗|颜色|的颜色)|爱(?:看|玩|听)|爱好|兴趣|养了|宠物|最喜欢的|favou?rite|\bname|called|\blikes?\b|\bloves? (?:to|eating|playing|watching)|hobby|hates? eating|\bpet\b/i
+const ROOM_MEM_SENSITIVE = [ROOM_MEM_SECRET, ROOM_MEM_HEALTH, ROOM_MEM_LOVE, ROOM_MEM_MONEY, ROOM_MEM_WORK, ROOM_MEM_HARD, ROOM_MEM_PLACE]
+
+function isRoomSensitiveText(text: string): boolean {
+  return ROOM_MEM_GUARD_SECRET.test(text)
+    || ROOM_MEM_SENSITIVE.some(r => r.test(text))
+    || (/喜欢|爱|like|love/i.test(text) && ROOM_MEM_PERSON.test(text)) // i18n-ok
+}
+
+export function isRoomSafeMemory(m: MemoryItem, roomId: string): boolean {
+  if (!m || typeof m.text !== 'string' || !m.text.trim() || m.supersededBy) return false
+  const src = Array.isArray(m.source) ? m.source : []
+  if (src.length && src.every(s => typeof s === 'string' && s.startsWith(`room:${roomId}:`))) {
+    return !ROOM_MEM_GUARD_SECRET.test(m.text)
+  }
+  if (m.pinned) return false
+  if (m.kind !== 'profile' && m.kind !== 'preference') return false
+  if (isRoomSensitiveText(m.text)) return false
+  return ROOM_MEM_GENERAL.test(m.text)
+}
+
+function memoryTokens(text: string): Set<string> {
+  const out = new Set<string>()
+  const lower = (text || '').toLowerCase()
+  for (const w of lower.match(/[a-z0-9]{2,}/g) ?? []) out.add(w)
+  for (const run of lower.match(/[\u4e00-\u9fff]+/g) ?? []) {
+    if (run.length === 1) {
+      out.add(run)
+    } else {
+      for (let i = 0; i + 2 <= run.length; i++) out.add(run.slice(i, i + 2))
+    }
+  }
+  return out
+}
+
+export function recallStandaloneRoomMemories(
+  pet: Pick<StoredPet, 'memories'>,
+  roomId: string,
+  recentText: string,
+  max = 6,
+): string[] {
+  const safe = (pet.memories ?? []).filter(m => isRoomSafeMemory(m, roomId))
+  if (!safe.length) return []
+  const queryTokens = memoryTokens(recentText)
+  const scored = safe.map(m => {
+    const mTokens = memoryTokens(m.text)
+    let overlap = 0
+    for (const tok of mTokens) {
+      if (queryTokens.has(tok)) overlap++
+    }
+    const importanceScore = (Number.isFinite(m.importance) ? m.importance : 5) * 0.5
+    const recencyTie = (m.updatedAt || m.createdAt || 0) / 1e15
+    return { text: m.text.trim().slice(0, 160), score: overlap * 10 + importanceScore + recencyTie }
+  })
+  scored.sort((a, b) => b.score - a.score)
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const item of scored) {
+    if (!item.text || seen.has(item.text)) continue
+    seen.add(item.text)
+    out.push(item.text)
+    if (out.length >= max) break
+  }
+  return out
+}
+
 function buildGroupSystemPrompt(
   sr: StoredRoom,
   pet: StoredPet,
   allMembers: StoredPet[],
-  opts?: { spark?: boolean; topic?: string; isFirstSpark?: boolean; continuing?: boolean },
+  opts?: { spark?: boolean; topic?: string; isFirstSpark?: boolean; continuing?: boolean; recentText?: string },
 ): string {
   const lang = pet.lang
   const myName = pet.profile?.name || pet.id
@@ -3203,6 +3299,16 @@ function buildGroupSystemPrompt(
   const othersList = others.map(o => `- ${o.profile?.name || o.id}: ${describePetAppearance(o, lang)}`).join('\n')
   const otherNames = others.map(o => o.profile?.name || o.id).join(lang === 'en' ? ', ' : '、')
   const roomName = sr.room.name || L('群聊', '群組', 'Group', 'グループ')[lang]
+  const recentText = opts?.recentText ?? [opts?.topic ?? '', ...sr.messages.slice(-6).map(m => m.text)].filter(Boolean).join('\n')
+  const safeMemories = recallStandaloneRoomMemories(pet, sr.room.id, recentText, 6)
+  const safeMemoryBlock = safeMemories.length
+    ? L(
+      `\n\n你记得的关于主人的常规信息（仅限无害日常，私密信息绝对保密）：\n${safeMemories.map(x => `- ${x}`).join('\n')}`, // i18n-ok
+      `\n\n你記得的關於主人的常規資訊（僅限無害日常，私密資訊絕對保密）：\n${safeMemories.map(x => `- ${x}`).join('\n')}`, // i18n-ok
+      `\n\nGeneral harmless facts you remember about the owner (strictly non-private; keep all private matters secret):\n${safeMemories.map(x => `- ${x}`).join('\n')}`,
+      `\n\nオーナーについて覚えている一般的な情報（無害な日常のみ。プライベートなことは絶対秘密）：\n${safeMemories.map(x => `- ${x}`).join('\n')}`,
+    )[lang]
+    : ''
 
   const sparkInstruction = opts?.spark
     ? (opts.topic
@@ -3247,29 +3353,34 @@ function buildGroupSystemPrompt(
 - 群里的其他成员：
 - ${userName}（群主 / 养你们的人）
 ${othersList ? othersList + '\n' : ''}- 【看图身份规则】群里有人发图片时，务必根据画面里的外貌特征（发色、耳朵、尾巴、服饰、物种等）仔细判断图里是谁或是什么——绝对不要把别人的照片、其他群成员或其他角色误认成你自己！
-- 【不复读规则】严格站在你自己的性格和视角发言；不要重复、改写或附和前面成员刚说过的话（别说“同意”“+1”“我也觉得”或把别人的话换个说法再说一遍）。如果前面已经有人把你想说的说完了，可以顺着吐槽/调侃对方、换个角度，或者简短带过；实在没新话就只回 SKIP。${sparkInstruction}`,
+- 【记忆与隐私规则】如果记不清、不知道或涉及主人私下说的私密事，绝对不要胡编乱造，也不要泄露隐私——直接说记不太清，或把私密事藏在心里。
+- 【不复读规则】严格站在你自己的性格和视角发言；不要重复、改写或附和前面成员刚说过的话（别说“同意”“+1”“我也觉得”或把别人的话换个说法再说一遍）。如果前面已经有人把你想说的说完了，可以顺着吐槽/调侃对方、换个角度，或者简短带过；实在没新话就只回 SKIP。${sparkInstruction}`, // i18n-ok
     `\n\n【群組身分與規則】你在群組「${roomName}」裡。
 - 我是誰：你是「${myName}」——${myDesc}。只輸出你自己接的一兩句短話，不要替別人發言，也不要在開頭加「[${myName}]」。
 - 群組裡的其他成員：
 - ${userName}（群主 / 養你們的人）
 ${othersList ? othersList + '\n' : ''}- 【看圖身分規則】群組裡有人傳圖片時，務必根據畫面裡的外貌特徵（髮色、耳朵、尾巴、服飾、物種等）仔細判斷圖裡是誰或什麼——絕對不要把別人的照片、其他群成員或其他角色誤認成你自己！
-- 【不複讀規則】嚴格站在你自己的性格和視角發言；不要重複、改寫或附和前面成員剛說過的話（別說「同意」「+1」「我也覺得」或換句話複述）。如果前面已經有人說完你想說的，可以順著吐槽/調侃對方、換個角度，或者簡短帶過；實在沒新話就只回 SKIP。${sparkInstruction}`,
+- 【記憶與隱私規則】如果記不清、不知道或涉及主人私下說的私密事，絕對不要胡編亂造，也不要洩露隱私——直接說記不太清，或把私密事藏在心裡。
+- 【不複讀規則】嚴格站在你自己的性格和視角發言；不要重複、改寫或附和前面成員剛說過的話（別說「同意」「+1」「我也覺得」或換句話複述）。如果前面已經有人說完你想說的，可以順著吐槽/調侃對方、換個角度，或者簡短帶過；實在沒新話就只回 SKIP。${sparkInstruction}`, // i18n-ok
     `\n\n[Group Chat Identity & Rules] You are in group "${roomName}".
 - Who I am: You are "${myName}" — ${myDesc}. Reply ONLY as yourself in 1-2 short casual lines; never speak for others and never prefix with "[${myName}]".
 - Other members in this group:
 - ${userName} (the human / group owner)
 ${othersList ? othersList + '\n' : ''}- [Image identity rule] When someone sends a picture in the group, carefully judge who or what is in the picture from its visual appearance (hair color, ears, tail, outfit, species) — NEVER assume a picture of another member or another character is yourself!
+- [Memory & privacy rule] If you do not remember, do not know, or it involves something private the owner told you in 1:1 chat, never make things up or reveal private details — simply say you don't recall or keep private things private.
 - [Anti-echo rule] React strictly from your own persona and perspective; do NOT repeat, paraphrase, or echo what another member just said (no "agreed", "+1", or restating their point). If there is nothing fresh to add, either tease/respond to them from your own angle, stay brief, or reply only SKIP.${sparkInstruction}`,
     `\n\n【グループチャット身分・ルール】あなたはグループ「${roomName}」にいます。
 - わたし自身：あなたは「${myName}」——${myDesc}。あなた自身の言葉だけで自然な1〜2言を返して。他人の代弁や行頭の「[${myName}]」は不要。
 - グループの他のメンバー：
 - ${userName}（グループ主）
 ${othersList ? othersList + '\n' : ''}- 【画像の本人確認ルール】グループに画像が送られたときは、見た目（髪色・耳・しっぽ・服・種族など）から誰・何かを慎重に判断すること。他のメンバーや別キャラの画像を絶対に自分だと勘違いしないで！
+- 【記憶・プライバシールール】覚えていないこと・知らないことや、1対1で聞いたプライベートなことは絶対に捏造したり口外したりしないで。覚えていないと素直に言うか、秘密は胸にしまっておくこと。
 - 【オウム返し禁止ルール】自分の性格と視点だけで話すこと。前のメンバーが言ったことを繰り返したり言い換えたり（「同意」「それな」など）しない。新しい話題がなければ軽くツッコむか短く流し、何もなければ SKIP だけ返す。${sparkInstruction}`,
   )[lang]
 
+  const basePersona = pet.persona || 'You are a warm, casual pet companion on OpenFish.'
   const csNote = customStickersPromptNote(getState().customStickers, lang)
-  return buildSystemForPet(pet) + groupRule + (csNote ? `\n${csNote}` : '')
+  return basePersona + safeMemoryBlock + groupRule + (csNote ? `\n${csNote}` : '')
 }
 
 function collectRecentRoomImages(messages: RoomMessage[], maxImages = 4): string[] {
@@ -3350,8 +3461,8 @@ async function runRoomTurn(sr: StoredRoom, userMsg: RoomMessage): Promise<void> 
         continue
       }
       const shaped = shapeReply(rawText, pet.human.typingSpeed, false, liveState.customStickers)
-      const first = shaped.bubbles[0] ?? { text: rawText, delayMs: 600 }
-      if (!first.text && !first.sticker) {
+      const first = shaped.bubbles[0]
+      if (!first || (!first.text && !first.sticker)) {
         emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
         continue
       }
@@ -3445,8 +3556,8 @@ async function runRoomSpark(sr: StoredRoom, topic: string): Promise<void> {
         continue
       }
       const shaped = shapeReply(rawText, pet.human.typingSpeed, false, liveState.customStickers)
-      const first = shaped.bubbles[0] ?? { text: rawText, delayMs: 500 }
-      if (!first.text && !first.sticker) {
+      const first = shaped.bubbles[0]
+      if (!first || (!first.text && !first.sticker)) {
         emitStandaloneEvent({ type: 'room_typing', roomId, petId: pet.id, active: false })
         continue
       }

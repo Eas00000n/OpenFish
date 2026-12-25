@@ -15,6 +15,11 @@ const MAX_BUBBLES = 4
 const MOOD_RE = /[\[【(（]\s*(?:心情|mood)\s*[:：]?\s*([+＋\-－]?\s*\d)\s*[\]】)）]/gi
 const STICKER_RE = /[\[【]\s*(?:表情包|表情|貼圖|贴图|スタンプ|sticker)\s*[:：]\s*([^\]】]{1,24}?)\s*[\]】]/gi
 const SPLIT_RE = /(?:\r?\n|^)[ \t]*(?:\/\/|／／)[ \t]*|[ \t]+(?:\/\/|／／)(?:[ \t]+|(?=\r?\n|$))/g
+const DSML_MARK = '[\\uFF5C|]{1,2}\\s*DSML\\s*[\\uFF5C|]{1,2}'
+const DSML_FC_RE = new RegExp(`<${DSML_MARK}\\s*function_calls\\b[^>]*>[\\s\\S]*?(?:</${DSML_MARK}\\s*function_calls\\s*>|$)`, 'g')
+const DSML_INVOKE_RE = new RegExp(`<${DSML_MARK}\\s*invoke\\b[^>]*>[\\s\\S]*?(?:</${DSML_MARK}\\s*invoke\\s*>|$)`, 'g')
+const DSML_PARAM_RE = new RegExp(`<${DSML_MARK}\\s*parameter\\b[^>]*>[\\s\\S]*?(?:</${DSML_MARK}\\s*parameter\\s*>|$)`, 'g')
+const DSML_TAG_RE = new RegExp(`</?${DSML_MARK}(?:[^>]*>|$)`, 'g')
 
 // stock openers and service-desk closers; only removed when something real is left
 // zh-CN, zh-TW and English in one pattern; [简繁] where the scripts differ
@@ -75,7 +80,10 @@ export function shape(raw: string, o: ShapeOpts): Shaped {
   const moodDelta = Math.max(-3, Math.min(3, mood))
 
   const p = protect(text)
-  let parts = p.text.split(SPLIT_RE).map(s => s.trim()).filter(s => s && !/^\/+$/.test(s))
+  const safeText = p.text.includes('DSML')
+    ? p.text.replace(DSML_FC_RE, '').replace(DSML_INVOKE_RE, '').replace(DSML_PARAM_RE, '').replace(DSML_TAG_RE, '')
+    : p.text
+  let parts = safeText.split(SPLIT_RE).map(s => s.trim()).filter(s => s && !/^\/+$/.test(s))
   const bubbles: { text: string; sticker?: string }[] = []
   for (const part of parts) {
     let sticker: string | undefined

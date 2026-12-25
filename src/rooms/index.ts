@@ -14,7 +14,7 @@ import { createStore, isChatter, openRoomsDb, type MemberRow, type MsgRow, type 
 import { type Cand, type Why, asksToStop, cleanBubble, growRelation, isRomantic, nearDuplicate, similarity, nicknames, planAnswer, planReaction, talkativeness } from './choose.ts'
 import { createPetCtx, compactPetCtx, type Section } from './pctx.ts'
 import * as P from './prompt.ts'
-import { recallForRoom } from './privacy.ts'
+import { recallForRoom, safeProfileMemories } from './privacy.ts'
 import { roomTools } from './tools.ts'
 import { extractFacts } from './facts.ts'
 
@@ -355,7 +355,7 @@ export function createRooms(hub: Hub, opts: RoomsOptions = {}): Rooms {
       job.instruction ?? (lively && (job.kind === 'react' || job.kind === 'chatter') ? P.livelyNote(p.lang, p.userName, triggerFrom) : ''),
       ...others.map((o) => P.relationNote(p.lang, nm.get(o) ?? o, store.relation(p.id, o))),
       kids.length ? P.kidNote(p.lang, kids) : '',
-      P.recallNote(p.lang, recallForRoom(p.app, roomId, recent.slice(-400), 5)),
+      P.recallNote(p.lang, [...new Set([...recallForRoom(p.app, roomId, recent.slice(-400), 6), ...safeProfileMemories(p.app, roomId, 4)])].slice(0, 8)),
     ].filter(Boolean).join('\n')
     const [open, close] = P.noteTags(p.lang)
     const text = `${lines.join('\n')}\n\n${open}\n${note}\n${close}`.trimStart()

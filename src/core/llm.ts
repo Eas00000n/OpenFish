@@ -172,6 +172,90 @@ export function resolveTarget(c: Config['provider'], b: any): Target {
   return { providerId, baseUrl, apiKey, ...(headers ? { headers } : {}), ...(profileId ? { profileId } : {}) }
 }
 
+// ---- DSML leaked tool-call recovery (DeepSeek / OpenAI-compatible gateways) ----
+const DSML_MARK = '[\\uFF5C|]{1,2}\\s*DSML\\s*[\\uFF5C|]{1,2}'
+export const DSML_TAG_RE = new RegExp(`</?${DSML_MARK}`)
+const DSML_FC_BLOCK_RE = new RegExp(`<${DSML_MARK}\\s*function_calls\\b[^>]*>[\\s\\S]*?(?:</${DSML_MARK}\\s*function_calls\\s*>|$)`, 'g')
+const DSML_INVOKE_STRIP_RE = new RegExp(`<${DSML_MARK}\\s*invoke\\b[^>]*>[\\s\\S]*?(?:</${DSML_MARK}\\s*invoke\\s*>|$)`, 'g')
+const DSML_PARAM_STRIP_RE = new RegExp(`<${DSML_MARK}\\s*parameter\\b[^>]*>[\\s\\S]*?(?:</${DSML_MARK}\\s*parameter\\s*>|$)`, 'g')
+const DSML_RESIDUAL_TAG_RE = new RegExp(`</?${DSML_MARK}(?:[^>]*>|$)`, 'g')
+const DSML_INVOKE_PARSE_RE = new RegExp(`<${DSML_MARK}\\s*invoke\\b([^>]*)>([\\s\\S]*?)</${DSML_MARK}\\s*invoke\\s*>`, 'g')
+const DSML_PARAM_PARSE_RE = new RegExp(`<${DSML_MARK}\\s*parameter\\b([^>]*)>([\\s\\S]*?)</${DSML_MARK}\\s*parameter\\s*>`, 'g')
+
+function maskCodeSpans(text: string): { masked: string; restore: (s: string) => string } {
+  const saved: string[] = []
+  const keep = (m: string) => `\u0000${saved.push(m) - 1}\u0000`
+  const masked = text
+    .replace(/```[\s\S]*?```/g, keep)
+    .replace(/`[^`\n]+`/g, keep)
+  const restore = (s: string) => s.replace(/\u0000(\d+)\u0000/g, (_, i) => saved[Number(i)])
+  return { masked, restore }
+}
+
+/** True when text contains raw leaked DSML tool-call markup outside fenced/inline code. */
+export function hasLeakedToolMarkup(text: string): boolean {
+  if (!text || !text.includes('DSML')) return false
+  return DSML_TAG_RE.test(maskCodeSpans(text).masked)
+}
+
+/** Removes complete or truncated DSML tool-call blocks/tags outside fenced/inline code. */
+export function stripLeakedToolMarkup(text: string): string {
+  if (!text || !text.includes('DSML')) return text
+  const { masked, restore } = maskCodeSpans(text)
+  const cleaned = masked
+    .replace(DSML_FC_BLOCK_RE, '')
+    .replace(DSML_INVOKE_STRIP_RE, '')
+    .replace(DSML_PARAM_STRIP_RE, '')
+    .replace(DSML_RESIDUAL_TAG_RE, '')
+  return restore(cleaned).replace(/\n{3,}/g, '\n\n').trim()
+}
+
+/** Extracts well-formed DSML `<...DSML...invoke>` tool calls leaked into message content. */
+export function extractLeakedToolCalls(text: string): { calls: NonNullable<LlmMessage['tool_calls']>; text: string } {
+  if (!text || !text.includes('DSML')) return { calls: [], text }
+  const { masked, restore } = maskCodeSpans(text)
+  const calls: NonNullable<LlmMessage['tool_calls']> = []
+  DSML_INVOKE_PARSE_RE.lastIndex = 0
+  let invMatch: RegExpExecArray | null
+  while ((invMatch = DSML_INVOKE_PARSE_RE.exec(masked)) !== null) {
+    const attrs = invMatch[1] ?? ''
+    const body = invMatch[2] ?? ''
+    const nameMatch = attrs.match(/\bname\s*=\s*(["'])([^"']+)\1/)
+    const name = nameMatch?.[2]?.trim()
+    if (!name) continue
+    // Reject invokes with unclosed/malformed parameter tags so truncated tool calls are not partially executed.
+    const leftover = body.replace(DSML_PARAM_PARSE_RE, '')
+    if (DSML_TAG_RE.test(leftover)) continue
+    const args: Record<string, unknown> = {}
+    DSML_PARAM_PARSE_RE.lastIndex = 0
+    let pMatch: RegExpExecArray | null
+    while ((pMatch = DSML_PARAM_PARSE_RE.exec(body)) !== null) {
+      const pAttrs = pMatch[1] ?? ''
+      const pNameMatch = pAttrs.match(/\bname\s*=\s*(["'])([^"']+)\1/)
+      const pName = pNameMatch?.[2]?.trim()
+      if (!pName) continue
+      const pStringMatch = pAttrs.match(/\bstring\s*=\s*(["'])(true|false)\1/i)
+      const rawVal = restore(pMatch[2] ?? '')
+      if (pStringMatch && pStringMatch[2].toLowerCase() === 'false') {
+        try {
+          args[pName] = JSON.parse(rawVal.trim())
+        } catch {
+          args[pName] = rawVal
+        }
+      } else {
+        args[pName] = rawVal
+      }
+    }
+    calls.push({
+      id: `dsml_call_${calls.length}`,
+      type: 'function',
+      function: { name, arguments: JSON.stringify(args) },
+    })
+  }
+  if (!calls.length) return { calls: [], text }
+  return { calls, text: stripLeakedToolMarkup(text) }
+}
+
 // Fields some OpenAI-compatible providers return and want back unchanged (only to themselves).
 const KEEP_MSG = ['reasoning_details', 'encrypted_content'] as const
 const KEEP_CALL = ['extra_content'] as const
@@ -326,6 +410,17 @@ export function createLlm(app: LlmApp): CoreLlm {
         function: { name: String(c.function?.name ?? ''), arguments: typeof c.function?.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}) },
       }))
     else if (out.content === null) out.content = ''
+    let finish = choice.finish_reason ?? 'stop'
+    if (!out.tool_calls?.length && typeof out.content === 'string' && hasLeakedToolMarkup(out.content)) {
+      const recovered = extractLeakedToolCalls(out.content)
+      if (recovered.calls.length > 0) {
+        out.tool_calls = recovered.calls
+        out.content = recovered.text || null
+        finish = 'tool_calls'
+      }
+    } else if (out.tool_calls?.length && typeof out.content === 'string' && hasLeakedToolMarkup(out.content)) {
+      out.content = stripLeakedToolMarkup(out.content) || null
+    }
     if (reasoning !== undefined) out.reasoning_content = reasoning
     const msg: Record<string, unknown> = {}
     for (const k of KEEP_MSG) if (m[k] !== undefined) msg[k] = m[k]
@@ -339,7 +434,7 @@ export function createLlm(app: LlmApp): CoreLlm {
     const details: any[] = Array.isArray(m.reasoning_details) ? m.reasoning_details : []
     const summarized = details.some((d) => d?.type && d.type !== 'reasoning.text')
     const thinking = p.flavor.rawReasoning && !summarized && reasoning?.trim() ? reasoning.trim() : undefined
-    return { message: out, thinking, finish: choice.finish_reason ?? 'stop', usage: openaiUsage(j.usage) }
+    return { message: out, thinking, finish, usage: openaiUsage(j.usage) }
   }
 
   // ---------- Anthropic Messages API (native: keeps prompt caching and signed thinking blocks) ----------

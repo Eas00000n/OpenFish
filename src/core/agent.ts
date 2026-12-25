@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { AgentApi, App, Approval, ChatMessage, ImageRef, LlmMessage, LlmPart, ToolRun } from '../types.ts'
 import { createContext, noteBlock, userName, NOTE_OPEN, NOTE_CLOSE, type AppendItem, type Context } from './context.ts'
 import { compact as runCompact, budget, type CompactReason } from './compact.ts'
-import { LlmError, type CoreLlm } from './llm.ts'
+import { LlmError, hasLeakedToolMarkup, stripLeakedToolMarkup, type CoreLlm } from './llm.ts'
 import { fileInfo } from './files.ts'
 import { t } from '../i18n/index.ts'
 
@@ -286,6 +286,8 @@ export function createAgent(app: App): CoreAgent {
     let unarchived: AppendItem[] = []
     let archivedSome = false
     let overflowRetried = false
+    let dsmlRetried = false
+    let transientCorrection: LlmMessage | null = null
     let forceNoTools = false
     const breaker: TurnBreaker = { callCounts: new Map(), deniedNames: new Set(), deniedSigs: new Set(), deniedTotal: 0, tripped: false }
     const takeInto = async () => {
@@ -312,7 +314,7 @@ export function createAgent(app: App): CoreAgent {
       }
       for (let step = 0; ; step++) {
         if (t.stop.signal.aborted) return finishStopped(t, unarchived)
-        const working = unarchived.map((u) => u.msg)
+        const working = transientCorrection ? [...unarchived.map((u) => u.msg), transientCorrection] : unarchived.map((u) => u.msg)
         if (ctx.tokens(working).total > budget(app)) await tryCompact('emergency')
         const noTools = forceNoTools || step >= MAX_STEPS - 1
         t.phase = 'thinking'
@@ -329,6 +331,7 @@ export function createAgent(app: App): CoreAgent {
           if (e instanceof LlmError && e.code === 'aborted' && t.newInput) {
             // The owner wrote again while she was thinking: read it first, like a person would.
             t.newInput = false
+            transientCorrection = null
             if (proactive) return 'requeue'
             // Unanswered user messages are rebuilt together with the new ones into one message.
             giveBack(held)
@@ -352,13 +355,14 @@ export function createAgent(app: App): CoreAgent {
           t.call = null
         }
         const msg = res.message
+        transientCorrection = null
         if (typeof res.thinking === 'string') t.thinking.push(res.thinking)
         if (msg.tool_calls?.length) {
           if (noTools) {
             // Hard ceiling: never run tools when tools were disabled (e.g. provider ignored toolChoice/omitted tools).
             app.log('agent', `模型在禁用工具后仍返回了 ${msg.tool_calls.length} 个工具调用，强制结束本回合`)
             app.bus.emit({ type: 'typing', active: false })
-            const raw = String(msg.content ?? '').trim()
+            const raw = stripLeakedToolMarkup(String(msg.content ?? '')).trim()
             if (proactive && (!raw || isSkip(raw) || t.newInput || pending.length)) {
               if (unarchived.length) ctx.repair()
               return []
@@ -385,7 +389,7 @@ export function createAgent(app: App): CoreAgent {
             app.bus.emit({ type: 'context', context: ctx.stats() })
             return []
           }
-          const said = String(msg.content ?? '').trim()
+          const said = stripLeakedToolMarkup(String(msg.content ?? '')).trim()
           if (said && !proactive) await speak(t, said, false)
           t.phase = 'tools'
           // Archive the current turn's user input and assistant tool_calls before executing tools,
@@ -400,12 +404,29 @@ export function createAgent(app: App): CoreAgent {
           }
           continue
         }
+        let raw = String(msg.content ?? '')
+        if (hasLeakedToolMarkup(raw)) {
+          if (!dsmlRetried) {
+            dsmlRetried = true
+            app.log('agent', '模型正文混入了未解析的 DSML 工具标记，自动重试一次')
+            // i18n-ok: text for the model
+            transientCorrection = { role: 'user', content: `${NOTE_OPEN}\n（系统提示）你刚才的回复混入了未解析的 DSML 工具标记，请不要在正文输出原始 <||DSML||...> 标签；如需调用工具请使用标准工具调用接口，否则直接用正常文字回复。\n${NOTE_CLOSE}` }
+            step--
+            continue
+          }
+          raw = stripLeakedToolMarkup(raw)
+        }
         app.bus.emit({ type: 'typing', active: false })
-        const raw = String(msg.content ?? '')
-        if (proactive && (isSkip(raw) || t.newInput || pending.length)) return []
+        if (proactive && (!raw.trim() || isSkip(raw) || t.newInput || pending.length)) return []
+        if (!raw.trim()) {
+          // i18n-ok: text for the model
+          archive([...unarchived, { hidden: true, msg: { role: 'assistant', content: '（回复格式异常，这次没有发出）' }, text: '', turnId: t.id }])
+          app.bus.emit({ type: 'context', context: ctx.stats() })
+          return []
+        }
         const out = await speak(t, raw, !!proactive)
         updateThinking(t)
-        const final: LlmMessage = out.all ? msg : { ...msg, content: out.raw }
+        const final: LlmMessage = out.all ? (raw === msg.content ? msg : { ...msg, content: raw }) : { ...msg, content: out.raw }
         archive([...unarchived, { msg: final, text: out.raw, turnId: t.id }])
         try {
           app.memory.afterTurn(t.id)
