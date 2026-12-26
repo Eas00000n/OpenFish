@@ -4,6 +4,7 @@ import { KINDS } from './store.ts'
 import { rowsOfTurn, recentRows } from './archive.ts'
 import { grounded, hasSecret, looksLikeInstruction, asksToForget, asksToRemember } from './guard.ts'
 import { makeQuery } from './search.ts'
+import { reference } from './recall.ts'
 import { clip } from './text.ts'
 import { fmtDay, absolutize, parseWhen } from './time.ts'
 import { t, tFor } from '../i18n/index.ts'
@@ -67,12 +68,12 @@ export function registerMemoryTools(app: App, mem: Memory) {
     async run(a) {
       const q = String(a?.query ?? '').trim()
       if (!q) return { text: t('要找什么呢'), isError: true }
-      const hits = mem.recaller.search(makeQuery(q, mem.recaller.cohesion), { includeOld: true, min: 0.3 }).slice(0, 8)
+      const hits = (await mem.recaller.find(q, true)).slice(0, 8)
       if (!hits.length) return { text: t('记忆里没有找到相关的事。'), summary: t('没想起来') }
       const ts = now(), lang = petLang(app)
       const lines = hits.map(h => h.m.supersededBy
-        ? '- ' + tFor(lang, '（以前的说法，已经过时）{text}（{day}）', { text: h.m.text, day: fmtDay(h.m.updatedAt, ts, false, lang) })
-        : `- ${mem.recaller.say(h.m, ts)}`)
+        ? '- ' + reference(h.m.id, h.chunk) + ' ' + tFor(lang, '（以前的说法，已经过时）{text}（{day}）', { text: h.chunk.text, day: fmtDay(h.m.updatedAt, ts, false, lang) })
+        : `- ${mem.recaller.say(h.m, ts, h.chunk)}`)
       mem.store.touch(hits.filter(h => !h.m.supersededBy).map(h => h.m.id), ts)
       return { text: lines.join('\n'), summary: t('想起 {n} 件事', { n: hits.length }) }
     },

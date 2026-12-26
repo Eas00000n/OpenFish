@@ -297,6 +297,16 @@ OpenFish 本身是免费的，但她要用一个 AI 模型来思考和说话，�
 
 插件会识别 `~/.openfish/config.json`，把 OpenFish 的服务商设为「自定义（OpenAI 兼容接口）」，地址填 `http://127.0.0.1:3425/v1`，API key 填 `magpie-openfish`，并把主模型和后台模型设成你在 Magpie 里选的模型或路由组。保持 Magpie 在本机运行，换完模型后重启 OpenFish，她就会通过 Magpie 来思考和说话。
 
+### 记忆向量检索（可选）
+
+默认在本机按关键词查找长期记忆。要让「单车」也能找到「骑自行车上班」，可以在电脑端启用混合检索。手机连接电脑时使用同一套检索，手机独立模式沿用本机搜索。
+
+1. 打开「设置 → 模型与能力 → 模型 → 多服务商配置（高级）」，添加或选择一个兼容 OpenAI 的服务商配置。比如本机接口是 `http://127.0.0.1:8080/v1/embeddings` 时，接口地址可填 `http://127.0.0.1:8080/v1`。
+2. 在「记忆向量检索」里选中该配置，在「向量模型」填服务端提供的 Embedding 模型 ID。默认向量和 BM25 各占 50%。调高向量权重偏向同义表达，调低则偏向原词。
+3. 点击「保存检索设置」。首次启用和切换模型会后台分批建立索引。启用后，**所有鱼的有效长期记忆和检索文本（包括触发召回的聊天消息）会发给所选服务商**，可能产生费用。每条鱼的索引分开保存在本地。关闭后停止发送，服务不可用时仍可用关键词检索。
+
+「记忆」页显示每条记忆最相关的片段，可以展开查看原文。自动召回和 `recall_memory` 都使用 `[记忆编号#片段序号]` 标记出处。`GET /api/memory?q=…` 保留可编辑的完整 `text`，命中信息放在 `chunk` 中（`memoryId`、从 1 开始的 `index`、`text`、`score`）。「翻聊天记录」仍查原始聊天。
+
 ### 平时用
 
 - **关掉窗口她还在。** 她会在后台醒着，到点会来找你。Mac 点屏幕右上角菜单栏里的小鲸鱼，Windows 点右下角托盘里的小鲸鱼（可能藏在 `^` 里面），就能再打开。小鲸鱼菜单（Windows 上要用右键点它）里还能「暂停她主动找你」、设「开机时自动打开」、「退出 OpenFish」。
@@ -391,6 +401,39 @@ npm run typecheck
 - 桌面版（Electron）：`npm run app` 直接跑起来。Mac 安装包在 `desktop/` 里 `npm install && npm run dist`，得到 `desktop/release/OpenFish-<版本>-mac-arm64.dmg`。Windows 安装包：在 Windows 上 `npm run dist:win`，或者 `gh workflow run desktop-windows.yml` 在 GitHub Actions 上打包并用模拟模型跑一遍安装、聊天、卸载再装的检查，结果在那次运行的 Artifacts 里。Linux AppImage：在 Linux 机器（或 WSL）的 `desktop/` 里运行 `npm run dist:linux`，得到 `desktop/release/OpenFish-<版本>-linux-x86_64.AppImage`；arm64 版用 `npm run dist:linux:arm64`（或在仓库根目录 `npm ci && npm ci --prefix desktop && npm run dist:linux:arm64 --prefix desktop`），得到 `desktop/release/OpenFish-<版本>-linux-arm64.AppImage`。Windows 本机不能直接打 AppImage；也可以 `gh workflow run desktop-linux-arm64.yml` 在 GitHub Actions 的 arm64 运行器上同时检查服务端 / Docker 并打包 AppImage，结果在那次运行的 Artifacts 里（每次发版也会自动把 `arm64` AppImage 发布到 GitHub Releases）。
 - 页面检查和截图脚本在 `web/scripts/`（需要 `npm --prefix desktop install` 装上 playwright-core）。重新生成功能截图：`node web/scripts/showcase.mjs`，用模拟模型和临时数据文件夹，不联网。
 - 换图标：`node desktop/scripts/make-icons.mjs <名字>`，备选的几套在 `design/logo/`。
+
+### 记忆索引的实现
+
+已有的服务商配置可通过 `PATCH /api/settings` 选为向量服务。例如已保存配置的 ID 是 `local`，服务端模型名为 `my-embedding`，可提交以下内容。
+
+```json
+{
+  "provider": {
+    "embeddingProfile": "local",
+    "embeddingModel": "my-embedding",
+    "vectorWeight": 0.5
+  }
+}
+```
+
+- 将 `embeddingProfile` 设为 `""` 可关闭服务。向量权重 `w` 的范围为 0 到 1，设为 0 时不请求向量服务。切换服务商配置、接口地址、模型、凭据或网关请求头后会重建向量索引。调整请求头顺序或名称大小写不会触发重建。
+- `mem_item` 保留原文，`mem_chunk` 保存片段、父记忆编号、段落分组和 Float32 向量。512 个 token 的上下文为特殊符号预留 2 个位置。`createMemory(app, { embedder })` 可传入带 `countTokens(text)` 和稳定 `id` 的编码器。HTTP 接口缺少对应分词器时，每个 UTF-16 码元按 1 个 token 估算，若服务端明确报超长，会继续二分并对向量取算术平均。
+- 优先保留整段，超长段在中点附近的标点或空白处递归切分。连续汉字被切开时，关键词索引会为后一个片段保留前一个汉字，向量编码仍使用原片段。同一段全部片段编码完成后才对向量取均值，再与查询向量计算余弦相似度。长查询也分块取均值。
+- 单个片段编码失败时，会拆分批次继续处理其他片段。聊天查询最多等 4 秒，后台每批索引最多等 30 秒。服务限流或不可用时会暂停建索引。30 秒后，下次搜索或编辑会触发重试。未完成编码的段落仍按关键词匹配，向量权重为 100% 时也一样。
+- 已被替代的版本只放入本地历史全文索引。手动搜索和 `recall_memory` 可以独立匹配旧说法，即使新版本已经换了用词。自动召回只选有效条目，仍可在当前事实后附带简短的变更说明。
+- BM25 和向量检索分别取前 80 个候选，纯向量候选的默认余弦门槛是 0.6。混合分为 `(1-w) × BM25 / 本次最高 BM25 + w × max(0, 余弦相似度)`，缺少关键词匹配时第一项为 0。每条记忆取分数最高的片段，同分优先取自身向量更贴近查询的片段。同步的 `memory.list(q)`、遗忘操作和原始聊天记录搜索沿用文字匹配。
+
+#### 本地复测 Etsu Memory
+
+使用 [Etsu Memory 模型卡](https://huggingface.co/Rebine/Etsu-Embedding-0.8B-Memory-GGUF) 中的 Q8_0 文件，在模型所在目录启动 llama.cpp。服务商地址填 `http://127.0.0.1:18751/v1`，向量模型填下方的完整别名。识别到 Etsu Memory 模型名时，OpenFish 只为查询添加检索指令。自行改用其他别名会走通用接口。
+
+```sh
+llama-server -m Etsu-Embedding-0.8B-Memory-Q8_0.gguf --alias Etsu-Embedding-0.8B-Memory-Q8_0.gguf --host 127.0.0.1 --port 18751 --embedding --pooling last -c 2048 -np 1 -b 2048 -ub 2048 -t 4
+```
+
+另开终端，在仓库根目录执行 `node scripts/eval-memory.mjs`。脚本只使用虚构样本、内存数据库和上述本机服务。首轮生成 1024 维向量，后续复用这些向量，对比相似度门槛和混合权重。
+
+Etsu Memory 的纯向量候选门槛为 0.55。自动召回时，有完整向量且只匹配部分关键词的候选也须达到此值。手动搜索保留关键词命中。两组共 34 条有答案的问题、36 条无答案的问题和 4 条历史查询，默认权重各半。与仅对纯向量候选设 0.6 门槛相比，前四条中包含正确答案的次数从 19 增至 22，无答案却自动召回的次数从 23 降至 7。四条跨片段问题都返回了含答案的片段，四条历史查询都在手动检索的前八条中命中。样本量有限，其他模型的分数分布可能不同。
 
 ---
 

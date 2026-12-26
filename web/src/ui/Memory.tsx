@@ -79,13 +79,16 @@ function MemoryList() {
       seen.add(id)
       return (byNext.get(id) ?? []).flatMap(m => [m, ...history(m.id, seen)]).sort((a, b) => b.updatedAt - a.updatedAt)
     }
-    const superseded = all.filter(m => !!m.supersededBy).sort((a, b) => b.updatedAt - a.updatedAt)
-    return { current: all.filter(m => !m.supersededBy), history, superseded, byId }
+    // Standalone history matches stay visible even when the current text did not match.
+    const standalone = (m: MemoryItem) => m.supersededBy && m.chunk && !byId.has(m.supersededBy)
+    const superseded = all.filter(m => m.supersededBy && !standalone(m)).sort((a, b) => b.updatedAt - a.updatedAt)
+    return { current: all.filter(m => !m.supersededBy || standalone(m)), history, superseded, byId }
   }, [items])
 
   const groups = useMemo(() => {
     if (!items) return []
     const items_ = current
+    if (items_.some(m => m.chunk)) return [{ title: t('匹配的记忆'), list: items_ }]
     const pinned = items_.filter(m => m.pinned)
     const out: { title: string; list: MemoryItem[] }[] = pinned.length ? [{ title: t('钉住的'), list: pinned }] : []
     for (const [k, name] of KINDS()) {
@@ -221,19 +224,30 @@ function MemoryRow({ m, older, restoring, onPatch, onForget, onRestore }: { m: M
   )
   return (
     <li className={'mem-item' + (m.pinned ? ' pinned' : '')}>
-      <p className="mem-text">{m.text}</p>
+      <p className="mem-text">{m.supersededBy
+        ? t('（以前的说法，已经过时）{text}（{day}）', { text: m.chunk?.text ?? m.text, day: dayLabel(m.updatedAt) })
+        : m.chunk?.text ?? m.text}</p>
+      {m.chunk && m.chunk.text !== m.text && (
+        <details className="mem-history">
+          <summary>{t('查看完整记忆')}</summary>
+          <p className="mem-text">{m.text}</p>
+        </details>
+      )}
       <div className="mem-meta">
+        {m.chunk && <code>{m.chunk.memoryId}#{m.chunk.index}</code>}
         <span>{kindName(m.kind)}</span>
         <span>{t('{day}记下', { day: inSentence(dayLabel(m.eventAt ?? m.updatedAt)) })}</span>
         <span className="imp" aria-label={t('重要程度 {n} 分（满分 10）', { n: m.importance })}>
           {Array.from({ length: 5 }, (_, i) => <i key={i} className={i < Math.round(m.importance / 2) ? 'on' : ''} />)}
         </span>
         <span className="grow" />
-        <button type="button" className={'mini' + (m.pinned ? ' on' : '')} aria-pressed={m.pinned} onClick={() => void onPatch({ pinned: !m.pinned })}>
-          <Icon name="pin" size={20} />{m.pinned ? t('已钉住') : t('钉住')}
-        </button>
-        <button type="button" className="mini" onClick={() => setEditing(true)}><Icon name="edit" size={20} />{t('改')}</button>
-        <button type="button" className="mini danger" onClick={onForget}><Icon name="trash" size={20} />{t('忘掉')}</button>
+        {!m.supersededBy && <>
+          <button type="button" className={'mini' + (m.pinned ? ' on' : '')} aria-pressed={m.pinned} onClick={() => void onPatch({ pinned: !m.pinned })}>
+            <Icon name="pin" size={20} />{m.pinned ? t('已钉住') : t('钉住')}
+          </button>
+          <button type="button" className="mini" onClick={() => setEditing(true)}><Icon name="edit" size={20} />{t('改')}</button>
+          <button type="button" className="mini danger" onClick={onForget}><Icon name="trash" size={20} />{t('忘掉')}</button>
+        </>}
       </div>
       {older.length > 0 && (
         <details className="mem-history">

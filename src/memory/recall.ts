@@ -2,11 +2,29 @@ import type { App, MemoryKind } from '../types.ts'
 import type { Row, Store } from './store.ts'
 import { rowsByIds } from './archive.ts'
 import { makeQuery, scoreDoc, idfFor, type Query } from './search.ts'
+import type { Chunk } from './chunks.ts'
+import { MIN_SIMILARITY, vectorScores, type VectorIndex, type VectorQuery } from './vectors.ts'
 import { fmtDay, relDay, partOfDay, dayStart, textLang } from './time.ts'
 import { toSimplified } from './text.ts'
 import { tFor, tk, type Lang } from '../i18n/index.ts'
 
 const DAY = 86_400_000
+const CANDIDATES = 80
+interface Hit {
+  m: Row
+  chunk: Chunk
+  score: number
+}
+
+export const reference = (id: string, chunk: Chunk) => `[${id}#${chunk.index}]`
+
+function excerpt(q: Query, chunk: Chunk): Chunk {
+  if (chunk.prefix && q.terms.has(toSimplified(chunk.prefix + chunk.text[0]))) {
+    return { ...chunk, text: chunk.prefix + chunk.text }
+  }
+  return chunk
+}
+
 export const RECALL_HEADER = tk('【你想起来的事】（自然地用，用不上就当没想起）')
 const HALF_LIFE: Record<MemoryKind, number> = { profile: 720, relationship: 365, preference: 240, skill: 365, self: 365, event: 45, promise: 30 }
 
@@ -25,8 +43,10 @@ export class Recaller {
   cohesion: (g: string) => number
   private userName: () => string
   private lang: () => Lang
+  private vectors?: VectorIndex
 
-  constructor(app: App, store: Store, cohesion: (g: string) => number, userName: () => string, lang: () => Lang = () => 'zh-CN') {
+  constructor(app: App, store: Store, cohesion: (g: string) => number, userName: () => string, lang: () => Lang = () => 'zh-CN', vectors?: VectorIndex) {
+    this.vectors = vectors
     this.app = app; this.store = store; this.cohesion = cohesion; this.userName = userName; this.lang = lang
   }
 
@@ -110,15 +130,15 @@ export class Recaller {
     return { ids, boundAt: Number(r.bound_at) }
   }
 
-  itemIdf(): (t: string) => number {
-    const n = this.store.items.count()
+  private idf(index: Store['items']): (t: string) => number {
+    const n = index.count()
     const c = new Map<string, number>()
-    return t => { if (!c.has(t)) c.set(t, idfFor(n, this.store.items.df(t))); return c.get(t)! }
+    return t => { if (!c.has(t)) c.set(t, idfFor(n, index.df(t))); return c.get(t)! }
   }
 
-  /** Active items relevant to q with their match, best first. */
+  /** Strictly lexical, whole-item matching for synchronous callers and destructive forget requests. */
   search(q: Query, opts: { includeOld?: boolean; min?: number } = {}): { m: Row; score: number; coverage: number; strong: number }[] {
-    const idf = this.itemIdf()
+    const idf = this.idf(this.store.items)
     const ns = this.store.items.candidates([...q.terms.keys()], 80)
     const rows = ns.map(n => this.store.byN(n)).filter((m): m is Row => !!m)
     if (opts.includeOld) {
@@ -132,37 +152,93 @@ export class Recaller {
       .sort((a, b) => b.score - a.score)
   }
 
-  recall(query: string, segmentId: string, maxTokens: number, now: number): string {
+  /** One best excerpt per memory. Semantic candidates need no common word with the query. */
+  async find(query: string, includeOld = false): Promise<Hit[]> {
+    const vector = await this.vectors?.query(query)
+    return this.rank(makeQuery(query, this.cohesion), vector, includeOld)
+  }
+
+  private rank(q: Query, vector: VectorQuery | undefined, includeOld: boolean, automatic = false): Hit[] {
+    const ranked = this.store.chunks.ranked([...q.terms.keys()], CANDIDATES)
+    const lexical = new Map(ranked.map(r => [r.n, r.bm25]))
+    const floor = vector?.minSimilarity ?? MIN_SIMILARITY
+    const semantic = vector && vectorScores(this.store, vector.vector, lexical, CANDIDATES, floor)
+    const ids = new Set([...lexical.keys(), ...(semantic?.keys() ?? [])])
+    const idf = this.idf(this.store.items)
+    const min = includeOld ? 0.3 : 0.4
+    const best = new Map<string, Hit & { local: number }>()
+    const get = this.store.db.prepare('select item_id, idx, group_no, text, prefix from mem_chunk where n=?')
+    for (const n of ids) {
+      const row = get.get(n)
+      if (!row) continue
+      const id = String(row.item_id)
+      const chunk = excerpt(q, { index: Number(row.idx), group: Number(row.group_no), text: String(row.text), prefix: String(row.prefix) })
+      const v = semantic?.get(n)
+      const similarity = v?.similarity ?? 0
+      const local = v?.local ?? 0
+      const match = lexical.has(n) ? scoreDoc(q, chunk.text, idf, chunk.text.length) : undefined
+      if (similarity < floor && (!match || match.score < min || (!match.strong && match.score < 1))) continue
+      // BM25 is relative: a single shared word can score 1 even when about someone else.
+      // Keep exact keyword lookups and lexical fallback for an incomplete index.
+      if (automatic && v && similarity < (vector?.minRecallSimilarity ?? 0) && match?.coverage !== 1) continue
+      // Normalize against the strongest BM25 hit for this query. LIKE has no BM25, use coverage there.
+      const coverage = match?.coverage ?? 0
+      const bm25 = ranked[0]?.bm25 ? (lexical.get(n) ?? 0) / ranked[0].bm25 : coverage
+      // An incomplete paragraph has no vector score, even if other paragraphs are ready.
+      const weight = v && vector ? vector.weight : 0
+      const score = (1 - weight) * bm25 + weight * similarity
+      const prev = best.get(id)
+      if (!score || (prev && (prev.score > score || (prev.score === score && prev.local >= local)))) continue
+      const m = prev?.m ?? this.store.get(id)
+      if (m && !m.supersededBy) best.set(id, { m, chunk, score, local })
+    }
+    const hits: Hit[] = [...best.values()]
+    if (includeOld) {
+      for (const n of this.store.old.candidates([...q.terms.keys()], CANDIDATES)) {
+        const m = this.store.byN(n)
+        if (!m?.supersededBy) continue
+        const old = this.store.split(m.text).map(c => excerpt(q, c))
+          .map(chunk => ({ chunk, ...scoreDoc(q, chunk.text, idf, chunk.text.length) }))
+          .filter(x => x.score >= min && (x.strong || x.score >= 1 || x.coverage === 1)).sort((a, b) => b.score - a.score)[0]
+        if (old) hits.push({ m, chunk: old.chunk, score: old.coverage })
+      }
+    }
+    return hits.sort((a, b) => b.score - a.score || a.m.n - b.m.n)
+  }
+
+  async recall(query: string, segmentId: string, maxTokens: number, now: number, signal?: AbortSignal): Promise<string> {
     if (!query?.trim() || maxTokens <= 0) return ''
-    const seg = this.bind(segmentId, now)
+    const vector = await this.vectors?.query(query, signal)
+    if (signal?.aborted) return ''
     const q = makeQuery(query, this.cohesion)
+    const found = this.rank(q, vector, false, true)
+    const seg = this.bind(segmentId, now)
     const lines: { id: string; text: string; rank: number }[] = []
 
     const inThisSegment = (m: Row) => {
       const src = rowsByIds(this.app, m.source)
       return src.length > 0 && src.every(r => String(r.segment) === segmentId || r.ts >= now - 2 * 3600_000)
     }
-    const found = this.search(q)
     const best = found.length ? found[0].score : 0
     for (const x of found) {
       const m = x.m
       if (x.score < best * 0.6) break
       if (seg.ids.has(m.id) || inThisSegment(m)) continue
-      const rank = x.score * (1 + x.coverage) * (0.7 + 0.03 * Math.min(10, effective(m, now)))
-      lines.push({ id: m.id, text: this.say(m, now), rank })
+      const rank = x.score * (0.7 + 0.03 * Math.min(10, effective(m, now)))
+      lines.push({ id: m.id, text: this.say(m, now, x.chunk), rank })
     }
 
     // a plan or date that is due now comes to mind by itself
     for (const m of this.store.active()) {
       if (!m.eventAt || (m.kind !== 'event' && m.kind !== 'promise') || seg.ids.has(m.id) || lines.some(l => l.id === m.id)) continue
-      if (m.eventAt >= dayStart(now) - DAY && m.eventAt < dayStart(now) + 2 * DAY && m.importance > 2) lines.push({ id: m.id, text: this.say(m, now), rank: 0.5 })
+      if (m.eventAt >= dayStart(now) - DAY && m.eventAt < dayStart(now) + 2 * DAY && m.importance > 2) lines.push({ id: m.id, text: this.say(m, now, this.store.split(m.text)[0]), rank: 0.5 })
     }
 
     // what you talked about some day: one line at most, when the message points back in time (or nothing else came up)
     const pointsBack = /昨天|前天|上次|那天|那次|之前|以前|前几天|上周|上个月|还记得|记得吗|聊过|说过|提过|讲过/.test(toSimplified(query)) || // i18n-ok: pattern
       /\b(?:yesterday|last (?:time|week|month|night)|that (?:day|time)|before|earlier|the other day|remember|we talked|you said|i told you|i said)\b/i.test(query)
     if (pointsBack || !lines.length) {
-      const eidf = (() => { const n = this.store.episodes.count(); return (t: string) => idfFor(n, this.store.episodes.df(t)) })()
+      const eidf = this.idf(this.store.episodes)
       const rolled = this.store.db.prepare('select 1 from mem_episode where level=1 and key=?')
       let best: { id: string; text: string; rank: number } | undefined
       for (const n of this.store.episodes.candidates([...q.terms.keys()], 30)) {
@@ -199,11 +275,15 @@ export class Recaller {
   }
 
   /** One memory in words for now: 「上周三聊到的：TA……（之前：……）」. */
-  say(m: Row, now: number): string {
+  say(m: Row, now: number, chunk?: Chunk): string {
+    const prefix = chunk ? reference(m.id, chunk) + ' ' : ''
+    return prefix + this.describe(m, now, chunk?.text ?? m.text)
+  }
+
+  private describe(m: Row, now: number, t: string): string {
     const lang = this.lang()
     const src = rowsByIds(this.app, m.source).sort((a, b) => a.ts - b.ts)
     const when = src.length ? src.at(-1)!.ts : m.updatedAt
-    let t = m.text
     if (m.eventAt) {
       const rel = relDay(m.eventAt, now, lang)
       if (!t.includes(rel) && !t.includes(relDay(m.eventAt, now, textLang(t)))) t += tFor(lang, m.eventAt < dayStart(now) ? tk('（那是{rel}）') : tk('（就是{rel}）'), { rel })

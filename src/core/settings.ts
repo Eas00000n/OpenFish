@@ -179,6 +179,7 @@ const RULES: Record<string, [string, Record<string, [string, Check]>]> = {
     id: [tk('服务商'), (v, l) => { if (!isProviderId(v)) throw new SettingsError(t('「{label}」不认识，从列表里选一个', { label: t(l) })); return v }],
     baseUrl: [tk('接口地址'), url], apiKey: ['API key', key], model: [tk('模型'), text(200)], utilityModel: [tk('后台用的模型'), text(200)], vision: [tk('能看图'), bool],
     headers: [tk('请求头'), headersCheck], profiles: [tk('服务商配置'), profilesCheck], activeProfile: [tk('当前服务商配置'), profileRef], utilityProfile: [tk('后台服务商配置'), profileRef],
+    embeddingProfile: [tk('服务商配置'), profileRef], embeddingModel: [tk('向量模型'), text(200, true)], vectorWeight: [tk('向量权重'), num(0, 1)],
   }],
   context: [tk('脑容量'), { maxTokens: [tk('最多记住多少'), num(1, 1e9)] }],
   human: [tk('像个真人'), {
@@ -326,6 +327,18 @@ export function applySettings(app: App, before: Config, p: DeepPartial<Config>):
     } else if (pv.utilityProfile === undefined && pv.profiles !== undefined && before.provider.utilityProfile && !nextProfiles.some((x) => x.id === before.provider.utilityProfile)) {
       pv.utilityProfile = ''
     }
+    const embeddingId = pv.embeddingProfile ?? before.provider.embeddingProfile
+    if (embeddingId) {
+      const profile = nextProfiles.find(x => x.id === embeddingId)
+      const old = before.provider.profiles?.find(x => x.id === embeddingId)
+      if (pv.embeddingProfile !== undefined) {
+        if (!profile) throw new SettingsError(t('没有找到选中的服务商配置'))
+        if (!(pv.embeddingModel ?? before.provider.embeddingModel)?.trim()) throw new SettingsError(t('「{label}」不能是空的', { label: t('向量模型') }))
+      } else if (!profile || profile.baseUrl !== old?.baseUrl || pv.embeddingModel === '') {
+        // Editing a saved profile must not silently redirect existing memories.
+        pv.embeddingProfile = ''
+      }
+    }
     const id = pv.id ?? before.provider.id
     const preset = presetOf(id)
     if (pv.baseUrl === '' || (id !== before.provider.id && pv.baseUrl === undefined)) {
@@ -429,6 +442,7 @@ export async function updateSettings(app: App, body: unknown): Promise<{ before:
       ag.kick?.()
     }
   for (const a of [app, ...others]) {
+    if (patch.provider) a.memory?.refreshEmbeddings?.()
     const cur = a.activity?.current()
     const running = cur && ['starting', 'running', 'waiting_user', 'paused'].includes(cur.state)
     if (running && (!next.computer.enabled || (cur.kind === 'desktop' && !next.computer.desktop)))

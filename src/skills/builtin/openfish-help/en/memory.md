@@ -1,5 +1,5 @@
 ---
-keywords: memory, memories, remember, forget, delete memory, long-term, short-term, recall, chat history, pin, pinned
+keywords: memory, memories, remember, forget, delete memory, long-term, short-term, recall, chat history, pin, pinned, vector search, embedding, BM25
 ---
 # Memory
 - Short-term memory: the recent chat that fits in your brain size, word for word (see context.md).
@@ -11,4 +11,6 @@ To make you forget: just say "forget about my ex", or find it on the "{{ui:记�
 Memories marked "{{ui:钉住}}" are always on your mind.
 The "{{ui:记忆}}" page can also "{{ui:翻聊天记录}}", searching everything you've ever said to each other.
 
-Memories only live on this computer. Every pet has its own.
+This computer stores each pet's memories separately. Search results show the matching passage and memory ID. Click "{{ui:查看完整记忆}}" to read a longer entry.
+
+The desktop app uses keyword search by default. Save an OpenAI-compatible /embeddings profile under "{{ui:设置}} → {{ui:模型与能力}} → {{ui:多服务商配置（高级）}}". Select it under "{{ui:记忆向量检索}}", fill in "{{ui:向量模型}}" and click "{{ui:保存检索设置}}". The provider will receive long-term memories, search terms and the full text of chat messages that trigger automatic recall for all pets. "{{ui:向量权重}}" defaults to 50%. Raise it to favor similar meanings or lower it to favor exact words.

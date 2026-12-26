@@ -1,6 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { t, tFor, setLang, getLang, resolveLang, fmtDate, fmtAgo, fmtCompact, fmtDuration, onLangChange, fill } from '../../src/i18n/index.ts'
+
+test('the embedding opt-in discloses automatic sharing of chat messages in every UI language', () => {
+  const ui = readFileSync(new URL('../../web/src/ui/ModelSetup.tsx', import.meta.url), 'utf8')
+  const notice = ui.match(/t\('([^']*\/embeddings[^']*)'\)/)?.[1]
+  assert.ok(notice)
+  assert.match(notice, /所有鱼.*聊天消息.*服务商/)
+  assert.match(tFor('zh-TW', notice), /所有魚.*聊天訊息.*服務商/)
+  assert.match(tFor('en', notice), /chat messages/i)
+  assert.match(tFor('ja', notice), /チャットメッセージ/)
+})
 
 test('t follows setLang, tFor ignores it, missing keys fall back to the source', () => {
   setLang('en'); assert.equal(t('设置'), 'Settings'); assert.equal(getLang(), 'en')

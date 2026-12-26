@@ -21,7 +21,7 @@ interface Turn {
   id: string
   phase: Phase
   stop: AbortController // the owner pressed stop
-  call: AbortController | null // the LLM call in flight
+  call: AbortController | null // the recall or LLM call in flight
   newInput: boolean // the owner wrote while this turn was running
   proactive: boolean
   thinking: string[] // raw reasoning of each model call in this turn, for display only
@@ -202,7 +202,7 @@ export function createAgent(app: App): CoreAgent {
   }
 
   // ---- building this turn's user message ----
-  async function userMessage(items: ChatMessage[], turnId: string): Promise<AppendItem> {
+  async function userMessage(items: ChatMessage[], turnId: string, signal: AbortSignal): Promise<AppendItem> {
     const text = formatUserLines(items)
     const images = items.flatMap((m) => m.images)
     const note: string[] = []
@@ -225,8 +225,11 @@ export function createAgent(app: App): CoreAgent {
     }
     try {
       const recall = await Promise.race([
-        app.memory.recall(text, String(ctx.segment().id), 1500),
-        new Promise<string>((r) => setTimeout(() => r(''), 8000)),
+        app.memory.recall(text, String(ctx.segment().id), 1500, signal),
+        new Promise<string>(resolve => {
+          if (signal.aborted) resolve('')
+          else signal.addEventListener('abort', () => resolve(''), { once: true })
+        }),
       ])
       if (recall) note.push(recall)
     } catch (e) {
@@ -291,9 +294,16 @@ export function createAgent(app: App): CoreAgent {
     let forceNoTools = false
     const breaker: TurnBreaker = { callCounts: new Map(), deniedNames: new Set(), deniedSigs: new Set(), deniedTotal: 0, tripped: false }
     const takeInto = async () => {
-      const items = takePending()
-      held.push(...items)
-      unarchived.push(await userMessage(items, t.id))
+      held.push(...takePending())
+      t.phase = 'thinking'
+      t.newInput = false
+      t.call = new AbortController()
+      try {
+        const signal = AbortSignal.any([t.call.signal, t.stop.signal, AbortSignal.timeout(8000)])
+        unarchived = [await userMessage(held, t.id, signal)]
+      } finally {
+        t.call = null
+      }
     }
     const archive = (items: AppendItem[]) => {
       ctx.append(items)
@@ -316,6 +326,14 @@ export function createAgent(app: App): CoreAgent {
         if (t.stop.signal.aborted) return finishStopped(t, unarchived)
         const working = transientCorrection ? [...unarchived.map((u) => u.msg), transientCorrection] : unarchived.map((u) => u.msg)
         if (ctx.tokens(working).total > budget(app)) await tryCompact('emergency')
+        // A correction may have arrived during recall or compaction, before a chat request existed.
+        if (!proactive && pending.length) {
+          await waitSettled(t.stop.signal)
+          if (pending.length && !t.stop.signal.aborted) await takeInto()
+          step--
+          continue
+        }
+        if (t.stop.signal.aborted) return finishStopped(t, unarchived)
         const noTools = forceNoTools || step >= MAX_STEPS - 1
         t.phase = 'thinking'
         t.call = new AbortController()

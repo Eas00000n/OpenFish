@@ -1,0 +1,146 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import type { AddressInfo } from 'node:net'
+import { startServer } from '../../src/core/server.ts'
+import { createConfig } from '../../src/core/config.ts'
+import { createMemory } from '../../src/memory/index.ts'
+import { configuredEmbedder } from '../../src/memory/embedding.ts'
+import { bootCore, tmpHome } from './helpers.ts'
+
+test('a correction during automatic recall reaches the first chat request and the cancelled recall consumes no memory', { timeout: 10000 }, async t => {
+  const { app, agent } = bootCore(tmpHome(), 'http://127.0.0.1:9')
+  const first = '明早七点提醒我', correction = '等等，改成下午三点'
+  const chats: string[] = []
+  app.llm.chat = async req => {
+    chats.push(String(req.messages.at(-1)?.content))
+    return { message: { role: 'assistant', content: '收到' }, usage: { prompt: 0, completion: 0, cacheHit: 0, cacheMiss: 0 }, finish: 'stop' }
+  }
+  let started!: () => void, release!: () => void
+  const waiting = new Promise<void>(resolve => { started = resolve })
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const memory = createMemory(app, { embedder: { async embed(texts) {
+    if (texts.includes(first)) { started(); await gate }
+    return texts.map(() => Float32Array.of(1, 0))
+  } } })
+  // Keep the item out of the frozen prefix so it can only arrive through automatic recall.
+  memory.snapshot = () => ''
+  app.memory = memory
+  t.after(async () => { release(); await agent.shutdown(); memory.close(); app.db.close() })
+  const item = memory.add({ kind: 'event', text: '预约体检' })
+  agent.send({ text: first, images: [] })
+  await waiting
+  agent.send({ text: correction, images: [] })
+  release()
+  await agent.idle()
+  assert.equal(chats.length, 1)
+  assert.ok(chats[0].includes(first + '\n' + correction))
+  assert.ok(chats[0].includes(item.id + '#1'))
+  assert.equal(memory.store.get(item.id)?.useCount, 1)
+  const rows = app.db.prepare("select text from archive where role='user'").all()
+  assert.deepEqual(rows.map(r => r.text), [first + '\n' + correction])
+})
+
+test('a saved OpenAI-compatible profile powers the existing settings and memory routes, with isolated credentials', async t => {
+  const seen: { path?: string; auth?: string; custom?: string; model: string; input: string[] }[] = []
+  let mode: 'ok' | 'overflow' | 'invalid' | 'unavailable' = 'ok'
+  const mock = createServer(async (req, res) => {
+    const buffers = []
+    for await (const part of req) buffers.push(part)
+    const { model, input } = JSON.parse(Buffer.concat(buffers).toString()) as { model: string; input: string[] }
+    seen.push({ path: req.url, auth: req.headers.authorization, custom: String(req.headers['x-profile']), model, input })
+    res.setHeader('content-type', 'application/json')
+    if (mode === 'overflow' && input.some(x => x.length > 100)) {
+      res.writeHead(400).end('maximum context length exceeded')
+      return
+    }
+    if (mode === 'unavailable') { res.writeHead(503).end('temporarily down'); return }
+    res.end(JSON.stringify({ data: input.map((s, index) => ({
+      index: mode === 'invalid' ? 5 : index,
+      embedding: /自行车|cycling|A/.test(s) !== (req.headers['x-profile'] === 'other') ? [1, 0] : [0, 1],
+    })).reverse() }))
+  })
+  mock.listen(0, '127.0.0.1')
+  await once(mock, 'listening')
+  const url = 'http://127.0.0.1:' + (mock.address() as AddressInfo).port
+  const home = tmpHome()
+  const { app, agent } = bootCore(home, 'http://127.0.0.1:9', { provider: { apiKey: 'chat-secret' } })
+  const memory = createMemory(app)
+  app.memory = memory
+  const srv = await startServer(app, { port: 0, host: '127.0.0.1' })
+  t.after(async () => {
+    await srv.close()
+    await agent.shutdown()
+    memory.close()
+    app.db.close()
+    mock.close()
+  })
+  const api = async (method: string, route: string, data?: unknown, status = 200) => {
+    const res = await fetch('http://127.0.0.1:' + srv.port + '/api/' + route, {
+      method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(data),
+    })
+    const text = await res.text()
+    assert.equal(res.status, status, text)
+    assert.ok(!text.includes('embedding-secret') && !text.includes('chat-secret'))
+    return JSON.parse(text)
+  }
+
+  const profile = { id: 'vector', providerId: 'custom', name: 'Vector', baseUrl: url + '/v1/', apiKey: 'embedding-secret', headers: { 'x-profile': 'index' } }
+  await api('PATCH', 'settings', { provider: { profiles: [profile] } })
+  const first = await api('POST', 'memory', { text: '骑自行车去上班' })
+  await api('POST', 'memory', { text: '早餐吃鸡蛋' })
+  assert.deepEqual(await api('GET', 'memory?q=cycling'), [])
+  assert.equal(seen.length, 0, 'adding a profile alone is not consent to send memories')
+  await api('PATCH', 'settings', { provider: { embeddingProfile: 'unknown', embeddingModel: 'v1' } }, 400)
+  await api('PATCH', 'settings', { provider: { embeddingProfile: profile.id, embeddingModel: 'v1', vectorWeight: 0.75 } })
+  assert.equal(createConfig(home).get().provider.embeddingModel, 'v1')
+  const hits = await api('GET', 'memory?q=cycling')
+  assert.equal(hits.length, 1)
+  assert.deepEqual(hits[0].chunk, { memoryId: first.id, index: 1, text: first.text, score: 0.75 })
+  assert.equal((await api('GET', 'memory'))[0].chunk, undefined)
+  assert.ok(seen.some(x => x.input.length === 2), 'batch response was deliberately reversed')
+  assert.ok(seen.every(x => x.model === 'v1' && x.path === '/v1/embeddings' && x.auth === 'Bearer embedding-secret' && x.custom === 'index'))
+
+  mode = 'unavailable'
+  assert.equal((await api('GET', 'memory?q=' + encodeURIComponent('自行车')))[0].chunk.score, 1)
+  mode = 'invalid'
+  assert.deepEqual(await api('GET', 'memory?q=cycling'), [])
+  mode = 'overflow'
+  const encoder = configuredEmbedder(app.config.get().provider)!
+  const split = await encoder.embed(['A'.repeat(90) + 'B'.repeat(90)])
+  assert.deepEqual(split[0], Float32Array.of(0.5, 0.5))
+
+  const etsu = configuredEmbedder({ ...app.config.get().provider, embeddingModel: 'Rebine/Etsu-Embedding-0.8B-Memory-Q8_0.gguf' })!
+  assert.equal(etsu.minSimilarity, 0.55)
+  assert.equal(etsu.minRecallSimilarity, 0.55)
+  assert.equal(encoder.minRecallSimilarity, undefined)
+  const prefix = 'Instruct: Given a query, retrieve relevant passages that answer the query\nQuery: '
+  await etsu.embed(['自行车'], undefined, 'passage')
+  assert.deepEqual(seen.at(-1)?.input, ['自行车'])
+  const before = seen.length
+  await etsu.embed(['x'.repeat(40)], undefined, 'query')
+  const attempts = seen.slice(before).flatMap(r => r.input)
+  assert.ok(attempts.length > 1, 'the mock rejected the first prefixed query as too long')
+  assert.ok(attempts.every(s => s.startsWith(prefix) && /^x+$/.test(s.slice(prefix.length))))
+  await encoder.embed(['cycling'], undefined, 'query')
+  assert.deepEqual(seen.at(-1)?.input, ['cycling'])
+
+  mode = 'ok'
+  await api('PATCH', 'settings', { provider: { embeddingModel: 'v2' } })
+  assert.equal((await api('GET', 'memory?q=cycling'))[0].id, first.id)
+  assert.ok(seen.some(x => x.model === 'v2' && x.input.includes(first.text)), 'new model, same dimension, new index')
+  const routed = { ...profile, headers: { 'x-profile': 'other', 'x-request-id': '{{uuid}}' } }
+  await api('PATCH', 'settings', { provider: { profiles: [routed] } })
+  assert.deepEqual((await api('GET', 'memory?q=cycling')).map((m: { id: string }) => m.id), [first.id])
+  assert.ok(seen.some(x => x.custom === 'other' && x.input.includes(first.text)), 'new gateway route, same model alias and dimension')
+  const requestsAfterRouting = seen.length
+  await api('PATCH', 'settings', { provider: { profiles: [{ ...routed, headers: { 'X-Request-Id': '{{uuid}}', 'X-Profile': 'other' } }] } })
+  await api('GET', 'memory?q=cycling')
+  assert.deepEqual(seen.slice(requestsAfterRouting).map(r => r.input), [['cycling']], 'header order, case and generated UUIDs are not route changes')
+  const changed = await api('PATCH', 'settings', { provider: { profiles: [{ ...profile, baseUrl: url + '/elsewhere' }] } })
+  assert.equal(changed.provider.embeddingProfile, undefined)
+  const requests = seen.length
+  assert.deepEqual(await api('GET', 'memory?q=cycling'), [])
+  assert.equal(seen.length, requests)
+})

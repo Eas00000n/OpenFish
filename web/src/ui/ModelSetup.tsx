@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api } from '../api.ts'
+import { api, getMobileMode, isMobileApp } from '../api.ts'
 import type { Config, KeyTest, ModelInfo, PetProvider, ProviderPreset, ProviderProfile, ThinkingLevel } from '../api.ts'
 import { errText, patchPet, saveSettings, setPet, toast, useStore } from '../store.ts'
 import { Icon } from '../icons.tsx'
@@ -686,7 +686,53 @@ function MultiProviderSection({
           </div>
         </div>
       )}
+      {profiles.length > 0 && !(isMobileApp() && getMobileMode() === 'standalone') && (
+        <EmbeddingSettings provider={config.provider} />
+      )}
     </details>
+  )
+}
+
+function EmbeddingSettings({ provider }: { provider: Config['provider'] }) {
+  const [profile, setProfile] = useState(provider.embeddingProfile ?? '')
+  const [model, setModel] = useState(provider.embeddingModel ?? '')
+  const [weight, setWeight] = useState(provider.vectorWeight ?? 0.5)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setProfile(provider.embeddingProfile ?? '') }, [provider.embeddingProfile])
+  useEffect(() => { setModel(provider.embeddingModel ?? '') }, [provider.embeddingModel])
+  useEffect(() => { setWeight(provider.vectorWeight ?? 0.5) }, [provider.vectorWeight])
+  const changed = profile !== (provider.embeddingProfile ?? '') || model.trim() !== (provider.embeddingModel ?? '') || weight !== (provider.vectorWeight ?? 0.5)
+  const save = async () => {
+    setBusy(true)
+    await saveSettings({ provider: { embeddingProfile: profile, embeddingModel: model.trim(), vectorWeight: weight } })
+    setBusy(false)
+  }
+  return (
+    <div className="util-box">
+      <label className="field">
+        <span className="field-label">{t('记忆向量检索')}</span>
+        <select value={profile} onChange={e => setProfile(e.target.value)}>
+          <option value="">{t('已关闭')}</option>
+          {provider.profiles?.map(p => <option key={p.id} value={p.id}>{p.name} ({host(p.baseUrl) || p.providerId})</option>)}
+        </select>
+      </label>
+      {profile && <>
+        <p className="hint">{t('启用后，所有鱼的长期记忆、搜索词和触发自动召回的聊天消息全文都会发给所选服务商。请使用兼容 OpenAI /embeddings 的接口。')}</p>
+        <label className="field">
+          <span className="field-label">{t('向量模型')}</span>
+          <input value={model} onChange={e => setModel(e.target.value)} spellCheck={false} placeholder="BAAI/bge-m3" />
+        </label>
+        <label className="field">
+          <span className="field-label">{t('向量权重')} {Math.round(weight * 100)}% · BM25 {100 - Math.round(weight * 100)}%</span>
+          <input type="range" min="0" max="1" step="0.05" value={weight} onChange={e => setWeight(Number(e.target.value))} />
+        </label>
+      </>}
+      <div className="row-actions">
+        <button type="button" className="btn primary small" disabled={busy || !changed || (!!profile && !model.trim())} onClick={() => void save()}>
+          {t('保存检索设置')}
+        </button>
+      </div>
+    </div>
   )
 }
 

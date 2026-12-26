@@ -56,21 +56,21 @@ const englishWord = (w: string) => /^[a-z]+$/.test(w)
 
 export interface Tokens { w: string[]; g: string[]; u: string[] }
 
-/** words (segmenter, >=2 chars or latin), CJK bigrams, CJK unigrams; all lowercase and unique per list. */
-export function tokenize(text: string, maxChars = 4000): Tokens {
+/** Unique terms for overlap scoring. The BM25 chunk index also needs term frequencies. */
+export function tokenize(text: string, maxChars = 4000, frequencies = false): Tokens {
   const t = toSimplified((text || '').slice(0, maxChars).toLowerCase()).replace(/[’']s\b/g, '').replace(/[’']/g, '')
-  const w = new Set<string>(), g = new Set<string>(), u = new Set<string>()
+  const w: string[] = [], g: string[] = [], u: string[] = []
   for (const s of seg.segment(t)) {
     if (!s.isWordLike) continue
     const x = s.segment
-    if (x.length >= 2 && CJK.test(x) && !/[^\u3400-\u9fff\uf900-\ufaff]/.test(x)) w.add(x)
+    if (x.length >= 2 && CJK.test(x) && !/[^\u3400-\u9fff\uf900-\ufaff]/.test(x)) w.push(x)
   }
-  for (const m of t.match(LATIN) || []) if (m.length >= 2) w.add(englishWord(m) ? stem(m) : m)
+  for (const m of t.match(LATIN) || []) if (m.length >= 2) w.push(englishWord(m) ? stem(m) : m)
   for (const run of t.match(CJK_RUN) || []) {
-    for (const ch of run) u.add(ch)
-    for (let i = 0; i + 1 < run.length; i++) g.add(run.slice(i, i + 2))
+    for (const ch of run) u.push(ch)
+    for (let i = 0; i + 1 < run.length; i++) g.push(run.slice(i, i + 2))
   }
-  return { w: [...w], g: [...g], u: [...u] }
+  return frequencies ? { w, g, u } : { w: [...new Set(w)], g: [...new Set(g)], u: [...new Set(u)] }
 }
 
 /** Terms used to compare two short texts: bigrams + latin/number words, minus stop grams. */
