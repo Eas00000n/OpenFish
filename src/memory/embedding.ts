@@ -44,12 +44,14 @@ export function configuredEmbedder(p: Config['provider']): EmbeddingProvider | u
   // A gateway may route the same model alias differently by tenant or header. Fingerprint
   // stable templates before expanding per-request placeholders. Persist only the digest.
   const route = Object.entries(extra ?? {}).map(([k, v]) => [k.toLowerCase(), v.trim()]).sort(([a], [b]) => a.localeCompare(b))
-  const id = createHash('sha256').update(JSON.stringify([profile.id, providerId, url, model, route, apiKey])).digest('hex')
+  const query = p.embeddingQueryPrefix ?? ''
+  const passage = p.embeddingPassagePrefix ?? ''
+  // Only passage inputs are stored. Keep the old fingerprint for unprefixed indexes.
+  const identity = [profile.id, providerId, url, model, route, apiKey]
+  if (passage) identity.push(passage)
+  const id = createHash('sha256').update(JSON.stringify(identity)).digest('hex')
 
-  // The Etsu Memory model card specifies asymmetric retrieval. Split the raw text
-  // first so a context-length retry gives every query fragment exactly one instruction.
-  const etsu = /(?:^|\/)Etsu-Embedding-0\.8B-Memory(?:-GGUF|-Q8_0|-Q4_K_M|-F16)?(?:\.gguf)?$/i.test(model)
-  const instruction = 'Instruct: Given a query, retrieve relevant passages that answer the query\nQuery: '
+  // Split raw text on overflow so each retried fragment gets exactly one prefix.
   async function request(input: string[], signal?: AbortSignal, prefix = ''): Promise<Float32Array[][]> {
     const headers = headersFor(flavorOf('openai'), apiKey, extra)
     const bodyText = JSON.stringify({ model, input: prefix ? input.map(text => prefix + text) : input })
@@ -83,11 +85,12 @@ export function configuredEmbedder(p: Config['provider']): EmbeddingProvider | u
     return result.map(v => [v])
   }
 
+  const etsu = /(?:^|\/)Etsu-Embedding-0\.8B-Memory(?:-GGUF|-Q8_0|-Q4_K_M|-F16)?(?:\.gguf)?$/i.test(model)
   return {
     id,
     // Calibrated with scripts/eval-memory.mjs. Other models have different cosine distributions.
     ...(etsu && { minSimilarity: 0.55, minRecallSimilarity: 0.55, maxBatchChars: INPUT_LIMIT }),
     embed: async (input, signal, inputType) =>
-      (await request(input, signal, etsu && inputType === 'query' ? instruction : '')).map(mean),
+      (await request(input, signal, inputType === 'query' ? query : passage)).map(mean),
   }
 }

@@ -9,6 +9,8 @@ import { splits } from './memory-cases.mjs'
 const encoder = configuredEmbedder({
   profiles: [{ id: 'local', baseUrl: 'http://127.0.0.1:18751/v1', providerId: 'custom', apiKey: '' }],
   embeddingProfile: 'local', embeddingModel: 'Etsu-Embedding-0.8B-Memory-Q8_0.gguf',
+  embeddingQueryPrefix: 'Instruct: Given a query, retrieve relevant passages that answer the query\nQuery: ',
+  embeddingPassagePrefix: '',
 })
 const facts = splits.flatMap(s => s.facts)
 const vectors = { passage: new Map(), query: new Map() }

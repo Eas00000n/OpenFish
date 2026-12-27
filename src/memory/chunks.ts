@@ -4,6 +4,7 @@
  * If a tokenizer still overflows, the HTTP adapter splits again and pools the results.
  */
 export const INPUT_LIMIT = 512 - 2
+export const PREFIX_LIMIT = 2000 // UTF-16 code units per user-supplied prefix
 
 /** Prefer a sentence or word boundary near halfway. Never bisect a surrogate pair. */
 export function bisect(text: string): [string, string] {

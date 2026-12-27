@@ -7,6 +7,7 @@ import { kvGet, kvSet } from './db.ts'
 import { setLang, t, tk } from '../i18n/index.ts'
 import { HEADER_NAME, isMasked } from './config.ts'
 import { isProviderId, presetOf, sameOrigin } from './providers.ts'
+import { PREFIX_LIMIT } from '../memory/chunks.ts'
 
 /** A setting the owner cannot have meant; the message is plain Chinese and names the setting. */
 export class SettingsError extends Error {}
@@ -35,6 +36,12 @@ const text = (max: number, empty = false): Check => (v, l) => {
   if (!s && !empty) throw new SettingsError(t('「{label}」不能是空的', { label: t(l) }))
   if (s.length > max) throw new SettingsError(t('「{label}」太长了', { label: t(l) }))
   return s
+}
+// Prefixes are concatenated literally. The last space or line break is often the separator.
+const embeddingPrefix: Check = (v, l) => {
+  if (typeof v !== 'string') throw new SettingsError(t('「{label}」要是一段文字', { label: t(l) }))
+  if (v.length > PREFIX_LIMIT) throw new SettingsError(t('「{label}」太长了', { label: t(l) }))
+  return v
 }
 const url: Check = (v, l) => {
   const s = text(500, true)(v, l) as string
@@ -180,6 +187,7 @@ const RULES: Record<string, [string, Record<string, [string, Check]>]> = {
     baseUrl: [tk('接口地址'), url], apiKey: ['API key', key], model: [tk('模型'), text(200)], utilityModel: [tk('后台用的模型'), text(200)], vision: [tk('能看图'), bool],
     headers: [tk('请求头'), headersCheck], profiles: [tk('服务商配置'), profilesCheck], activeProfile: [tk('当前服务商配置'), profileRef], utilityProfile: [tk('后台服务商配置'), profileRef],
     embeddingProfile: [tk('服务商配置'), profileRef], embeddingModel: [tk('向量模型'), text(200, true)], vectorWeight: [tk('向量权重'), num(0, 1)],
+    embeddingQueryPrefix: [tk('Query 前缀'), embeddingPrefix], embeddingPassagePrefix: [tk('Passage 前缀'), embeddingPrefix],
   }],
   context: [tk('脑容量'), { maxTokens: [tk('最多记住多少'), num(1, 1e9)] }],
   human: [tk('像个真人'), {

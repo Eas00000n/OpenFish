@@ -53,6 +53,8 @@ export interface Config {
     utilityProfile?: string // selected profile id for background tasks (optional)
     embeddingProfile?: string // only this explicitly selected profile may receive memories
     embeddingModel?: string
+    embeddingQueryPrefix?: string // literal query prefix, including spaces and line breaks
+    embeddingPassagePrefix?: string // only this prefix affects stored vectors
     vectorWeight?: number // 0..1, BM25 gets the complementary weight
   }
   context: { maxTokens: number; reserveTokens: number; keepRecentTokens: number } // default 256_000 / 24_000 / 32_000

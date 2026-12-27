@@ -21,7 +21,7 @@ interface Session {
 }
 export interface VectorQuery { vector: Float32Array; weight: number; minSimilarity: number; minRecallSimilarity?: number }
 
-async function embed(s: Session, texts: string[], signal: AbortSignal, inputType: 'passage' | 'query') {
+async function embed(provider: EmbeddingProvider, texts: string[], signal: AbortSignal, inputType: 'passage' | 'query') {
   signal.throwIfAborted()
   // An injected encoder may not implement cancellation. Stop waiting even in that case.
   let abort: () => void
@@ -30,7 +30,7 @@ async function embed(s: Session, texts: string[], signal: AbortSignal, inputType
     signal.addEventListener('abort', abort, { once: true })
   })
   try {
-    const vectors = await Promise.race([s.provider.embed(texts, signal, inputType), cancelled])
+    const vectors = await Promise.race([provider.embed(texts, signal, inputType), cancelled])
     if (vectors.length !== texts.length || vectors.some(v =>
       !(v instanceof Float32Array) || !v.length || v.length !== vectors[0].length || !v.every(Number.isFinite) || !v.some(x => x !== 0)
     )) throw new Error('Invalid embedding batch')
@@ -62,12 +62,17 @@ export class VectorIndex {
   }
 
   refresh() {
-    this.close()
     const config = this.app.config.get().provider
     const provider = this.override ?? configuredEmbedder(config)
     this.weight = config.vectorWeight ?? 0.5
-    if (!provider || !this.weight) return
+    if (!provider || !this.weight) return this.close()
     const id = provider.id || this.anonymousId
+    // Query-only edits must not cancel an in-flight document batch or reset its retry budget.
+    if (this.session && (this.session.provider.id || this.anonymousId) === id) {
+      this.session.provider = provider
+      return
+    }
+    this.close()
     if (this.store.meta('embedding_id') !== id) this.store.tx(() => {
       this.store.db.exec('update mem_chunk set vector=null where vector is not null')
       this.store.setMeta('embedding_id', id)
@@ -120,7 +125,7 @@ export class VectorIndex {
     const signal = AbortSignal.any([s.controller.signal, AbortSignal.timeout(INDEX_TIMEOUT)])
     let vectors: Float32Array[]
     try {
-      vectors = await embed(s, rows.map(r => r.text), signal, 'passage')
+      vectors = await embed(s.provider, rows.map(r => r.text), signal, 'passage')
     } catch (e) {
       if (this.session !== s) return
       if (signal.aborted || e instanceof EmbeddingServiceError) throw e
@@ -168,9 +173,10 @@ export class VectorIndex {
     const signal = AbortSignal.any(signals)
     try {
       const parts = this.store.split(text)
+      const provider = s.provider // keep the same prefix across all batches of this query
       const all: Float32Array[] = []
       for (let i = 0; i < parts.length; i += BATCH) {
-        all.push(...await embed(s, parts.slice(i, i + BATCH).map(c => c.text), signal, 'query'))
+        all.push(...await embed(provider, parts.slice(i, i + BATCH).map(c => c.text), signal, 'query'))
       }
       const vector = mean(all)
       // Allow fresh writes to catch up, but never wait on an entire historical backfill.

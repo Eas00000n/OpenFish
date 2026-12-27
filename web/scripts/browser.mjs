@@ -44,7 +44,7 @@ export async function launch(chromium) {
 
 /** A Vite dev server for web/ (no file watching: an edit elsewhere in the repo would reload the page mid-step). */
 export async function startVite() {
-  const { createServer } = await import(createRequire(join(web, 'package.json')).resolve('vite'))
+  const { createServer } = await import('vite')
   const server = await createServer({ root: web, configFile: join(web, 'vite.config.ts'), logLevel: 'error', server: { port: 0, host: '127.0.0.1', strictPort: false, watch: null, hmr: false, forwardConsole: false } })
   await server.listen()
   const addr = server.httpServer.address()

@@ -305,6 +305,8 @@ OpenFish 本身是免费的，但她要用一个 AI 模型来思考和说话，�
 2. 在「记忆向量检索」里选中该配置，在「向量模型」填服务端提供的 Embedding 模型 ID。默认向量和 BM25 各占 50%。调高向量权重偏向同义表达，调低则偏向原词。
 3. 点击「保存检索设置」。首次启用和切换模型会后台分批建立索引。启用后，**所有鱼的有效长期记忆和检索文本（包括触发召回的聊天消息）会发给所选服务商**，可能产生费用。每条鱼的索引分开保存在本地。关闭后停止发送，服务不可用时仍可用关键词检索。
 
+如果模型要求特定的输入格式，在「Query 前缀」和「Passage 前缀」中分别填写查询和记忆片段的前缀。可直接按 Enter 换行，末尾的空格也会保留。两个输入框起初均为空，留空就不加前缀。只改 Query 不会重建索引。修改或清空 Passage 后会自动重新编码所有有效记忆片段。
+
 「记忆」页显示每条记忆最相关的片段，可以展开查看原文。自动召回和 `recall_memory` 都使用 `[记忆编号#片段序号]` 标记出处。`GET /api/memory?q=…` 保留可编辑的完整 `text`，命中信息放在 `chunk` 中（`memoryId`、从 1 开始的 `index`、`text`、`score`）。「翻聊天记录」仍查原始聊天。
 
 ### 平时用
@@ -411,11 +413,14 @@ npm run typecheck
   "provider": {
     "embeddingProfile": "local",
     "embeddingModel": "my-embedding",
+    "embeddingQueryPrefix": "Instruct: Find relevant memories\nQuery: ",
+    "embeddingPassagePrefix": "passage: ",
     "vectorWeight": 0.5
   }
 }
 ```
 
+- 两个前缀字段各自可选，最多 2000 个 UTF-16 码元。PATCH 中省略字段会保留原设置，传 `""` 清空对应前缀。前缀直接拼在每个片段前，不额外插入分隔符，也不改变原文或关键词索引。
 - 将 `embeddingProfile` 设为 `""` 可关闭服务。向量权重 `w` 的范围为 0 到 1，设为 0 时不请求向量服务。切换服务商配置、接口地址、模型、凭据或网关请求头后会重建向量索引。调整请求头顺序或名称大小写不会触发重建。
 - `mem_item` 保留原文，`mem_chunk` 保存片段、父记忆编号、段落分组和 Float32 向量。512 个 token 的上下文为特殊符号预留 2 个位置。`createMemory(app, { embedder })` 可传入带 `countTokens(text)` 和稳定 `id` 的编码器。HTTP 接口缺少对应分词器时，每个 UTF-16 码元按 1 个 token 估算，若服务端明确报超长，会继续二分并对向量取算术平均。
 - 优先保留整段，超长段在中点附近的标点或空白处递归切分。连续汉字被切开时，关键词索引会为后一个片段保留前一个汉字，向量编码仍使用原片段。同一段全部片段编码完成后才对向量取均值，再与查询向量计算余弦相似度。长查询也分块取均值。
@@ -425,7 +430,12 @@ npm run typecheck
 
 #### 本地复测 Etsu Memory
 
-使用 [Etsu Memory 模型卡](https://huggingface.co/Rebine/Etsu-Embedding-0.8B-Memory-GGUF) 中的 Q8_0 文件，在模型所在目录启动 llama.cpp。服务商地址填 `http://127.0.0.1:18751/v1`，向量模型填下方的完整别名。识别到 Etsu Memory 模型名时，OpenFish 只为查询添加检索指令。自行改用其他别名会走通用接口。
+使用 [Etsu Memory 模型卡](https://huggingface.co/Rebine/Etsu-Embedding-0.8B-Memory-GGUF) 中的 Q8_0 文件，在模型所在目录启动 llama.cpp。服务商地址填 `http://127.0.0.1:18751/v1`，向量模型填下方的完整别名。要复现脚本的输入格式，请将「Passage 前缀」留空，在「Query 前缀」里输入以下两行，并在第二行冒号后加一个空格。模型名称不会自动添加前缀。
+
+```text
+Instruct: Given a query, retrieve relevant passages that answer the query
+Query:
+```
 
 ```sh
 llama-server -m Etsu-Embedding-0.8B-Memory-Q8_0.gguf --alias Etsu-Embedding-0.8B-Memory-Q8_0.gguf --host 127.0.0.1 --port 18751 --embedding --pooling last -c 2048 -np 1 -b 2048 -ub 2048 -t 4

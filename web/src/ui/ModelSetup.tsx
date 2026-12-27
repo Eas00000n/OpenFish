@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { PREFIX_LIMIT } from '../../../src/memory/chunks.ts'
 import { api, getMobileMode, isMobileApp } from '../api.ts'
 import type { Config, KeyTest, ModelInfo, PetProvider, ProviderPreset, ProviderProfile, ThinkingLevel } from '../api.ts'
 import { errText, patchPet, saveSettings, setPet, toast, useStore } from '../store.ts'
@@ -696,15 +697,24 @@ function MultiProviderSection({
 function EmbeddingSettings({ provider }: { provider: Config['provider'] }) {
   const [profile, setProfile] = useState(provider.embeddingProfile ?? '')
   const [model, setModel] = useState(provider.embeddingModel ?? '')
+  const [query, setQuery] = useState(provider.embeddingQueryPrefix ?? '')
+  const [passage, setPassage] = useState(provider.embeddingPassagePrefix ?? '')
   const [weight, setWeight] = useState(provider.vectorWeight ?? 0.5)
   const [busy, setBusy] = useState(false)
   useEffect(() => { setProfile(provider.embeddingProfile ?? '') }, [provider.embeddingProfile])
   useEffect(() => { setModel(provider.embeddingModel ?? '') }, [provider.embeddingModel])
+  useEffect(() => { setQuery(provider.embeddingQueryPrefix ?? '') }, [provider.embeddingQueryPrefix])
+  useEffect(() => { setPassage(provider.embeddingPassagePrefix ?? '') }, [provider.embeddingPassagePrefix])
   useEffect(() => { setWeight(provider.vectorWeight ?? 0.5) }, [provider.vectorWeight])
-  const changed = profile !== (provider.embeddingProfile ?? '') || model.trim() !== (provider.embeddingModel ?? '') || weight !== (provider.vectorWeight ?? 0.5)
+  const changed = profile !== (provider.embeddingProfile ?? '') || model.trim() !== (provider.embeddingModel ?? '') ||
+    query !== (provider.embeddingQueryPrefix ?? '') || passage !== (provider.embeddingPassagePrefix ?? '') ||
+    weight !== (provider.vectorWeight ?? 0.5)
   const save = async () => {
     setBusy(true)
-    await saveSettings({ provider: { embeddingProfile: profile, embeddingModel: model.trim(), vectorWeight: weight } })
+    await saveSettings({ provider: {
+      embeddingProfile: profile, embeddingModel: model.trim(), vectorWeight: weight,
+      embeddingQueryPrefix: query, embeddingPassagePrefix: passage,
+    } })
     setBusy(false)
   }
   return (
@@ -722,6 +732,17 @@ function EmbeddingSettings({ provider }: { provider: Config['provider'] }) {
           <span className="field-label">{t('向量模型')}</span>
           <input value={model} onChange={e => setModel(e.target.value)} spellCheck={false} placeholder="BAAI/bge-m3" />
         </label>
+        <label className="field">
+          <span className="field-label">{t('Query 前缀')}</span>
+          <textarea className="q-text" rows={2} value={query} onChange={e => setQuery(e.target.value)}
+            placeholder={t('不加前缀')} maxLength={PREFIX_LIMIT} spellCheck={false} />
+        </label>
+        <label className="field">
+          <span className="field-label">{t('Passage 前缀')}</span>
+          <textarea className="q-text" rows={2} value={passage} onChange={e => setPassage(e.target.value)}
+            placeholder={t('不加前缀')} maxLength={PREFIX_LIMIT} spellCheck={false} />
+        </label>
+        <p className="prof-sub">{t('保留空格和换行，留空不加前缀。Query 用于查询，修改后无需重建索引。Passage 用于记忆片段，修改后会自动重建向量索引。')}</p>
         <label className="field">
           <span className="field-label">{t('向量权重')} {Math.round(weight * 100)}% · BM25 {100 - Math.round(weight * 100)}%</span>
           <input type="range" min="0" max="1" step="0.05" value={weight} onChange={e => setWeight(Number(e.target.value))} />

@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { startServer } from '../../src/core/server.ts'
 import { createConfig } from '../../src/core/config.ts'
+import { updateSettings, SettingsError } from '../../src/core/settings.ts'
 import { createMemory } from '../../src/memory/index.ts'
 import { configuredEmbedder } from '../../src/memory/embedding.ts'
 import { bootCore, tmpHome } from './helpers.ts'
@@ -118,13 +119,29 @@ test('a saved OpenAI-compatible profile powers the existing settings and memory 
   const prefix = 'Instruct: Given a query, retrieve relevant passages that answer the query\nQuery: '
   await etsu.embed(['自行车'], undefined, 'passage')
   assert.deepEqual(seen.at(-1)?.input, ['自行车'])
+  await etsu.embed(['单车'], undefined, 'query')
+  assert.deepEqual(seen.at(-1)?.input, ['单车'], 'no model supplies a hidden prefix')
+  const instructed = configuredEmbedder({ ...app.config.get().provider,
+    embeddingModel: 'Rebine/Etsu-Embedding-0.8B-Memory-Q8_0.gguf', embeddingQueryPrefix: prefix })!
+  assert.equal(instructed.id, etsu.id)
   const before = seen.length
-  await etsu.embed(['x'.repeat(40)], undefined, 'query')
+  await instructed.embed(['x'.repeat(40)], undefined, 'query')
   const attempts = seen.slice(before).flatMap(r => r.input)
   assert.ok(attempts.length > 1, 'the mock rejected the first prefixed query as too long')
   assert.ok(attempts.every(s => s.startsWith(prefix) && /^x+$/.test(s.slice(prefix.length))))
   await encoder.embed(['cycling'], undefined, 'query')
   assert.deepEqual(seen.at(-1)?.input, ['cycling'])
+
+  const custom = configuredEmbedder({ ...app.config.get().provider, embeddingPassagePrefix: ' doc\n ', embeddingQueryPrefix: ' ask\n ' })!
+  for (const [inputType, start] of [['passage', ' doc\n '], ['query', ' ask\n ']] as const) {
+    const offset = seen.length
+    await custom.embed(['z'.repeat(180)], undefined, inputType)
+    const retries = seen.slice(offset).flatMap(r => r.input)
+    assert.ok(retries.length > 1)
+    assert.ok(retries.every(s => s.startsWith(start) && /^z+$/.test(s.slice(start.length))))
+  }
+  await api('PATCH', 'settings', { provider: { embeddingQueryPrefix: 123 } }, 400)
+  await api('PATCH', 'settings', { provider: { embeddingPassagePrefix: 'p'.repeat(2001) } }, 400)
 
   mode = 'ok'
   await api('PATCH', 'settings', { provider: { embeddingModel: 'v2' } })
@@ -143,4 +160,67 @@ test('a saved OpenAI-compatible profile powers the existing settings and memory 
   const requests = seen.length
   assert.deepEqual(await api('GET', 'memory?q=cycling'), [])
   assert.equal(seen.length, requests)
+})
+
+test('literal multiline prefixes survive reload and only changes to passage inputs trigger reindexing', async t => {
+  const home = tmpHome()
+  const { app, agent } = bootCore(home, 'http://127.0.0.1:9')
+  const memory = createMemory(app)
+  app.memory = memory
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  const calls: string[][] = []
+  let firstSignal: AbortSignal | null | undefined
+  t.mock.method(globalThis, 'fetch', async (_url: URL, init: RequestInit) => {
+    const { input } = JSON.parse(String(init.body)) as { input: string[] }
+    calls.push(input)
+    if (calls.length === 1) { firstSignal = init.signal; await pending }
+    return Response.json({ data: input.map((_, index) => ({ index, embedding: [1, 0] })) })
+  })
+  t.after(async () => { release(); memory.close(); await agent.shutdown(); app.db.close() })
+  const save = async (provider: unknown) => (await updateSettings(app, { provider })).next.provider
+  const model = 'Etsu-Embedding-0.8B-Memory-Q8_0.gguf'
+  const profile = { id: 'local', name: 'Local', providerId: 'custom', baseUrl: 'http://127.0.0.1:9/v1', apiKey: '' }
+  const docs = ['first memory', 'second memory']
+  for (const text of docs) memory.add({ text, kind: 'profile' })
+  await save({ profiles: [profile], embeddingProfile: profile.id, embeddingModel: model })
+  const id = () => memory.store.meta('embedding_id')
+  const original = id()
+  assert.deepEqual(calls, [docs])
+
+  const query = '  task\nQuery: '
+  await save({ embeddingQueryPrefix: query })
+  assert.equal(firstSignal?.aborted, false, 'an in-flight passage batch must survive query edits')
+  release()
+  await memory.search('lookup')
+  assert.deepEqual(calls.splice(0), [docs, [query + 'lookup']])
+  assert.equal(id(), original)
+  assert.equal(createConfig(home).get().provider.embeddingQueryPrefix, query)
+
+  const passage = '  context\nPassage: \n'
+  await save({ embeddingPassagePrefix: passage })
+  assert.notEqual(id(), original)
+  assert.deepEqual(calls, [docs.map(text => passage + text)], 'rebuild begins without a search')
+  await memory.search('next')
+  assert.deepEqual(calls.splice(0), [docs.map(text => passage + text), [query + 'next']])
+  assert.deepEqual(memory.list().map(m => m.text).sort(), docs)
+  const updated = id()
+  await save({ embeddingQueryPrefix: '', embeddingPassagePrefix: passage })
+  await memory.search('bare')
+  assert.deepEqual(calls.splice(0), [['bare']])
+  assert.equal(id(), updated)
+  const saved = createConfig(home).get().provider
+  assert.equal(saved.embeddingQueryPrefix, '')
+  assert.equal(saved.embeddingPassagePrefix, passage)
+
+  await save({ embeddingPassagePrefix: '' })
+  await memory.search('again')
+  assert.deepEqual(calls.splice(0), [docs, ['again']])
+  assert.equal(id(), original, 'an empty passage prefix uses the existing unprefixed index identity')
+  assert.equal(createConfig(home).get().provider.embeddingPassagePrefix, '')
+  await save({ embeddingQueryPrefix: '\n  ' })
+  await memory.search('whitespace')
+  assert.deepEqual(calls, [['\n  whitespace']])
+  assert.equal(createConfig(home).get().provider.embeddingQueryPrefix, '\n  ')
+  await assert.rejects(save({ embeddingPassagePrefix: false }), SettingsError)
 })
