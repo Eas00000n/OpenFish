@@ -133,6 +133,40 @@ test('a mismatched query dimension leaves valid stored vectors intact and falls 
   assert.equal((await mem.search('单车'))[0].id, m.id)
 })
 
+test('stopping recall_memory cancels the first query batch before ranking or updating usage', async t => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const batches: AbortSignal[] = []
+  const { mem, tools } = setup(t, { async embed(texts, signal, type) {
+    if (type === 'query') {
+      batches.push(signal!)
+      if (batches.length === 1) await gate // ignores cancellation
+    }
+    return texts.map(() => vec(1, 0))
+  } })
+  const item = mem.add({ kind: 'event', text: '花园' })
+  await setImmediate()
+  const ranked = t.mock.method(mem.store.chunks, 'ranked')
+  const recall = tools.get('recall_memory')!
+  const turn = new AbortController()
+  const run = (query: string) => recall.run({ query }, { signal: turn.signal } as any)
+  const pending = run('花园'.repeat(2400))
+  await setImmediate()
+  assert.equal(batches.length, 1)
+  turn.abort()
+  const stopped = await Promise.race([pending, setImmediate().then(() => null)])
+  release()
+  await pending
+  assert.equal(batches[0].aborted, true)
+  assert.ok(stopped && !stopped.text.includes(item.id))
+  await run('花园')
+  assert.equal(batches.length, 1)
+  assert.equal(ranked.mock.callCount(), 0)
+  assert.equal(mem.store.get(item.id)?.useCount, 0)
+  assert.match((await recall.run({ query: '花园' }, {} as any)).text, /花园/)
+  assert.equal(mem.store.get(item.id)?.useCount, 1)
+})
+
 test('a stalled encoder cannot consume the entire agent recall timeout, even if it ignores cancellation', async t => {
   const { mem } = setup(t, { embed: () => new Promise(() => {}) })
   const item = mem.add({ kind: 'event', text: '隧道旁的花园' })
@@ -247,12 +281,40 @@ test('keyword search and recall retain CJK bigrams across hard splits only', asy
   assert.deepEqual(await mem.search('芒果'), [])
 })
 
+test('hard splits preserve complete English and alphanumeric search terms without joining separate words', async t => {
+  const { mem } = setup(t)
+  for (const word of ['OpenFish', 'RX7600XT']) {
+    const left = '甲'.repeat(296) + word.slice(0, 4), right = word.slice(4) + '乙'.repeat(296)
+    const item = mem.add({ kind: 'event', text: left + right })
+    for (const separator of [' ', '\n', '-']) mem.add({ kind: 'event', text: left + separator + right })
+    assert.ok(chunkMemory(item.text).every(c => c.text.length <= INPUT_LIMIT))
+    const hits = await mem.search(word)
+    assert.deepEqual(hits.map(h => h.id), [item.id])
+    assert.ok(hits[0].chunk!.text.includes(word))
+    assert.ok((await mem.recall(word, word, 1500)).includes(word))
+  }
+})
+
+test('one word spanning several tokenizer cuts stays searchable in active and historical chunks', async t => {
+  const { mem } = setup(t, {
+    countTokens: text => text.length * 170,
+    async embed(texts) { return texts.map(() => vec(1, 0)) },
+  }, 0)
+  const item = mem.add({ kind: 'event', text: '甲OpenFish乙' })
+  assert.ok(mem.store.split(item.text).every(c => c.text.length <= 3))
+  assert.ok((await mem.search('openfish'))[0]?.chunk?.text.includes('OpenFish'))
+  const next = mem.add({ kind: 'event', text: '变更' })
+  mem.store.tx(() => mem.store.patch(item.id, { supersededBy: next.id }, Date.now()))
+  assert.ok((await mem.search('openfish'))[0]?.chunk?.text.includes('OpenFish'))
+  assert.equal(await mem.recall('openfish', 'old', 500), '')
+})
+
 test('upgrading an existing chunk index repairs hard boundaries without re-embedding the documents', async t => {
   const db = openDb(':memory:')
   const sent: string[] = []
   const open = () => createMemory(makeApp(db, new FakeLlm()).app, { embedder: {
     id: 'boundary-migration',
-    async embed(texts) { sent.push(...texts); return texts.map(s => s === '芒果' ? vec(0, 1) : vec(1, 0)) },
+    async embed(texts) { sent.push(...texts); return texts.map(s => s === '芒果' || s === 'OpenFish' ? vec(0, 1) : vec(1, 0)) },
   } })
   let mem = open()
   t.after(() => { mem.close(); db.close() })
@@ -268,6 +330,21 @@ test('upgrading an existing chunk index repairs hard boundaries without re-embed
   const hits = await mem.search('芒果')
   assert.equal(hits[0]?.id, item.id)
   assert.deepEqual(sent, ['芒果'])
+
+  const word = mem.add({ kind: 'event', text: '甲'.repeat(296) + 'OpenFish' + '乙'.repeat(296) })
+  await mem.search('初始化')
+  assert.ok(sent.includes('Fish' + '乙'.repeat(296)))
+  // Version 1 after the CJK migration had the prefix column but lost Latin words.
+  db.prepare("update mem_chunk set prefix='' where item_id=?").run(word.id)
+  for (const c of db.prepare('select n, text from mem_chunk where item_id=?').all(word.id)) {
+    mem.store.chunks.put(Number(c.n), String(c.text), true)
+  }
+  mem.store.setMeta('chunk_format', mem.store.meta('chunk_format')!.replace(/^2-/, '1-'))
+  mem.close()
+  sent.length = 0
+  mem = open()
+  assert.deepEqual((await mem.search('OpenFish')).map(hit => hit.id), [word.id])
+  assert.deepEqual(sent, ['OpenFish'])
 })
 
 test('explicit history matches a predecessor even when its successor only shares a weak term', async t => {

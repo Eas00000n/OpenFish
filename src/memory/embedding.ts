@@ -8,6 +8,27 @@ import type { EmbeddingProvider } from './search.ts'
 /** Retrying subsets will not fix connectivity, authentication or service availability. */
 export class EmbeddingServiceError extends Error {}
 
+/** Only a size limit or a rejection tied to the input can improve by splitting a batch. */
+async function rejection(res: Response): Promise<'length' | 'input' | 'service'> {
+  if (res.status === 413) return 'length'
+  if (res.status !== 400 && res.status !== 422) return 'service'
+  const body = await res.text()
+  let param: string | undefined
+  let reason = body
+  try {
+    const json = JSON.parse(body)
+    const error = json?.error ?? (Array.isArray(json?.detail) ? json.detail[0] : json)
+    if (error && typeof error === 'object') {
+      param = error.param ?? error.loc?.[1]
+      reason = [error.code, error.type, error.message, error.msg, error.detail].join(' ')
+    }
+  } catch { /* Some compatible servers return plain text. */ }
+  if (param && !/^input(?:$|\.|\[)/i.test(param)) return 'service'
+  if (/context.length|too[ _-](long|many[ _-]tokens)|max(?:imum)?[ _-]?(?:sequence|input|token|length)|exceed.{0,30}(?:limit|token)/i.test(reason)) return 'length'
+  if (param || /(?:invalid|bad|empty|malformed)[ _-]?input|\binput\b.{0,25}(?:invalid|empty|must|unsupported)/i.test(reason)) return 'input'
+  return 'service'
+}
+
 /** Average coordinates before cosine normalization. Do not give shorter recursive branches extra weight. */
 export function mean(vectors: Float32Array[]): Float32Array {
   if (vectors.length === 1) return vectors[0]
@@ -52,25 +73,29 @@ export function configuredEmbedder(p: Config['provider']): EmbeddingProvider | u
   const id = createHash('sha256').update(JSON.stringify(identity)).digest('hex')
 
   // Split raw text on overflow so each retried fragment gets exactly one prefix.
-  async function request(input: string[], signal?: AbortSignal, prefix = ''): Promise<Float32Array[][]> {
+  async function request(input: string[], signal: AbortSignal | undefined, prefix: string, beforeRetry?: () => void): Promise<Float32Array[][]> {
+    signal?.throwIfAborted()
     const headers = headersFor(flavorOf('openai'), apiKey, extra)
     const bodyText = JSON.stringify({ model, input: prefix ? input.map(text => prefix + text) : input })
     const res = await fetch(url, { method: 'POST', headers, redirect: 'error', signal, body: bodyText })
       .catch(() => { throw new EmbeddingServiceError('Embedding request failed') })
     if (!res.ok) {
-      // Tokenization is model-specific. Retry only explicit size errors, never auth/rate errors.
-      const tooLong = res.status === 413 || ([400, 422].includes(res.status) &&
-        /context.length|too (long|many tokens)|max(?:imum)?[ _-]?(?:sequence|input|token|length)|exceed.{0,30}(?:limit|token)/i.test(await res.text()))
-      if (tooLong && input.length > 1) {
-        const mid = Math.floor(input.length / 2)
-        return [...await request(input.slice(0, mid), signal, prefix), ...await request(input.slice(mid), signal, prefix)]
+      const kind = await rejection(res)
+      const retry = (parts: string[]) => {
+        signal?.throwIfAborted()
+        beforeRetry?.()
+        return request(parts, signal, prefix, beforeRetry)
       }
-      if (tooLong && input[0].length > 8) {
+      if (kind === 'length' && input.length > 1) {
+        const mid = Math.floor(input.length / 2)
+        return [...await retry(input.slice(0, mid)), ...await retry(input.slice(mid))]
+      }
+      if (kind === 'length' && input[0].length > 8) {
         const parts = bisect(input[0]).map(s => s.trim()).filter(Boolean)
-        return [(await request(parts, signal, prefix)).flat()]
+        return [(await retry(parts)).flat()]
       }
       const message = 'Embedding HTTP ' + res.status
-      if (![400, 413, 422].includes(res.status)) throw new EmbeddingServiceError(message)
+      if (kind === 'service') throw new EmbeddingServiceError(message)
       throw new Error(message)
     }
     const body = await res.json() as { data?: { index?: number; embedding?: number[] }[] }
@@ -90,7 +115,7 @@ export function configuredEmbedder(p: Config['provider']): EmbeddingProvider | u
     id,
     // Calibrated with scripts/eval-memory.mjs. Other models have different cosine distributions.
     ...(etsu && { minSimilarity: 0.55, minRecallSimilarity: 0.55, maxBatchChars: INPUT_LIMIT }),
-    embed: async (input, signal, inputType) =>
-      (await request(input, signal, inputType === 'query' ? query : passage)).map(mean),
+    embed: async (input, signal, inputType, beforeRetry) =>
+      (await request(input, signal, inputType === 'query' ? query : passage, beforeRetry)).map(mean),
   }
 }

@@ -65,10 +65,11 @@ export function registerMemoryTools(app: App, mem: Memory) {
       required: ['query'],
     },
     label: a => t('翻记忆：{q}', { q: clip(String(a?.query ?? ''), 16) }),
-    async run(a) {
+    async run(a, c) {
       const q = String(a?.query ?? '').trim()
       if (!q) return { text: t('要找什么呢'), isError: true }
-      const hits = (await mem.recaller.find(q, true)).slice(0, 8)
+      const hits = (await mem.recaller.find(q, true, c.signal)).slice(0, 8)
+      if (c.signal?.aborted) return { text: '' }
       if (!hits.length) return { text: t('记忆里没有找到相关的事。'), summary: t('没想起来') }
       const ts = now(), lang = petLang(app)
       const lines = hits.map(h => h.m.supersededBy

@@ -5,7 +5,7 @@ import { makeQuery, scoreDoc, idfFor, type Query } from './search.ts'
 import type { Chunk } from './chunks.ts'
 import { MIN_SIMILARITY, vectorScores, type VectorIndex, type VectorQuery } from './vectors.ts'
 import { fmtDay, relDay, partOfDay, dayStart, textLang } from './time.ts'
-import { toSimplified } from './text.ts'
+import { stem, toSimplified } from './text.ts'
 import { tFor, tk, type Lang } from '../i18n/index.ts'
 
 const DAY = 86_400_000
@@ -19,10 +19,10 @@ interface Hit {
 export const reference = (id: string, chunk: Chunk) => `[${id}#${chunk.index}]`
 
 function excerpt(q: Query, chunk: Chunk): Chunk {
-  if (chunk.prefix && q.terms.has(toSimplified(chunk.prefix + chunk.text[0]))) {
-    return { ...chunk, text: chunk.prefix + chunk.text }
-  }
-  return chunk
+  if (!chunk.prefix) return chunk
+  const word = chunk.text.match(/^[a-z0-9]+/i)
+  const term = word ? stem((chunk.prefix + word[0]).toLowerCase()) : toSimplified(chunk.prefix + chunk.text[0])
+  return q.terms.has(term) ? { ...chunk, text: chunk.prefix + chunk.text } : chunk
 }
 
 export const RECALL_HEADER = tk('【你想起来的事】（自然地用，用不上就当没想起）')
@@ -153,8 +153,10 @@ export class Recaller {
   }
 
   /** One best excerpt per memory. Semantic candidates need no common word with the query. */
-  async find(query: string, includeOld = false): Promise<Hit[]> {
-    const vector = await this.vectors?.query(query)
+  async find(query: string, includeOld = false, signal?: AbortSignal): Promise<Hit[]> {
+    if (signal?.aborted) return []
+    const vector = await this.vectors?.query(query, signal)
+    if (signal?.aborted) return []
     return this.rank(makeQuery(query, this.cohesion), vector, includeOld)
   }
 

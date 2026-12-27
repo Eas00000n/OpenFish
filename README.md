@@ -406,12 +406,13 @@ npm run typecheck
 
 ### 记忆索引的实现
 
-已有的服务商配置可通过 `PATCH /api/settings` 选为向量服务。例如已保存配置的 ID 是 `local`，服务端模型名为 `my-embedding`，可提交以下内容。
+通过 `PATCH /api/settings` 选择向量服务时，需同时提交已确认的配置 ID 和完整的 `baseUrl`。例如已保存配置的 ID 是 `local`，接口地址是 `http://127.0.0.1:18751/v1`，服务端模型名为 `my-embedding`，可提交以下内容。
 
 ```json
 {
   "provider": {
     "embeddingProfile": "local",
+    "embeddingBaseUrl": "http://127.0.0.1:18751/v1",
     "embeddingModel": "my-embedding",
     "embeddingQueryPrefix": "Instruct: Find relevant memories\nQuery: ",
     "embeddingPassagePrefix": "passage: ",
@@ -420,6 +421,7 @@ npm run typecheck
 }
 ```
 
+- `embeddingBaseUrl` 只用于核对本次请求。若地址已被更改，请刷新设置并重新选择服务商。仅修改权重或前缀时可以省略 `embeddingProfile`。
 - 两个前缀字段各自可选，最多 2000 个 UTF-16 码元。PATCH 中省略字段会保留原设置，传 `""` 清空对应前缀。前缀直接拼在每个片段前，不额外插入分隔符，也不改变原文或关键词索引。
 - 将 `embeddingProfile` 设为 `""` 可关闭服务。向量权重 `w` 的范围为 0 到 1，设为 0 时不请求向量服务。切换服务商配置、接口地址、模型、凭据或网关请求头后会重建向量索引。调整请求头顺序或名称大小写不会触发重建。
 - `mem_item` 保留原文，`mem_chunk` 保存片段、父记忆编号、段落分组和 Float32 向量。512 个 token 的上下文为特殊符号预留 2 个位置。`createMemory(app, { embedder })` 可传入带 `countTokens(text)` 和稳定 `id` 的编码器。HTTP 接口缺少对应分词器时，每个 UTF-16 码元按 1 个 token 估算，若服务端明确报超长，会继续二分并对向量取算术平均。

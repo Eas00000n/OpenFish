@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { STOP, tokenize, ftsQuery, toSimplified, type Tokens } from './text.ts'
+import { QUERY_LIMIT } from './chunks.ts'
 
 // One full-text index: FTS5 when node:sqlite has it, else a plain table scanned with LIKE (slower, same results shape).
 export class Fts {
@@ -20,7 +21,7 @@ export class Fts {
   private get table() { return this.fts5 ? this.name : this.name + '_plain' }
 
   put(rowid: number, text: string, frequencies = false) {
-    // A chunk may have one extra character to keep its leading bigram searchable.
+    // Lexical overlap may extend a chunk past the normal tokenizer budget.
     const t = tokenize(text, frequencies ? text.length : 4000, frequencies)
     this.del(rowid)
     this.version++
@@ -73,7 +74,7 @@ export interface Query { terms: Map<string, number>; tokens: Tokens }
  * does not know (团子) still count and junk like 去吃 does not.
  */
 export function makeQuery(text: string, cohesion: (gram: string) => number): Query {
-  const tokens = tokenize(text, 1200)
+  const tokens = tokenize(text, QUERY_LIMIT)
   const words = tokens.w
   const terms = new Map<string, number>()
   for (const g of tokens.g) {
@@ -120,5 +121,6 @@ export interface EmbeddingProvider {
   maxBatchChars?: number
   /** Optional local tokenizer, excluding special tokens. */
   countTokens?(text: string): number
-  embed(texts: string[], signal?: AbortSignal, inputType?: 'passage' | 'query'): Promise<Float32Array[]>
+  /** Call before each internal retry so the queue can reject obsolete passages. */
+  embed(texts: string[], signal?: AbortSignal, inputType?: 'passage' | 'query', beforeRetry?: () => void): Promise<Float32Array[]>
 }

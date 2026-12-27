@@ -11,6 +11,7 @@ const INDEX_TIMEOUT = 30_000 // background work can outlast chat, especially on 
 const RETRY_MS = 30_000
 export const MIN_SIMILARITY = 0.6
 interface Pending { n: number; text: string }
+class StaleBatch extends Error {}
 interface Session {
   provider: EmbeddingProvider
   controller: AbortController
@@ -21,7 +22,7 @@ interface Session {
 }
 export interface VectorQuery { vector: Float32Array; weight: number; minSimilarity: number; minRecallSimilarity?: number }
 
-async function embed(provider: EmbeddingProvider, texts: string[], signal: AbortSignal, inputType: 'passage' | 'query') {
+async function embed(provider: EmbeddingProvider, texts: string[], signal: AbortSignal, inputType: 'passage' | 'query', beforeRetry?: () => void) {
   signal.throwIfAborted()
   // An injected encoder may not implement cancellation. Stop waiting even in that case.
   let abort: () => void
@@ -30,7 +31,7 @@ async function embed(provider: EmbeddingProvider, texts: string[], signal: Abort
     signal.addEventListener('abort', abort, { once: true })
   })
   try {
-    const vectors = await Promise.race([provider.embed(texts, signal, inputType), cancelled])
+    const vectors = await Promise.race([provider.embed(texts, signal, inputType, beforeRetry), cancelled])
     if (vectors.length !== texts.length || vectors.some(v =>
       !(v instanceof Float32Array) || !v.length || v.length !== vectors[0].length || !v.every(Number.isFinite) || !v.some(x => x !== 0)
     )) throw new Error('Invalid embedding batch')
@@ -125,9 +126,15 @@ export class VectorIndex {
     const signal = AbortSignal.any([s.controller.signal, AbortSignal.timeout(INDEX_TIMEOUT)])
     let vectors: Float32Array[]
     try {
-      vectors = await embed(s.provider, rows.map(r => r.text), signal, 'passage')
+      vectors = await embed(s.provider, rows.map(r => r.text), signal, 'passage', () => {
+        // Even fragments of a single input belong to the original AUTOINCREMENT row.
+        // Check only on retry. A changed batch is picked up afresh by fill().
+        if (this.session !== s) throw new StaleBatch()
+        const pending = this.store.db.prepare('select 1 from mem_chunk where n=? and vector is null')
+        if (!rows.every(r => pending.get(r.n))) throw new StaleBatch()
+      })
     } catch (e) {
-      if (this.session !== s) return
+      if (this.session !== s || e instanceof StaleBatch) return
       if (signal.aborted || e instanceof EmbeddingServiceError) throw e
       if (rows.length > 1) {
         const mid = Math.floor(rows.length / 2)
@@ -166,7 +173,7 @@ export class VectorIndex {
 
   async query(text: string, caller?: AbortSignal): Promise<VectorQuery | undefined> {
     const s = this.session
-    if (!s || !text.trim() || !this.store.db.prepare('select 1 from mem_chunk limit 1').get()) return
+    if (caller?.aborted || !s || !text.trim() || !this.store.db.prepare('select 1 from mem_chunk limit 1').get()) return
     this.schedule()
     const signals = [s.controller.signal, AbortSignal.timeout(QUERY_TIMEOUT)]
     if (caller) signals.push(caller)
@@ -178,10 +185,11 @@ export class VectorIndex {
       for (let i = 0; i < parts.length; i += BATCH) {
         all.push(...await embed(provider, parts.slice(i, i + BATCH).map(c => c.text), signal, 'query'))
       }
+      if (signal.aborted) return
       const vector = mean(all)
       // Allow fresh writes to catch up, but never wait on an entire historical backfill.
       if (s.task) await Promise.race([s.task, delay(500, undefined, { signal, ref: false })])
-      if (this.session !== s) return
+      if (signal.aborted || this.session !== s) return
       // Only document batches may change the stored dimension. A bad query must not erase an index.
       if (Number(this.store.meta('embedding_dim')) !== vector.length) return
       return { vector, weight: this.weight, minSimilarity: s.provider.minSimilarity ?? MIN_SIMILARITY,

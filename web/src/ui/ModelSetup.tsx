@@ -695,38 +695,44 @@ function MultiProviderSection({
 }
 
 function EmbeddingSettings({ provider }: { provider: Config['provider'] }) {
-  const [profile, setProfile] = useState(provider.embeddingProfile ?? '')
+  const current = provider.profiles?.find(p => p.id === provider.embeddingProfile)
+  const [selected, setSelected] = useState(current)
+  const profile = selected?.id ?? ''
+  const stale = selected && !provider.profiles?.some(p => p.id === profile && p.baseUrl === selected.baseUrl)
   const [model, setModel] = useState(provider.embeddingModel ?? '')
   const [query, setQuery] = useState(provider.embeddingQueryPrefix ?? '')
   const [passage, setPassage] = useState(provider.embeddingPassagePrefix ?? '')
   const [weight, setWeight] = useState(provider.vectorWeight ?? 0.5)
   const [busy, setBusy] = useState(false)
-  useEffect(() => { setProfile(provider.embeddingProfile ?? '') }, [provider.embeddingProfile])
+  useEffect(() => { setSelected(current) }, [current?.id, current?.baseUrl])
   useEffect(() => { setModel(provider.embeddingModel ?? '') }, [provider.embeddingModel])
   useEffect(() => { setQuery(provider.embeddingQueryPrefix ?? '') }, [provider.embeddingQueryPrefix])
   useEffect(() => { setPassage(provider.embeddingPassagePrefix ?? '') }, [provider.embeddingPassagePrefix])
   useEffect(() => { setWeight(provider.vectorWeight ?? 0.5) }, [provider.vectorWeight])
-  const changed = profile !== (provider.embeddingProfile ?? '') || model.trim() !== (provider.embeddingModel ?? '') ||
-    query !== (provider.embeddingQueryPrefix ?? '') || passage !== (provider.embeddingPassagePrefix ?? '') ||
-    weight !== (provider.vectorWeight ?? 0.5)
+  const changes = {
+    ...(profile !== (provider.embeddingProfile ?? '') && { embeddingProfile: profile }),
+    ...(model.trim() !== (provider.embeddingModel ?? '') && { embeddingModel: model.trim() }),
+    ...(query !== (provider.embeddingQueryPrefix ?? '') && { embeddingQueryPrefix: query }),
+    ...(passage !== (provider.embeddingPassagePrefix ?? '') && { embeddingPassagePrefix: passage }),
+    ...(weight !== (provider.vectorWeight ?? 0.5) && { vectorWeight: weight }),
+  }
   const save = async () => {
     setBusy(true)
-    await saveSettings({ provider: {
-      embeddingProfile: profile, embeddingModel: model.trim(), vectorWeight: weight,
-      embeddingQueryPrefix: query, embeddingPassagePrefix: passage,
-    } })
+    await saveSettings({ provider: { ...changes, embeddingBaseUrl: selected?.baseUrl } })
     setBusy(false)
   }
   return (
     <div className="util-box">
       <label className="field">
         <span className="field-label">{t('记忆向量检索')}</span>
-        <select value={profile} onChange={e => setProfile(e.target.value)}>
+        <select value={stale ? '' : profile} onChange={e => setSelected(provider.profiles?.find(p => p.id === e.target.value))}>
           <option value="">{t('已关闭')}</option>
           {provider.profiles?.map(p => <option key={p.id} value={p.id}>{p.name} ({host(p.baseUrl) || p.providerId})</option>)}
         </select>
       </label>
-      {profile && <>
+      {stale && <p className="hint">{t('请刷新页面，重新选择并确认向量服务的接口地址。')}</p>}
+      {selected && !stale && <>
+        <p className="prof-sub" style={{ overflowWrap: 'anywhere' }}>{selected.baseUrl}</p>
         <p className="hint">{t('启用后，所有鱼的长期记忆、搜索词和触发自动召回的聊天消息全文都会发给所选服务商。请使用兼容 OpenAI /embeddings 的接口。')}</p>
         <label className="field">
           <span className="field-label">{t('向量模型')}</span>
@@ -749,7 +755,7 @@ function EmbeddingSettings({ provider }: { provider: Config['provider'] }) {
         </label>
       </>}
       <div className="row-actions">
-        <button type="button" className="btn primary small" disabled={busy || !changed || (!!profile && !model.trim())} onClick={() => void save()}>
+        <button type="button" className="btn primary small" disabled={busy || stale || !Object.keys(changes).length || (!!profile && !model.trim())} onClick={() => void save()}>
           {t('保存检索设置')}
         </button>
       </div>

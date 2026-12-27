@@ -61,7 +61,8 @@ export class Store {
     const count = provider?.countTokens?.bind(provider)
     this.split = text => chunkMemory(text, count)
     const tokenizer = count ? (provider?.id || randomBytes(8).toString('hex')) : 'default'
-    const format = ['1', TOKENIZER, this.chunks.fts5, tokenizer].join('-')
+    const layout = [TOKENIZER, this.chunks.fts5, tokenizer].join('-')
+    const format = '2-' + layout
     // A replacement may share no keywords with its predecessor. Keep a separate
     // local-only history index so old text never enters the embedding queue or active IDF.
     const oldFormat = TOKENIZER + '-' + this.old.fts5
@@ -72,16 +73,19 @@ export class Store {
       }
       this.setMeta('old_format', oldFormat)
     })
-    if (!this.db.prepare('pragma table_info(mem_chunk)').all().some(c => c.name === 'prefix')) this.tx(() => {
+    const missingPrefix = !this.db.prepare('pragma table_info(mem_chunk)').all().some(c => c.name === 'prefix')
+    const previous = this.meta('chunk_format')
+    if (missingPrefix || previous === '1-' + layout) this.tx(() => {
       // The embedding input is unchanged. Only reindex the affected lexical rows.
-      this.db.exec("alter table mem_chunk add column prefix text not null default ''")
-      if (this.meta('chunk_format') !== format) return
-      const update = this.db.prepare('update mem_chunk set prefix=? where item_id=? and idx=? returning n')
+      if (missingPrefix) this.db.exec("alter table mem_chunk add column prefix text not null default ''")
+      if (previous !== '1-' + layout && previous !== format) return
+      const update = this.db.prepare('update mem_chunk set prefix=? where item_id=? and idx=? and prefix<>? returning n')
       for (const m of this.active()) for (const c of this.split(m.text)) {
         if (!c.prefix) continue
-        const row = update.get(c.prefix, m.id, c.index)
+        const row = update.get(c.prefix, m.id, c.index, c.prefix)
         if (row) this.chunks.put(Number(row.n), c.prefix + c.text, true)
       }
+      this.setMeta('chunk_format', format)
     })
     if (this.meta('chunk_format') !== format) this.tx(() => {
       this.chunks.clear()

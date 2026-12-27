@@ -94,7 +94,7 @@ test('a saved OpenAI-compatible profile powers the existing settings and memory 
   assert.deepEqual(await api('GET', 'memory?q=cycling'), [])
   assert.equal(seen.length, 0, 'adding a profile alone is not consent to send memories')
   await api('PATCH', 'settings', { provider: { embeddingProfile: 'unknown', embeddingModel: 'v1' } }, 400)
-  await api('PATCH', 'settings', { provider: { embeddingProfile: profile.id, embeddingModel: 'v1', vectorWeight: 0.75 } })
+  await api('PATCH', 'settings', { provider: { embeddingProfile: profile.id, embeddingBaseUrl: profile.baseUrl, embeddingModel: 'v1', vectorWeight: 0.75 } })
   assert.equal(createConfig(home).get().provider.embeddingModel, 'v1')
   const hits = await api('GET', 'memory?q=cycling')
   assert.equal(hits.length, 1)
@@ -160,6 +160,20 @@ test('a saved OpenAI-compatible profile powers the existing settings and memory 
   const requests = seen.length
   assert.deepEqual(await api('GET', 'memory?q=cycling'), [])
   assert.equal(seen.length, requests)
+  // The other tab still has the old profile selected when it adjusts the weight.
+  const stale = { embeddingProfile: profile.id, embeddingModel: 'v2', vectorWeight: 0.6 }
+  await api('PATCH', 'settings', { provider: { vectorWeight: 0.6, embeddingBaseUrl: profile.baseUrl } }, 400)
+  await api('PATCH', 'settings', { provider: { ...stale, embeddingBaseUrl: profile.baseUrl } }, 400)
+  await api('PATCH', 'settings', { provider: stale }, 400)
+  assert.equal(app.config.get().provider.embeddingProfile, undefined)
+  assert.equal(app.config.get().provider.vectorWeight, 0.75)
+  assert.deepEqual(await api('GET', 'memory?q=cycling'), [])
+  assert.equal(seen.length, requests)
+  const confirmed = await api('PATCH', 'settings', { provider: { ...stale, embeddingBaseUrl: url + '/elsewhere' } })
+  assert.equal(confirmed.provider.embeddingBaseUrl, undefined, 'endpoint confirmation is request-only')
+  await api('PATCH', 'settings', { provider: { vectorWeight: 0.6, embeddingBaseUrl: profile.baseUrl } }, 400)
+  await api('GET', 'memory?q=cycling')
+  assert.ok(seen.slice(requests).some(x => x.path === '/elsewhere/embeddings' && x.input.includes(first.text)))
 })
 
 test('literal multiline prefixes survive reload and only changes to passage inputs trigger reindexing', async t => {
@@ -183,7 +197,7 @@ test('literal multiline prefixes survive reload and only changes to passage inpu
   const profile = { id: 'local', name: 'Local', providerId: 'custom', baseUrl: 'http://127.0.0.1:9/v1', apiKey: '' }
   const docs = ['first memory', 'second memory']
   for (const text of docs) memory.add({ text, kind: 'profile' })
-  await save({ profiles: [profile], embeddingProfile: profile.id, embeddingModel: model })
+  await save({ profiles: [profile], embeddingProfile: profile.id, embeddingBaseUrl: profile.baseUrl, embeddingModel: model })
   const id = () => memory.store.meta('embedding_id')
   const original = id()
   assert.deepEqual(calls, [docs])

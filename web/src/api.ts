@@ -1,5 +1,5 @@
 import type {
-  Approval, ArchiveHit, ChatMessage, Config, ContextStats, CustomSticker, DeepPartial, ImageRef, LifeEvent, MemoryItem,
+  Approval, ArchiveHit, ChatMessage, Config, ContextStats, CustomSticker, ImageRef, LifeEvent, MemoryItem, SettingsPatch,
   OnboardingQuestion, PetProfile, PetStatus, ProviderPreset, ModelInfo, Activity, ThinkingLevel, Lang, PetProvider, PetSummary, Room, RoomMessage,
 } from '../../src/types.ts'
 import { t, uiLang } from './i18n.ts'
@@ -110,7 +110,7 @@ export const api = {
   typing: (active: boolean, pet?: string) => r<unknown>('POST', '/api/typing', { active }, undefined, pet),
   stop: (pet?: string) => r<unknown>('POST', '/api/stop', {}, undefined, pet),
   settings: (pet?: string) => r<Config>('GET', '/api/settings', undefined, undefined, pet),
-  patchSettings: (p: DeepPartial<Config>, pet?: string) => r<Config & { knowledge?: Knowledge }>('PATCH', '/api/settings', p, undefined, pet),
+  patchSettings: (p: SettingsPatch, pet?: string) => r<Config & { knowledge?: Knowledge }>('PATCH', '/api/settings', p, undefined, pet),
   testKey: (p: KeyTest) => r<{ ok: boolean; message: string }>('POST', '/api/settings/test-key', p),
   providers: () => r<ProviderPreset[]>('GET', '/api/providers'),
   models: (p: { providerId: string; baseUrl?: string; apiKey?: string }) => r<{ models: ModelInfo[]; source: 'live' | 'preset' }>('POST', '/api/models', p),

@@ -13,7 +13,8 @@ try {
     const profile = { id: 'demo', name: 'Local', providerId: 'custom', baseUrl: 'http://127.0.0.1:9/v1', apiKey: '' }
     const settings = vite.url + 'api/settings'
     const init = await page.request.patch(settings, { data: { ui: { language: lang }, provider: {
-      profiles: [profile], embeddingProfile: 'demo', embeddingModel: 'Etsu-Embedding-0.8B-Memory-Q8_0.gguf',
+      profiles: [profile], embeddingProfile: 'demo', embeddingBaseUrl: profile.baseUrl,
+      embeddingModel: 'Etsu-Embedding-0.8B-Memory-Q8_0.gguf', vectorWeight: 0.5,
       embeddingQueryPrefix: '', embeddingPassagePrefix: '',
     } } })
     assert.ok(init.ok())
@@ -42,10 +43,15 @@ try {
     assert.equal(await query.inputValue(), '')
     assert.equal(await passage.inputValue(), '')
     assert.equal(await box.getByRole('checkbox').count(), 0)
+    await box.getByText(profile.baseUrl, { exact: true }).waitFor()
+    await box.getByRole('slider').press('ArrowRight')
+    assert.deepEqual(await save(), { vectorWeight: 0.55, embeddingBaseUrl: profile.baseUrl })
+    await open()
     await query.fill('  find\nquery: ')
     const first = await save()
     assert.equal(first.embeddingQueryPrefix, '  find\nquery: ')
-    assert.equal(first.embeddingPassagePrefix, '')
+    assert.equal(first.embeddingPassagePrefix, undefined)
+    assert.equal(first.embeddingBaseUrl, profile.baseUrl)
     await open()
     assert.equal(await query.inputValue(), '  find\nquery: ')
     await query.fill('')
@@ -61,8 +67,12 @@ try {
     await open()
     assert.equal(await query.inputValue(), '')
     assert.equal(await passage.inputValue(), '')
+    await box.getByRole('combobox').selectOption('')
+    assert.deepEqual(await save(), { embeddingProfile: '' })
+    await box.getByRole('combobox').selectOption(profile.id)
+    assert.deepEqual(await save(), { embeddingProfile: profile.id, embeddingBaseUrl: profile.baseUrl })
     await page.close()
-    console.log('PASS', lang, 'multiline prefixes, explicit empty and reload')
+    console.log('PASS', lang, 'multiline prefixes, explicit empty, reload and endpoint confirmation')
   }
 } finally {
   await browser.close()

@@ -5,6 +5,7 @@
  */
 export const INPUT_LIMIT = 512 - 2
 export const PREFIX_LIMIT = 2000 // UTF-16 code units per user-supplied prefix
+export const QUERY_LIMIT = 1200 // maximum searchable word length, also bounds lexical overlap
 
 /** Prefer a sentence or word boundary near halfway. Never bisect a surrogate pair. */
 export function bisect(text: string): [string, string] {
@@ -23,7 +24,7 @@ export interface Chunk {
   index: number // 1-based within the parent memory
   group: number // first index of a split paragraph
   text: string
-  prefix?: string // previous CJK character, only for indexing and displaying a boundary match
+  prefix?: string // leading part of a split word or bigram, for lexical matches only
 }
 
 /** Pack complete paragraphs. Only the pieces of an oversized paragraph share a mean vector. */
@@ -38,10 +39,20 @@ export function chunkMemory(text: string, count: (text: string) => number = s =>
     if (fits(s)) return add(s, group, prefix)
     const [left, right] = bisect(s)
     if (!left || !right) throw new Error('One character exceeds the embedding context')
-    // Check adjacency before trimming. Never create a bigram across a space or line break.
+    // Check adjacency before trimming. Never join terms across whitespace or punctuation.
     const boundary = left.slice(-1) + right[0]
     split(left, group, prefix)
-    split(right, group, /^[㐀-鿿豈-﫿]{2}$/.test(boundary) ? boundary[0] : '')
+    let overlap = ''
+    if (/^[㐀-鿿豈-﫿]{2}$/.test(boundary)) overlap = boundary[0]
+    else if (/^[a-z0-9]{2}$/i.test(boundary)) {
+      // A tokenizer can split the same word more than once. Carry its entire start.
+      const prev = chunks.at(-1)!
+      const tail = (prev.prefix ?? '') + prev.text
+      let start = tail.length
+      while (start && /[a-z0-9]/i.test(tail[start - 1])) start--
+      if (tail.length - start < QUERY_LIMIT) overlap = tail.slice(start)
+    }
+    split(right, group, overlap)
   }
   for (const paragraph of text.trim().match(/[^\r\n]+[\r\n]*/g) ?? []) {
     if (pending && !fits((pending + paragraph).trimEnd())) {

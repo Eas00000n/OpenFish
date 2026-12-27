@@ -1,7 +1,7 @@
 import { realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path'
-import type { App, Config, ConfigStore, DeepPartial, McpServerConfig, ProviderProfile } from '../types.ts'
+import type { App, Config, ConfigStore, DeepPartial, McpServerConfig, ProviderProfile, SettingsPatch } from '../types.ts'
 import type { CoreLlm } from './llm.ts'
 import { kvGet, kvSet } from './db.ts'
 import { setLang, t, tk } from '../i18n/index.ts'
@@ -187,6 +187,7 @@ const RULES: Record<string, [string, Record<string, [string, Check]>]> = {
     baseUrl: [tk('接口地址'), url], apiKey: ['API key', key], model: [tk('模型'), text(200)], utilityModel: [tk('后台用的模型'), text(200)], vision: [tk('能看图'), bool],
     headers: [tk('请求头'), headersCheck], profiles: [tk('服务商配置'), profilesCheck], activeProfile: [tk('当前服务商配置'), profileRef], utilityProfile: [tk('后台服务商配置'), profileRef],
     embeddingProfile: [tk('服务商配置'), profileRef], embeddingModel: [tk('向量模型'), text(200, true)], vectorWeight: [tk('向量权重'), num(0, 1)],
+    embeddingBaseUrl: [tk('接口地址'), url],
     embeddingQueryPrefix: [tk('Query 前缀'), embeddingPrefix], embeddingPassagePrefix: [tk('Passage 前缀'), embeddingPrefix],
   }],
   context: [tk('脑容量'), { maxTokens: [tk('最多记住多少'), num(1, 1e9)] }],
@@ -214,7 +215,7 @@ const RULES: Record<string, [string, Record<string, [string, Check]>]> = {
 }
 
 /** Checks a PATCH body. Throws SettingsError on the first value that cannot be meant; out-of-range numbers are clamped. */
-export function cleanSettings(body: unknown): DeepPartial<Config> {
+export function cleanSettings(body: unknown): SettingsPatch {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new SettingsError(t('设置的格式不对'))
   const out: Record<string, Record<string, unknown>> = {}
   for (const [section, v] of Object.entries(body)) {
@@ -235,7 +236,7 @@ export function cleanSettings(body: unknown): DeepPartial<Config> {
     }
     if (Object.keys(sub).length) out[section] = sub
   }
-  return out as DeepPartial<Config>
+  return out as SettingsPatch
 }
 
 /** Resolves symlinks on `p`, walking up to the nearest existing ancestor when `p` does not exist yet. */
@@ -299,7 +300,7 @@ export function validateStartupWorkspace(
  * its vision flag, and the context length is the owner's chosen size within the model's limit (remembered, so
  * switching to a smaller model and back restores it).
  */
-export function applySettings(app: App, before: Config, p: DeepPartial<Config>): DeepPartial<Config> {
+export function applySettings(app: App, before: Config, p: SettingsPatch): DeepPartial<Config> {
   const llm = app.llm as CoreLlm
   const pv = p.provider
   if (pv) {
@@ -336,11 +337,17 @@ export function applySettings(app: App, before: Config, p: DeepPartial<Config>):
       pv.utilityProfile = ''
     }
     const embeddingId = pv.embeddingProfile ?? before.provider.embeddingProfile
+    const endpoint = pv.embeddingBaseUrl
+    delete pv.embeddingBaseUrl
+    const profile = nextProfiles.find(x => x.id === embeddingId)
+    if (pv.embeddingProfile && !profile) throw new SettingsError(t('没有找到选中的服务商配置'))
+    // A saved profile id can be repointed by another client between display and save.
+    if ((pv.embeddingProfile || endpoint !== undefined) && (!profile || endpoint !== profile.baseUrl)) {
+      throw new SettingsError(t('请刷新页面，重新选择并确认向量服务的接口地址。'))
+    }
     if (embeddingId) {
-      const profile = nextProfiles.find(x => x.id === embeddingId)
       const old = before.provider.profiles?.find(x => x.id === embeddingId)
       if (pv.embeddingProfile !== undefined) {
-        if (!profile) throw new SettingsError(t('没有找到选中的服务商配置'))
         if (!(pv.embeddingModel ?? before.provider.embeddingModel)?.trim()) throw new SettingsError(t('「{label}」不能是空的', { label: t('向量模型') }))
       } else if (!profile || profile.baseUrl !== old?.baseUrl || pv.embeddingModel === '') {
         // Editing a saved profile must not silently redirect existing memories.

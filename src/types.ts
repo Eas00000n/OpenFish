@@ -81,6 +81,8 @@ export interface ProviderPreset {
 export interface ModelInfo { id: string; name?: string; contextTokens?: number; vision?: boolean; thinking?: ThinkingLevel[] }
 export interface ConfigStore { get(): Config; patch(p: DeepPartial<Config>): Config }
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] }
+/** The embedding endpoint is a request precondition, never a second saved address. */
+export type SettingsPatch = DeepPartial<Config> & { provider?: { embeddingBaseUrl?: string } }
 
 // ---------- events (server -> browser over SSE, also used between modules) ----------
 export type AppEvent =
