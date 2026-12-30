@@ -215,7 +215,7 @@ export class Recaller {
     const q = makeQuery(query, this.cohesion)
     const found = this.rank(q, vector, false, true)
     const seg = this.bind(segmentId, now)
-    const lines: { id: string; text: string; rank: number }[] = []
+    const lines: { id: string; text: string; rank: number; chunk?: Chunk }[] = []
 
     const inThisSegment = (m: Row) => {
       const src = rowsByIds(this.app, m.source)
@@ -227,7 +227,7 @@ export class Recaller {
       if (x.score < best * 0.6) break
       if (seg.ids.has(m.id) || inThisSegment(m)) continue
       const rank = x.score * (0.7 + 0.03 * Math.min(10, effective(m, now)))
-      lines.push({ id: m.id, text: this.say(m, now, x.chunk), rank })
+      lines.push({ id: m.id, text: this.say(m, now, x.chunk), rank, chunk: x.chunk })
     }
 
     // a plan or date that is due now comes to mind by itself
@@ -263,7 +263,25 @@ export class Recaller {
     let budget = maxTokens - this.app.llm.countTokens(header)
     const out: typeof lines = []
     for (const l of lines.slice(0, 4)) {
-      const c = this.app.llm.countTokens(l.text) + 1
+      let c = this.app.llm.countTokens(l.text) + 1
+      // A 2400-character window can exceed the entire chat recall budget. Keep the
+      // reference and surrounding context of the match, without changing the stored window.
+      if (c > budget && !out.length && l.chunk && budget > 0) {
+        const source = l.chunk.text
+        const normalized = toSimplified(source).toLowerCase()
+        const term = [toSimplified(query.trim()).toLowerCase(), ...q.terms.keys()].find(t => normalized.includes(t))
+        const center = term ? normalized.indexOf(term) + Math.floor(term.length / 2) : 0
+        for (let size = Math.floor(source.length * budget / c); size >= 80; size = Math.floor(size * 0.8)) {
+          let start = Math.max(0, Math.min(center - Math.floor(size / 2), source.length - size))
+          let end = start + size
+          if (/[\uDC00-\uDFFF]/.test(source[start])) start--
+          if (/[\uDC00-\uDFFF]/.test(source[end])) end++
+          const excerpt = (start ? '…' : '') + source.slice(start, end) + (end < source.length ? '…' : '')
+          const text = l.text.replace(source, () => excerpt)
+          c = this.app.llm.countTokens(text) + 1
+          if (c <= budget) { l.text = text; break }
+        }
+      }
       if (c > budget) continue
       budget -= c; out.push(l)
     }

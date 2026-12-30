@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { Config } from '../types.ts'
 import { headersFor, mergePresetHeaders } from '../core/llm.ts'
 import { flavorOf } from '../core/providers.ts'
-import { bisect, INPUT_LIMIT } from './chunks.ts'
+import { bisect } from './chunks.ts'
 import type { EmbeddingProvider } from './search.ts'
 
 /** Retrying subsets will not fix connectivity, authentication or service availability. */
@@ -24,7 +24,7 @@ async function rejection(res: Response): Promise<'length' | 'input' | 'service'>
     }
   } catch { /* Some compatible servers return plain text. */ }
   if (param && !/^input(?:$|\.|\[)/i.test(param)) return 'service'
-  if (/context.length|too[ _-](long|many[ _-]tokens)|max(?:imum)?[ _-]?(?:sequence|input|token|length)|exceed.{0,30}(?:limit|token)/i.test(reason)) return 'length'
+  if (/context[ _-](?:length|size)|too[ _-](long|many[ _-]tokens)|max(?:imum)?[ _-]?(?:sequence|input|token|length)|exceed.{0,30}(?:limit|token)/i.test(reason)) return 'length'
   if (param || /(?:invalid|bad|empty|malformed)[ _-]?input|\binput\b.{0,25}(?:invalid|empty|must|unsupported)/i.test(reason)) return 'input'
   return 'service'
 }
@@ -114,7 +114,8 @@ export function configuredEmbedder(p: Config['provider']): EmbeddingProvider | u
   return {
     id,
     // Calibrated with scripts/eval-memory.mjs. Other models have different cosine distributions.
-    ...(etsu && { minSimilarity: 0.55, minRecallSimilarity: 0.55, maxBatchChars: INPUT_LIMIT }),
+    // Limit the queue on a single-slot server independently of the size of one passage.
+    ...(etsu && { minSimilarity: 0.55, minRecallSimilarity: 0.55, maxBatchChars: 510 }),
     embed: async (input, signal, inputType, beforeRetry) =>
       (await request(input, signal, inputType === 'query' ? query : passage, beforeRetry)).map(mean),
   }

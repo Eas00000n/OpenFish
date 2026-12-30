@@ -52,7 +52,7 @@ async function evaluate(s, weight, minSimilarity, minRecallSimilarity, live = fa
     }
     return item.id
   })
-  const result = { top1: 0, hit: 0, cross: 0, extra: 0, hard: 0, topic: 0, unrelated: 0, falseHits: 0, history: 0 }
+  const result = { top1: 0, hit: 0, long: 0, extra: 0, hard: 0, topic: 0, unrelated: 0, falseHits: 0, history: 0 }
   async function recall(q) {
     db.exec('savepoint question')
     const text = await mem.recall(q, q, 1500)
@@ -78,7 +78,7 @@ async function evaluate(s, weight, minSimilarity, minRecallSimilarity, live = fa
       if (good) {
         result.hit++
         if (hits[0] === id) result.top1++
-        if (answer) result.cross++
+        if (answer) result.long++
       }
       result.extra += hits.length - Number(good)
     }
@@ -114,9 +114,39 @@ for (const [i, s] of splits.entries()) {
   }
   assert.deepEqual(rows.find(r => r.weight === 0.5 && r.minSimilarity === encoder.minSimilarity &&
     r.minRecallSimilarity === encoder.minRecallSimilarity), defaults)
-  console.log(i ? 'Check' : 'Calibration', '— counts, higher hit/top1/cross/history is better. Lower error counts are better.')
+  console.log(i ? 'Check' : 'Calibration', '— counts, higher hit/top1/long/history is better. Lower error counts are better.')
   console.log('hit = relevant answer in top 4. extra = wrong excerpts on positive questions.')
   console.log('hard/topic/unrelated = negative questions with any hit. falseHits = all excerpts on those negatives.')
   console.log('history = superseded fact in top 8 on explicit search. Undefined minRecallSimilarity = no automatic gate.')
   console.table(rows)
+}
+
+// The four original long cases fit a 2400-character window now. Exercise actual
+// boundaries separately without changing the corpus or denominators above.
+const journal = facts.map(([text]) => text.replaceAll('\n', '')).join('')
+const db = openDb(':memory:')
+const { app, logs } = makeApp(db, new FakeLlm())
+const mem = createMemory(app, { embedder: encoder })
+try {
+  const item = mem.add({ kind: 'event', text: journal + '\n活动的纸质收据在蓝色文件夹里。' })
+  const chunks = mem.store.split(item.text)
+  assert.deepEqual(chunks.map(c => c.group), [1, 1, 3])
+  assert.equal(chunks[0].text.slice(-160), chunks[1].text.slice(0, 160))
+  const deadline = Date.now() + 90_000
+  while (db.prepare('select 1 from mem_chunk where vector is null').get()) {
+    assert.deepEqual(logs, [])
+    assert.ok(Date.now() < deadline, 'Long-memory indexing timed out')
+    await wait(50)
+  }
+  for (const [term, answer] of [
+    ['自行车', '二十分钟'], ['门禁卡', '周阿姨'], ['露营', '松果相册'], ['纸质收据', '蓝色文件夹'],
+  ]) {
+    const recall = await mem.recall(term, term, 1500)
+    assert.ok(recall.includes(item.id + '#') && recall.includes(answer), 'Missing answer for ' + term)
+  }
+  assert.deepEqual(logs, [])
+  console.log('Long-memory check passed: 4 keyword probes; window lengths', chunks.map(c => c.text.length))
+} finally {
+  mem.close()
+  db.close()
 }

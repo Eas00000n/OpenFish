@@ -20,26 +20,39 @@ function setup(t: TestContext, embedder?: EmbeddingProvider, weight = 0.5) {
   return { ...h, db, mem, config }
 }
 
-test('chunk boundaries prefer whole paragraphs, then a balanced punctuation or code point split', () => {
-  const a = '春'.repeat(280), b = '夏'.repeat(300), c = '秋'.repeat(160)
-  assert.deepEqual(chunkMemory(a + '\r\n\r\n' + b + '\n' + c).map(x => x.text), [a, b + '\n' + c])
-  const left = '上'.repeat(343) + '。', right = '下'.repeat(360)
-  assert.deepEqual(chunkMemory(left + right + '\n\n晚安'), [
-    { index: 1, group: 1, text: left },
-    { index: 2, group: 1, text: right },
-    { index: 3, group: 3, text: '晚安' },
-  ])
-  assert.equal(chunkMemory('a'.repeat(INPUT_LIMIT)).length, 1)
-  const long = '🐠'.repeat(1025)
-  const chunks = chunkMemory(long)
-  assert.equal(chunks.map(x => x.text).join(''), long)
-  assert.ok(chunks.every(x => x.group === 1 && x.text.length <= INPUT_LIMIT && /^🐠+$/u.test(x.text)))
+test('chunks pack whole lines up to 2400 characters without overlap across newlines', () => {
+  assert.equal(INPUT_LIMIT, 2400)
+  const a = '春'.repeat(1600), b = '夏'.repeat(800), c = '秋'.repeat(1599)
+  assert.deepEqual(chunkMemory(a + b), [{ index: 1, group: 1, text: a + b }])
+  for (const newline of ['\n', '\r\n', '\r', '\n\n']) {
+    const first = a + newline + '雨'.repeat(200)
+    assert.deepEqual(chunkMemory(first + newline + b + '\n' + c), [
+      { index: 1, group: 1, text: first },
+      { index: 2, group: 2, text: b + '\n' + c },
+    ])
+  }
   assert.deepEqual(chunkMemory(' \n\t'), [])
+})
+
+test('internal cuts carry 80 characters on each side, counting overlap toward the cap', () => {
+  const paragraph = '甲'.repeat(2319) + '。' + '乙'.repeat(2240) + '丙'.repeat(500)
+  const parts = chunkMemory(paragraph + '\n晚安')
+  assert.deepEqual(parts, [
+    { index: 1, group: 1, text: paragraph.slice(0, 2400) },
+    { index: 2, group: 1, text: paragraph.slice(2240, 4640) },
+    { index: 3, group: 1, text: paragraph.slice(4480) },
+    { index: 4, group: 4, text: '晚安' },
+  ])
+  assert.equal(parts[0].text.slice(-160), parts[1].text.slice(0, 160))
+  assert.equal(parts[1].text.slice(-160), parts[2].text.slice(0, 160))
+  const fish = chunkMemory('甲' + '🐠'.repeat(3000))
+  assert.ok(fish.every(x => x.text.length <= INPUT_LIMIT && /^甲?🐠+$/u.test(x.text)))
+  assert.equal(fish.map((x, i) => x.text.slice(i ? 160 : 0)).join(''), '甲' + '🐠'.repeat(3000))
 })
 
 test('semantic-only search returns the matching excerpt through existing recall paths and retains the full editable item', async t => {
   const { mem, tools, db } = setup(t, { async embed(texts) { return texts.map(byTopic) } })
-  const first = '吃早餐。'.repeat(126)
+  const first = '吃早餐。'.repeat(600)
   const last = '我喜欢骑自行车去上班。'
   const item = mem.add({ kind: 'preference', text: first + '\n\n' + last })
   mem.add({ kind: 'event', text: '看电影' })
@@ -56,7 +69,7 @@ test('semantic-only search returns the matching excerpt through existing recall 
   const manual = await tools.get('recall_memory')!.run({ query: '单车' }, {} as any)
   assert.ok(manual.text.includes(ref) && manual.text.includes(last) && !manual.text.includes('早餐'))
   assert.deepEqual(mem.list('单车'), [], 'private synchronous lookups do not send data or broaden matches')
-  mem.snapshot(2000)
+  mem.snapshot(4000)
   assert.equal(await mem.recall('单车', 'b', 500), '', 'the frozen snapshot still excludes the parent')
 })
 
@@ -95,14 +108,14 @@ test('mean pools all fragments in a paragraph and long queries, then local simil
     encoded.push(...texts)
     return texts.map(s => s.startsWith('甲') || s.startsWith('A') ? vec(2, 0) : vec(0, 1))
   } })
-  const left = '甲'.repeat(300), right = '乙'.repeat(300)
+  const left = '甲'.repeat(2200) + '乙'.repeat(200), right = '乙'.repeat(1200)
   mem.add({ text: left + right, kind: 'event' })
-  const results = await mem.search('A'.repeat(300) + 'B'.repeat(300))
+  const results = await mem.search('A'.repeat(2200) + 'B'.repeat(1400))
   assert.equal(results.length, 1)
   assert.equal(results[0].chunk!.score, 0.5, 'cosine of both means is one')
   assert.equal(results[0].chunk!.text, left)
   assert.equal(encoded.length, 4)
-  assert.ok(encoded.every(s => s.length === 300))
+  assert.deepEqual(encoded.map(s => s.length).sort(), [1360, 1360, 2400, 2400])
 })
 
 test('a supplied tokenizer budgets documents and queries in model tokens, including special tokens', async t => {
@@ -113,13 +126,27 @@ test('a supplied tokenizer budgets documents and queries in model tokens, includ
     countTokens,
     async embed(texts) { sent.push(...texts); return texts.map(() => vec(1, 0)) },
   })
-  mem.add({ kind: 'profile', text: '甲'.repeat(320) })
+  mem.add({ kind: 'profile', text: '甲'.repeat(1000) })
   const query = 'word '.repeat(300).trim()
   const hits = await mem.search(query)
-  assert.equal(hits[0].chunk!.text.length, 160)
+  assert.equal(hits[0].chunk!.text.length, 682)
   assert.equal(sent.length, 3)
   assert.ok(sent.includes(query))
-  assert.ok(sent.every(s => countTokens(s) + 2 <= 512))
+  assert.ok(sent.includes('甲'.repeat(478)), 'the 160 overlapping characters count toward the token budget')
+  assert.ok(sent.every(s => countTokens(s) + 2 <= 2048))
+  assert.equal(chunkMemory('a'.repeat(2401), countTokens).length, 2)
+  assert.throws(() => chunkMemory('鱼', () => 2047), /exceeds/)
+})
+
+test('large background windows get time for a 2K retry without extending foreground queries', async t => {
+  const timeout = t.mock.method(AbortSignal, 'timeout')
+  const { mem } = setup(t, { async embed(texts) { return texts.map(byTopic) } })
+  mem.add({ kind: 'event', text: '短句' })
+  await setImmediate()
+  mem.add({ kind: 'event', text: '莓'.repeat(2400) })
+  await setImmediate()
+  await mem.search('莓'.repeat(2400))
+  assert.deepEqual(timeout.mock.calls.map(c => c.arguments[0]), [30_000, 90_000, 4000])
 })
 
 test('a mismatched query dimension leaves valid stored vectors intact and falls back to text', async t => {
@@ -150,7 +177,7 @@ test('stopping recall_memory cancels the first query batch before ranking or upd
   const recall = tools.get('recall_memory')!
   const turn = new AbortController()
   const run = (query: string) => recall.run({ query }, { signal: turn.signal } as any)
-  const pending = run('花园'.repeat(2400))
+  const pending = run('花园'.repeat(11000))
   await setImmediate()
   assert.equal(batches.length, 1)
   turn.abort()
@@ -270,7 +297,7 @@ test('offline and failed or malformed encoders use lexical chunks, including bey
 
 test('keyword search and recall retain CJK bigrams across hard splits only', async t => {
   const { mem } = setup(t)
-  const left = '甲'.repeat(299) + '芒', right = '果' + '乙'.repeat(299)
+  const left = '甲'.repeat(2399) + '芒', right = '果' + '乙'.repeat(299)
   const item = mem.add({ kind: 'event', text: left + right })
   for (const separator of [' ', '\n', '。']) mem.add({ kind: 'event', text: left + separator + right })
   const hits = await mem.search('芒果')
@@ -284,7 +311,7 @@ test('keyword search and recall retain CJK bigrams across hard splits only', asy
 test('hard splits preserve complete English and alphanumeric search terms without joining separate words', async t => {
   const { mem } = setup(t)
   for (const word of ['OpenFish', 'RX7600XT']) {
-    const left = '甲'.repeat(296) + word.slice(0, 4), right = word.slice(4) + '乙'.repeat(296)
+    const left = '甲'.repeat(2396) + word.slice(0, 4), right = word.slice(4) + '乙'.repeat(296)
     const item = mem.add({ kind: 'event', text: left + right })
     for (const separator of [' ', '\n', '-']) mem.add({ kind: 'event', text: left + separator + right })
     assert.ok(chunkMemory(item.text).every(c => c.text.length <= INPUT_LIMIT))
@@ -297,7 +324,7 @@ test('hard splits preserve complete English and alphanumeric search terms withou
 
 test('one word spanning several tokenizer cuts stays searchable in active and historical chunks', async t => {
   const { mem } = setup(t, {
-    countTokens: text => text.length * 170,
+    countTokens: text => text.length * 682,
     async embed(texts) { return texts.map(() => vec(1, 0)) },
   }, 0)
   const item = mem.add({ kind: 'event', text: '甲OpenFish乙' })
@@ -309,7 +336,7 @@ test('one word spanning several tokenizer cuts stays searchable in active and hi
   assert.equal(await mem.recall('openfish', 'old', 500), '')
 })
 
-test('upgrading an existing chunk index repairs hard boundaries without re-embedding the documents', async t => {
+test('upgrading 510-character indexes only re-encodes memories whose windows changed', async t => {
   const db = openDb(':memory:')
   const sent: string[] = []
   const open = () => createMemory(makeApp(db, new FakeLlm()).app, { embedder: {
@@ -319,32 +346,37 @@ test('upgrading an existing chunk index repairs hard boundaries without re-embed
   let mem = open()
   t.after(() => { mem.close(); db.close() })
   const item = mem.add({ kind: 'event', text: '甲'.repeat(299) + '芒果' + '乙'.repeat(299) })
+  const word = mem.add({ kind: 'event', text: '甲'.repeat(296) + 'OpenFish' + '乙'.repeat(296) })
+  mem.add({ kind: 'event', text: '保留原有短记忆的向量' })
   await mem.search('初始化')
-  assert.ok(sent.includes('果' + '乙'.repeat(299)), 'indexing context never goes into the encoder')
-  // Reproduce the previous schema and its non-overlapping FTS entries.
-  for (const c of db.prepare('select n, text from mem_chunk').all()) mem.store.chunks.put(Number(c.n), String(c.text), true)
+  // Emulate two short non-overlapping windows per paragraph in the previous format.
+  for (const m of [item, word]) {
+    db.prepare('update mem_chunk set text=? where item_id=?').run(m.text.slice(0, 300), m.id)
+    db.prepare('insert into mem_chunk(item_id,idx,group_no,text) values(?,2,1,?)').run(m.id, m.text.slice(300))
+  }
+  mem.store.setMeta('chunk_format', mem.store.meta('chunk_format')!.replace(/^3-/, '2-'))
+  mem.close()
+  sent.length = 0
+  mem = open()
+  assert.deepEqual((await mem.search('芒果')).map(hit => hit.id), [item.id])
+  assert.deepEqual((await mem.search('OpenFish')).map(hit => hit.id), [word.id])
+  assert.deepEqual(sent.sort(), [item.text, word.text, '芒果', 'OpenFish'].sort())
+  assert.equal(mem.store.chunks.count(), 3)
   mem.close()
   db.exec('alter table mem_chunk drop column prefix')
   sent.length = 0
   mem = open()
-  const hits = await mem.search('芒果')
-  assert.equal(hits[0]?.id, item.id)
+  assert.equal((await mem.search('芒果'))[0]?.id, item.id)
   assert.deepEqual(sent, ['芒果'])
+})
 
-  const word = mem.add({ kind: 'event', text: '甲'.repeat(296) + 'OpenFish' + '乙'.repeat(296) })
-  await mem.search('初始化')
-  assert.ok(sent.includes('Fish' + '乙'.repeat(296)))
-  // Version 1 after the CJK migration had the prefix column but lost Latin words.
-  db.prepare("update mem_chunk set prefix='' where item_id=?").run(word.id)
-  for (const c of db.prepare('select n, text from mem_chunk where item_id=?').all(word.id)) {
-    mem.store.chunks.put(Number(c.n), String(c.text), true)
-  }
-  mem.store.setMeta('chunk_format', mem.store.meta('chunk_format')!.replace(/^2-/, '1-'))
-  mem.close()
-  sent.length = 0
-  mem = open()
-  assert.deepEqual((await mem.search('OpenFish')).map(hit => hit.id), [word.id])
-  assert.deepEqual(sent, ['OpenFish'])
+test('a match near the end of a full window fits the automatic recall budget', async t => {
+  const { mem } = setup(t)
+  const item = mem.add({ kind: 'event', text: '甲'.repeat(2396) + '海底隧道' })
+  const text = await mem.recall('海底隧道', 'full-window', 1500)
+  assert.ok(text.includes('[' + item.id + '#1]') && text.includes('海底隧道'))
+  assert.ok(Math.ceil(text.length * 0.75) <= 1500)
+  assert.equal((await mem.search('海底隧道'))[0].chunk?.text, item.text)
 })
 
 test('explicit history matches a predecessor even when its successor only shares a weak term', async t => {
@@ -431,9 +463,9 @@ test('service failures pause indexing without splitting the batch or losing lexi
 test('an incomplete paragraph cannot produce a partial mean and retains lexical matches at full vector weight', async t => {
   let release!: () => void
   const wait = new Promise<void>(resolve => { release = resolve })
-  const left = '甲'.repeat(299) + '。', right = '乙'.repeat(298) + '芒果'
+  const left = '甲'.repeat(2319) + '。' + '乙'.repeat(80), right = '乙'.repeat(298) + '芒果'
   const { mem, db } = setup(t, { async embed(texts) {
-    if (texts.includes(right)) await wait
+    if (texts.some(s => s.endsWith(right))) await wait
     return texts.map(s => s.startsWith('document') ? vec(0, -1) : s === left || s === 'cycling' ? vec(1, 0) : vec(0, 2))
   } }, 1)
   const guard = setTimeout(release, 5000)

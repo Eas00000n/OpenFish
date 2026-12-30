@@ -7,7 +7,7 @@ import { configuredEmbedder, cosine, EmbeddingServiceError, mean } from './embed
 
 const BATCH = 8
 const QUERY_TIMEOUT = 4000 // the agent's outer recall budget is 8s
-const INDEX_TIMEOUT = 30_000 // background work can outlast chat, especially on a CPU
+const INDEX_TIMEOUT = 30_000 // per 1024 characters of the longest passage in a background batch
 const RETRY_MS = 30_000
 export const MIN_SIMILARITY = 0.6
 interface Pending { n: number; text: string }
@@ -123,7 +123,9 @@ export class VectorIndex {
 
   private async indexBatch(s: Session, rows: Pending[]): Promise<void> {
     if (this.session !== s) return
-    const signal = AbortSignal.any([s.controller.signal, AbortSignal.timeout(INDEX_TIMEOUT)])
+    // A dense 2400-character passage may require two sequential model calls on a CPU.
+    const longest = Math.max(...rows.map(r => r.text.length))
+    const signal = AbortSignal.any([s.controller.signal, AbortSignal.timeout(INDEX_TIMEOUT * Math.ceil(longest / 1024))])
     let vectors: Float32Array[]
     try {
       vectors = await embed(s.provider, rows.map(r => r.text), signal, 'passage', () => {

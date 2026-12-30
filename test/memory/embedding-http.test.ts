@@ -98,6 +98,23 @@ test('HTTP 422 token limits retry smaller inputs and retain one prefix per part'
   assert.deepEqual(pending(), [])
 })
 
+test('llama.cpp 2K overflow retries prefer newlines, otherwise preserving both sides of the cut', async t => {
+  const { mem, sent, pending } = setup(t, async input => {
+    if (input.some(s => s.length > 2048)) return Response.json({ error: {
+      type: 'exceed_context_size_error', message: 'request (2400 tokens) exceeds the available context size (2048 tokens)',
+    } }, { status: 400 })
+  })
+  const a = '甲'.repeat(570), b = '乙'.repeat(1800)
+  mem.add({ kind: 'event', text: a + '\n' + b })
+  await setImmediate()
+  assert.deepEqual(sent[1], ['doc\n' + a, 'doc\n' + b])
+  const single = '甲'.repeat(1200) + '乙'.repeat(1200)
+  mem.add({ kind: 'event', text: single })
+  await setImmediate()
+  assert.deepEqual(sent[3], ['doc\n' + single.slice(0, 1280), 'doc\n' + single.slice(1120)])
+  assert.deepEqual(pending(), [])
+})
+
 test('HTTP input errors still isolate one invalid document and let later batches through', async t => {
   const { mem, pending } = setup(t, async input => {
     if (input.includes('doc\nbad')) return Response.json({ error: { param: 'input', message: 'Invalid input' } }, { status: 422 })

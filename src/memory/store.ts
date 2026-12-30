@@ -62,7 +62,7 @@ export class Store {
     this.split = text => chunkMemory(text, count)
     const tokenizer = count ? (provider?.id || randomBytes(8).toString('hex')) : 'default'
     const layout = [TOKENIZER, this.chunks.fts5, tokenizer].join('-')
-    const format = '2-' + layout
+    const format = '3-' + layout
     // A replacement may share no keywords with its predecessor. Keep a separate
     // local-only history index so old text never enters the embedding queue or active IDF.
     const oldFormat = TOKENIZER + '-' + this.old.fts5
@@ -75,22 +75,24 @@ export class Store {
     })
     const missingPrefix = !this.db.prepare('pragma table_info(mem_chunk)').all().some(c => c.name === 'prefix')
     const previous = this.meta('chunk_format')
-    if (missingPrefix || previous === '1-' + layout) this.tx(() => {
-      // The embedding input is unchanged. Only reindex the affected lexical rows.
+    if (missingPrefix || previous !== format) this.tx(() => {
       if (missingPrefix) this.db.exec("alter table mem_chunk add column prefix text not null default ''")
-      if (previous !== '1-' + layout && previous !== format) return
-      const update = this.db.prepare('update mem_chunk set prefix=? where item_id=? and idx=? and prefix<>? returning n')
-      for (const m of this.active()) for (const c of this.split(m.text)) {
-        if (!c.prefix) continue
-        const row = update.get(c.prefix, m.id, c.index, c.prefix)
-        if (row) this.chunks.put(Number(row.n), c.prefix + c.text, true)
+      if (previous === '1-' + layout || previous === '2-' + layout || previous === format) {
+        // Keep vectors for unchanged memories when upgrading the window size and overlap.
+        const rows = this.db.prepare('select idx, group_no, text, prefix from mem_chunk where item_id=? order by idx')
+        for (const m of this.active()) {
+          const before = rows.all(m.id)
+          const after = this.split(m.text)
+          if (before.length === after.length && after.every((c, i) => before[i].idx === c.index &&
+            before[i].group_no === c.group && before[i].text === c.text && before[i].prefix === (c.prefix ?? ''))) continue
+          this.removeChunks(m.id)
+          this.addChunks(m.id, m.text)
+        }
+      } else {
+        this.chunks.clear()
+        this.db.exec('delete from mem_chunk')
+        for (const m of this.active()) this.addChunks(m.id, m.text)
       }
-      this.setMeta('chunk_format', format)
-    })
-    if (this.meta('chunk_format') !== format) this.tx(() => {
-      this.chunks.clear()
-      this.db.exec('delete from mem_chunk')
-      for (const m of this.active()) this.addChunks(m.id, m.text)
       this.setMeta('chunk_format', format)
     })
   }
