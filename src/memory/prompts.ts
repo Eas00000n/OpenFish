@@ -24,8 +24,8 @@ export function extractPrompt(p: { pet: string; user: string; memories: string; 
 13. src：依据的消息编号（# 后面的数字），必须是下面真的有的编号。id：已有记忆的编号，比如 "M3"。
 
 只输出一个 JSON 对象，格式如下，不要别的文字：
-{"ops":[{"op":"add","kind":"preference","text":"TA不吃香菜","importance":5,"src":[12]},{"op":"supersede","id":"M3","kind":"profile","slot":"住在哪","text":"TA搬到杭州住了","importance":7,"src":[15]},{"op":"add","kind":"promise","text":"12月20日晚上一起看流星雨","when":"2026-12-20 21:00","importance":6,"src":[18,19]},{"op":"forget","id":"M5","src":[20]}],"gist":"这段聊了什么，一句话，40 字以内，比如：聊了TA下周的面试，TA有点紧张"}
-没有要改的就输出 {"ops":[],"gist":"……"}。
+{"ops":[{"op":"add","kind":"preference","text":"TA不吃香菜","importance":5,"src":[12]},{"op":"supersede","id":"M3","kind":"profile","slot":"住在哪","text":"TA搬到杭州住了","importance":7,"src":[15]},{"op":"add","kind":"promise","text":"12月20日晚上一起看流星雨","when":"2026-12-20 21:00","importance":6,"src":[18,19]},{"op":"forget","id":"M5","src":[20]}],"gist":"约好12月20日晚上一起看流星雨","gist_src":[18,19]}
+gist 用一句话概括这段聊了什么，40 字以内。gist_src 列出 gist 直接依据的原文消息编号，只能用下面聊天中真实出现的编号。没有要改的也要给摘要和依据，例如 {"ops":[],"gist":"……","gist_src":[12,15]}。
 
 已经记得的相关记忆：
 ${p.memories || '（无）'}

@@ -40,6 +40,7 @@ try {
       return response.request().postDataJSON().provider
     }
     await open()
+    await box.getByText(tFor(lang, '启用后，所有鱼的长期记忆、情景摘要、搜索词和触发自动召回的聊天消息全文都会发给所选服务商。请使用兼容 OpenAI /embeddings 的接口。'), { exact: true }).waitFor()
     assert.equal(await query.inputValue(), '')
     assert.equal(await passage.inputValue(), '')
     assert.equal(await box.getByRole('checkbox').count(), 0)

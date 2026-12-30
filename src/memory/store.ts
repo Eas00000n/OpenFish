@@ -22,6 +22,7 @@ export class Store {
   episodes: Fts
   archive: Fts
   onChange: (op: 'add' | 'update' | 'remove', m: MemoryItem) => void = () => {}
+  onEpisode?: () => void
 
   constructor(db: DatabaseSync) {
     this.db = db
@@ -41,6 +42,9 @@ export class Store {
       create table if not exists mem_episode(n integer primary key autoincrement, level integer not null, key text not null,
         start_ts integer not null, end_ts integer not null, text text not null, from_seq integer, to_seq integer);
       create index if not exists mem_episode_lvl on mem_episode(level, start_ts);
+      create table if not exists mem_episode_source(episode integer not null, seq integer not null, archive_id text not null,
+        primary key(episode, seq));
+      create index if not exists mem_episode_by_source on mem_episode_source(archive_id);
       create table if not exists mem_meta(k text primary key, v text);
       create table if not exists mem_segment(segment_id text primary key, snapshot_ids text not null, bound_at integer not null);
       create table if not exists mem_recalled(segment_id text not null, item_id text not null, ts integer not null,
@@ -102,13 +106,34 @@ export class Store {
     for (const c of this.split(text)) {
       const prefix = c.prefix ?? ''
       const { lastInsertRowid } = insert.run(id, c.index, c.group, c.text, prefix)
-      this.chunks.put(Number(lastInsertRowid), prefix + c.text, true)
+      // Episodes have their own full-text corpus. Only the embedding queue is shared.
+      if (!id.startsWith('e')) this.chunks.put(Number(lastInsertRowid), prefix + c.text, true)
     }
   }
 
   private removeChunks(id: string) {
     for (const row of this.db.prepare('select n from mem_chunk where item_id=?').all(id)) this.chunks.del(Number(row.n))
     this.db.prepare('delete from mem_chunk where item_id=?').run(id)
+  }
+
+  indexEpisode(n: number, text: string) {
+    this.episodes.put(n, text)
+    this.addChunks('e' + n, text)
+    this.onEpisode?.()
+  }
+
+  deleteEpisode(n: number) {
+    this.episodes.del(n)
+    this.db.prepare('delete from mem_chunk where item_id=?').run('e' + n)
+    this.db.prepare('delete from mem_episode_source where episode=?').run(n)
+    this.db.prepare('delete from mem_episode where n=?').run(n)
+    this.db.prepare('delete from mem_recalled where item_id=?').run('e' + n)
+  }
+
+  forgetEpisodesFor(id: string) {
+    for (const r of this.db.prepare('select episode from mem_episode_source where archive_id=?').all(id)) {
+      this.deleteEpisode(Number(r.episode))
+    }
   }
 
   /** Tokens changed (Traditional folded to Simplified, English stemmed): index everything again; the archive refills lazily. */

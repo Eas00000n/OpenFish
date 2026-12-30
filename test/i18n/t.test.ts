@@ -7,10 +7,10 @@ test('the embedding opt-in discloses automatic sharing of chat messages in every
   const ui = readFileSync(new URL('../../web/src/ui/ModelSetup.tsx', import.meta.url), 'utf8')
   const notice = ui.match(/t\('([^']*\/embeddings[^']*)'\)/)?.[1]
   assert.ok(notice)
-  assert.match(notice, /所有鱼.*聊天消息.*服务商/)
-  assert.match(tFor('zh-TW', notice), /所有魚.*聊天訊息.*服務商/)
-  assert.match(tFor('en', notice), /chat messages/i)
-  assert.match(tFor('ja', notice), /チャットメッセージ/)
+  assert.match(notice, /所有鱼.*情景摘要.*聊天消息.*服务商/)
+  assert.match(tFor('zh-TW', notice), /所有魚.*情境摘要.*聊天訊息.*服務商/)
+  assert.match(tFor('en', notice), /conversation summaries.*chat messages/i)
+  assert.match(tFor('ja', notice), /会話の要約.*チャットメッセージ/)
 })
 
 test('t follows setLang, tFor ignores it, missing keys fall back to the source', () => {

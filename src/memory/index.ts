@@ -3,6 +3,7 @@ import { Store, KINDS, pub } from './store.ts'
 import { Extractor } from './extract.ts'
 import { Recaller } from './recall.ts'
 import { VectorIndex } from './vectors.ts'
+import { prepareEpisodes } from './episodes.ts'
 import { searchArchive, indexArchive, rowsOfTurn, maxSeq, hasArchive } from './archive.ts'
 import { asksToForget, asksToRemember } from './guard.ts'
 import { makeQuery, type EmbeddingProvider } from './search.ts'
@@ -23,7 +24,9 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
   const now = opts.now ?? Date.now
   const store = new Store(app.db)
   store.prepareChunks(opts.embedder)
+  prepareEpisodes(app, store)
   const vectors = new VectorIndex(app, store, opts.embedder)
+  store.onEpisode = () => vectors.schedule()
   store.onChange = (op, memory) => {
     if (op !== 'remove') vectors.schedule()
     try { app.bus.emit({ type: 'memory', op, memory }) } catch {}
@@ -194,7 +197,9 @@ export function redactArchive(app: App, ids?: string[]): number {
           if (m && typeof m === 'object') { m.content = gone; delete m.reasoning_content; json = JSON.stringify(m) }
         } catch { json = JSON.stringify({ role: 'user', content: gone }) }
         app.db.prepare('update archive set text=?, llm_json=?, hidden=1 where id=?').run(gone, json, id)
+        app.db.prepare('insert or ignore into mem_archive_hidden(seq, archive_id) values(?,?)').run(r.seq, id)
         store.archive.del(Number(r.seq))
+        store.forgetEpisodesFor(id)
         n++
       }
       app.db.prepare('delete from mem_redact_queue where archive_id=?').run(id)

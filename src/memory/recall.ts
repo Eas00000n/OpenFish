@@ -1,6 +1,7 @@
 import type { App, MemoryKind } from '../types.ts'
 import type { Row, Store } from './store.ts'
 import { rowsByIds } from './archive.ts'
+import { episodeReference } from './episodes.ts'
 import { makeQuery, scoreDoc, idfFor, type Query } from './search.ts'
 import type { Chunk } from './chunks.ts'
 import { MIN_SIMILARITY, vectorScores, type VectorIndex, type VectorQuery } from './vectors.ts'
@@ -61,7 +62,8 @@ export class Recaller {
     const ref = this.refTime()
     const lang = this.lang()
     const active = this.store.active()
-    const eps = this.store.db.prepare('select n, level, key, start_ts, end_ts, text from mem_episode order by start_ts, n').all() as any[]
+    const eps = this.store.db.prepare(`select n, level, key, start_ts, end_ts, text from mem_episode e
+      where exists(select 1 from mem_episode_source where episode=e.n) order by start_ts, n`).all() as any[]
     if (!active.length && !eps.length) { this.store.setMeta('snapshot_ids', '[]'); return '' }
     const count = (s: string) => this.app.llm.countTokens(s)
     type Line = { section: number; prio: number; order: number; text: string; id: string }
@@ -94,7 +96,10 @@ export class Recaller {
       ...days.map(e => ({ e, t: tFor(lang, '{day}：{text}', { day: fmtDay(Number(e.start_ts), ref, true, lang), text: e.text }) })),
       ...chunks.map(e => ({ e, t: tFor(lang, '{day}{part}：{text}', { day: fmtDay(Number(e.start_ts), ref, true, lang), part: partOfDay(Number(e.start_ts), lang), text: e.text }) })),
     ]
-    epLines.forEach(({ e, t }, i) => lines.push({ section: 6, prio: 200 + i, order: Number(e.start_ts), text: '- ' + t, id: 'e' + e.n }))
+    epLines.forEach(({ e, t }, i) => {
+      const refs = episodeReference(this.store, Number(e.n), e.text)
+      if (refs) lines.push({ section: 6, prio: 200 + i, order: Number(e.start_ts), text: '- ' + refs + ' ' + t, id: 'e' + e.n })
+    })
 
     const titles = [tFor(lang, 'TA特别交代要记住的：'), tFor(lang, '关于TA（{name}）：', { name: this.userName() }), tFor(lang, 'TA身边的人，和你们之间的事：'),
       tFor(lang, '你自己说过的事（别前后矛盾）：'), tFor(lang, '你学会的：'), tFor(lang, '接下来的事：'), tFor(lang, '最近聊过的：')]
@@ -160,11 +165,22 @@ export class Recaller {
     return this.rank(makeQuery(query, this.cohesion), vector, includeOld)
   }
 
-  private rank(q: Query, vector: VectorQuery | undefined, includeOld: boolean, automatic = false): Hit[] {
+  /** Manual recall also searches summaries, without turning them into editable memory items. */
+  async manual(query: string, now: number, signal?: AbortSignal) {
+    const vector = await this.vectors?.query(query, signal)
+    if (signal?.aborted) return { hits: [] as Hit[], episode: undefined }
+    const q = makeQuery(query, this.cohesion)
+    const scores = new Map<number, number>()
+    const hits = this.rank(q, vector, true, false, scores)
+    const episode = this.episode(query, q, vector, scores, now)
+    return { hits: hits.slice(0, episode ? 7 : 8), episode }
+  }
+
+  private rank(q: Query, vector: VectorQuery | undefined, includeOld: boolean, automatic = false, episodes?: Map<number, number>): Hit[] {
     const ranked = this.store.chunks.ranked([...q.terms.keys()], CANDIDATES)
     const lexical = new Map(ranked.map(r => [r.n, r.bm25]))
     const floor = vector?.minSimilarity ?? MIN_SIMILARITY
-    const semantic = vector && vectorScores(this.store, vector.vector, lexical, CANDIDATES, floor)
+    const semantic = vector && vectorScores(this.store, vector.vector, lexical, CANDIDATES, floor, episodes)
     const ids = new Set([...lexical.keys(), ...(semantic?.keys() ?? [])])
     const idf = this.idf(this.store.items)
     const min = includeOld ? 0.3 : 0.4
@@ -208,12 +224,65 @@ export class Recaller {
     return hits.sort((a, b) => b.score - a.score || a.m.n - b.m.n)
   }
 
+  private episode(query: string, q: Query, vector: VectorQuery | undefined, scores: Map<number, number>, now: number,
+    auto?: { seen: Set<string>; pointsBack: boolean; hasFacts: boolean }) {
+    if (auto?.hasFacts && !auto.pointsBack && !scores.size) return
+    const index = this.store.episodes
+    const lexical = new Set(index.candidates([...q.terms.keys()], 30))
+    const candidates = new Set(lexical)
+    const floor = vector?.minSimilarity ?? MIN_SIMILARITY
+    for (const [n, score] of scores) if (score >= floor) candidates.add(n)
+    if (!candidates.size) return
+    const db = this.store.db
+    const linked = 'exists(select 1 from mem_episode_source where episode=e.n)'
+    const get = db.prepare('select level, key, start_ts, text from mem_episode e where n=? and ' + linked)
+    const rolled = db.prepare('select 1 from mem_episode e where level=1 and key=? and ' + linked)
+    const seen = new Set<number>()
+    if (auto) {
+      // A weekly, daily and session summary may all cite the very same chat.
+      const related = db.prepare(`select distinct b.episode from mem_episode_source a
+        join mem_episode_source b on a.archive_id=b.archive_id where a.episode=?`)
+      for (const id of auto.seen) if (id.startsWith('e')) {
+        for (const r of related.all(Number(id.slice(1)))) seen.add(Number(r.episode))
+      }
+    }
+    const idf = this.idf(index)
+    let best: { n: number; text: string; rank: number; ts: number; level: number } | undefined
+    for (const n of candidates) {
+      if (seen.has(n) || auto?.seen.has('e' + n)) continue
+      const e = get.get(n)
+      if (!e || (auto && Number(e.start_ts) >= now - 2 * 3600_000)) continue
+      const sim = scores.get(n)
+      const semantic = sim !== undefined && sim >= floor
+      if (auto && !semantic) {
+        if ((!auto.pointsBack && auto.hasFacts) || e.level === 2 || (e.level === 0 && rolled.get(e.key))) continue
+      }
+      const match = lexical.has(n) ? scoreDoc(q, String(e.text), idf) : undefined
+      const threshold = !auto ? 0.3 : auto.pointsBack ? 0.9 : 1.6
+      if (!semantic && (!match || match.score < threshold || !match.strong)) continue
+      if (auto && sim !== undefined && sim < (vector?.minRecallSimilarity ?? 0) && match?.coverage !== 1) continue
+      const weight = sim === undefined ? 0 : vector!.weight
+      const rank = (1 - weight) * (match?.score ?? 0) * 0.5 + weight * (sim ?? 0)
+      if (rank > (best?.rank ?? 0)) best = { n, rank, text: String(e.text), ts: Number(e.start_ts), level: Number(e.level) }
+    }
+    if (!best) return
+    const refs = episodeReference(this.store, best.n, query + ' ' + best.text)
+    if (refs) return { id: 'e' + best.n, text: refs + ' ' + this.talked(best.ts, now, best.level, best.text), rank: best.rank }
+  }
+
   async recall(query: string, segmentId: string, maxTokens: number, now: number, signal?: AbortSignal): Promise<string> {
     if (!query?.trim() || maxTokens <= 0) return ''
     const vector = await this.vectors?.query(query, signal)
     if (signal?.aborted) return ''
+    // Bind the segment, record the actual citations and touch facts in a single
+    // commit. Never hold a database transaction while waiting on the encoder.
+    return this.store.tx(() => this.recallForSegment(query, segmentId, maxTokens, now, vector))
+  }
+
+  private recallForSegment(query: string, segmentId: string, maxTokens: number, now: number, vector?: VectorQuery): string {
     const q = makeQuery(query, this.cohesion)
-    const found = this.rank(q, vector, false, true)
+    const scores = new Map<number, number>()
+    const found = this.rank(q, vector, false, true, scores)
     const seg = this.bind(segmentId, now)
     const lines: { id: string; text: string; rank: number; chunk?: Chunk }[] = []
 
@@ -236,26 +305,11 @@ export class Recaller {
       if (m.eventAt >= dayStart(now) - DAY && m.eventAt < dayStart(now) + 2 * DAY && m.importance > 2) lines.push({ id: m.id, text: this.say(m, now, this.store.split(m.text)[0]), rank: 0.5 })
     }
 
-    // what you talked about some day: one line at most, when the message points back in time (or nothing else came up)
+    // At most one episode. Strong semantic matches can accompany a fact even without a time cue.
     const pointsBack = /昨天|前天|上次|那天|那次|之前|以前|前几天|上周|上个月|还记得|记得吗|聊过|说过|提过|讲过/.test(toSimplified(query)) || // i18n-ok: pattern
       /\b(?:yesterday|last (?:time|week|month|night)|that (?:day|time)|before|earlier|the other day|remember|we talked|you said|i told you|i said)\b/i.test(query)
-    if (pointsBack || !lines.length) {
-      const eidf = this.idf(this.store.episodes)
-      const rolled = this.store.db.prepare('select 1 from mem_episode where level=1 and key=?')
-      let best: { id: string; text: string; rank: number } | undefined
-      for (const n of this.store.episodes.candidates([...q.terms.keys()], 30)) {
-        const e = this.store.db.prepare('select n, level, key, start_ts, text from mem_episode where n=?').get(n) as any
-        if (!e || e.level === 2 || seg.ids.has('e' + n)) continue
-        if (e.level === 0 && rolled.get(e.key)) continue // the day line says it already
-        if (Number(e.start_ts) >= now - 2 * 3600_000) continue
-        const s = scoreDoc(q, e.text, eidf)
-        if (s.score < (pointsBack ? 0.9 : 1.6) || s.strong < 1) continue
-        const rank = s.score * 0.5
-        if (!best || rank > best.rank)
-          best = { id: 'e' + n, text: this.talked(Number(e.start_ts), now, e.level === 0, e.text), rank }
-      }
-      if (best) lines.push(best)
-    }
+    const episode = this.episode(query, q, vector, scores, now, { seen: seg.ids, pointsBack, hasFacts: !!lines.length })
+    if (episode) lines.push(episode)
 
     if (!lines.length) return ''
     lines.sort((a, b) => b.rank - a.rank)
@@ -286,11 +340,9 @@ export class Recaller {
       budget -= c; out.push(l)
     }
     if (!out.length) return ''
-    this.store.tx(() => {
-      const st = this.store.db.prepare('insert or ignore into mem_recalled(segment_id, item_id, ts) values(?,?,?)')
-      for (const l of out) st.run(segmentId, l.id, now)
-      this.store.touch(out.filter(l => !l.id.startsWith('e')).map(l => l.id), now)
-    })
+    const st = this.store.db.prepare('insert or ignore into mem_recalled(segment_id, item_id, ts) values(?,?,?)')
+    for (const l of out) st.run(segmentId, l.id, now)
+    this.store.touch(out.filter(l => !l.id.startsWith('e')).map(l => l.id), now)
     return [header, ...out.map(l => '- ' + l.text)].join('\n')
   }
 
@@ -338,9 +390,10 @@ export class Recaller {
   }
 
   /** 「上周三晚上聊过：……」 */
-  private talked(ts: number, now: number, withPart: boolean, text: string): string {
+  private talked(ts: number, now: number, level: number, text: string): string {
     const lang = this.lang()
+    if (level === 2) return tFor(lang, '{day}那周：{text}', { day: fmtDay(ts, now, false, lang), text })
     const when = relDay(ts, now, lang)
-    return withPart ? tFor(lang, '{when}{part}聊过：{text}', { when, part: partOfDay(ts, lang), text }) : tFor(lang, '{when}聊过：{text}', { when, text })
+    return level === 0 ? tFor(lang, '{when}{part}聊过：{text}', { when, part: partOfDay(ts, lang), text }) : tFor(lang, '{when}聊过：{text}', { when, text })
   }
 }

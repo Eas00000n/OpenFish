@@ -205,7 +205,8 @@ export class VectorIndex {
 interface Similarity { n: number; similarity: number; local: number }
 
 /** Stream one paragraph at a time. Keep all lexical candidates plus the best semantic hits per parent. */
-export function vectorScores(store: Store, query: Float32Array, lexical: Map<number, number>, limit: number, minSimilarity = MIN_SIMILARITY) {
+export function vectorScores(store: Store, query: Float32Array, lexical: Map<number, number>, limit: number,
+  minSimilarity = MIN_SIMILARITY, episodes?: Map<number, number>) {
   const scores = new Map<number, Similarity>()
   const best = new Map<string, Similarity>()
   let group: { n: number; v: Float32Array }[] = []
@@ -213,7 +214,14 @@ export function vectorScores(store: Store, query: Float32Array, lexical: Map<num
   let complete = true
   const finish = () => {
     if (!complete || !group.length) return
+    if (!episodes && item.startsWith('e')) return
     const similarity = Math.max(0, cosine(query, mean(group.map(x => x.v))))
+    if (item.startsWith('e')) {
+      // Summary candidates have a separate quota. Never crowd out editable memories.
+      const n = Number(item.slice(1))
+      if (episodes) episodes.set(n, Math.max(similarity, episodes.get(n) ?? 0))
+      return
+    }
     for (const { n, v } of group) {
       if (similarity < minSimilarity && !lexical.has(n)) continue
       const local = group.length === 1 ? similarity : cosine(query, v)

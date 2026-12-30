@@ -733,7 +733,7 @@ function EmbeddingSettings({ provider }: { provider: Config['provider'] }) {
       {stale && <p className="hint">{t('请刷新页面，重新选择并确认向量服务的接口地址。')}</p>}
       {selected && !stale && <>
         <p className="prof-sub" style={{ overflowWrap: 'anywhere' }}>{selected.baseUrl}</p>
-        <p className="hint">{t('启用后，所有鱼的长期记忆、搜索词和触发自动召回的聊天消息全文都会发给所选服务商。请使用兼容 OpenAI /embeddings 的接口。')}</p>
+        <p className="hint">{t('启用后，所有鱼的长期记忆、情景摘要、搜索词和触发自动召回的聊天消息全文都会发给所选服务商。请使用兼容 OpenAI /embeddings 的接口。')}</p>
         <label className="field">
           <span className="field-label">{t('向量模型')}</span>
           <input value={model} onChange={e => setModel(e.target.value)} spellCheck={false} placeholder="BAAI/bge-m3" />

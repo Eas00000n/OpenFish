@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
 import { configuredEmbedder } from '../src/memory/embedding.ts'
 import { createMemory } from '../src/memory/index.ts'
+import { makeQuery, scoreDoc } from '../src/memory/search.ts'
 import { makeApp, openDb, FakeLlm } from '../test/memory/helpers.ts'
 import { splits } from './memory-cases.mjs'
 
@@ -150,3 +151,66 @@ try {
   mem.close()
   db.close()
 }
+
+// An independent episode-only probe. Include broad paraphrases and misses, without
+// tuning the admission threshold or changing the item benchmark's denominators.
+async function evaluateEpisodes() {
+  const db = openDb(':memory:')
+  const { app, logs } = makeApp(db, new FakeLlm())
+  const summaries = [
+    ['公司离家不远，我天天骑自行车过去，路上要二十分钟。', '聊了每天骑自行车去公司，单程二十分钟。'],
+    ['外婆教我包馄饨，肉馅里还要拌荠菜。', '外婆包馄饨用的是荠菜和鲜肉。'],
+    ['下周陶艺展的作品请寄到银杏书店二层。', '聊了下周的陶艺展，作品寄到银杏书店二楼。'],
+    ['晚上不能碰咖啡因，我只喝洋甘菊茶。', 'TA晚上喝洋甘菊茶，避免咖啡因。'],
+  ]
+  const seed = createMemory(app)
+  const then = Date.now() - 4 * 3600_000
+  for (const [i, [text, summary]] of summaries.entries()) {
+    const { lastInsertRowid: seq } = db.prepare("insert into archive(id,turn_id,segment,ts,role,text) values(?,'turn',1,?,'user',?)")
+      .run('source-' + i, then, text)
+    db.prepare("insert into mem_episode(level,key,start_ts,end_ts,text,from_seq,to_seq) values(0,'day',?,?,?,?,?)")
+      .run(then, then, summary, seq, seq)
+    seed.store.setMeta('extract_upto', String(seq))
+  }
+  seed.close()
+  const mem = createMemory(app, { embedder: encoder })
+  try {
+    const deadline = Date.now() + 30_000
+    while (db.prepare('select 1 from mem_chunk where vector is null').get()) {
+      assert.deepEqual(logs, [])
+      assert.ok(Date.now() < deadline, 'Episode indexing timed out')
+      await wait(50)
+    }
+    assert.equal(db.prepare('select count(*) c from mem_chunk where length(vector)=4096').get().c, summaries.length)
+    const probes = [
+      ['平时上班用什么交通工具？', 0], ['通勤是踩单车吗？', 0], ['我骑车上班要多久？', 0],
+      ['上下班是骑车还是开车？', 0], ['我骑单车上班得花多少时间？', 0],
+      ['姥姥的云吞里放什么馅？', 1], ['姥姥包的云吞馅是猪肉配野菜吗？', 1],
+      ['Does my grandma put pork in her wontons?', 1], ['陶瓷作品在哪交？', 2],
+      ['睡前会泡哪种花草茶？', 3], ['晚间会泡什么不含咖啡因的花茶？', 3],
+      ['我睡前喝什么花草茶以免摄入咖啡碱？', 3], ['我睡前泡的是菊花茶吗？', 3],
+      ['怎样写一个归并排序？', -1],
+    ]
+    let hits = 0, disjoint = 0, semantic = 0, falseHits = 0
+    for (const [q, target] of probes) {
+      const recall = await mem.recall(q, q, 500)
+      const index = summaries.findIndex(([, text]) => recall.includes(text))
+      if (recall) {
+        assert.ok(index >= 0 && recall.includes('[seq ' + (index + 1) + ' id=source-' + index + ']'), recall)
+        if (index !== target) falseHits++
+      }
+      if (target < 0) continue
+      if (index === target) hits++
+      if (!scoreDoc(makeQuery(q, () => 1), summaries[target][1], () => 1).matched.length) {
+        disjoint++
+        if (index === target) semantic++
+      }
+    }
+    assert.deepEqual(logs, [])
+    console.log('Episode probes', { hits, positives: probes.length - 1, semantic, disjoint, falseHits })
+  } finally {
+    mem.close()
+    db.close()
+  }
+}
+await evaluateEpisodes()
