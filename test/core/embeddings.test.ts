@@ -94,11 +94,16 @@ test('a saved OpenAI-compatible profile powers the existing settings and memory 
   assert.deepEqual(await api('GET', 'memory?q=cycling'), [])
   assert.equal(seen.length, 0, 'adding a profile alone is not consent to send memories')
   await api('PATCH', 'settings', { provider: { embeddingProfile: 'unknown', embeddingModel: 'v1' } }, 400)
-  await api('PATCH', 'settings', { provider: { embeddingProfile: profile.id, embeddingBaseUrl: profile.baseUrl, embeddingModel: 'v1', vectorWeight: 0.75 } })
+  await api('PATCH', 'settings', { provider: { embeddingProfile: profile.id, embeddingBaseUrl: profile.baseUrl, embeddingModel: 'v1' } })
   assert.equal(createConfig(home).get().provider.embeddingModel, 'v1')
   const hits = await api('GET', 'memory?q=cycling')
   assert.equal(hits.length, 1)
   assert.deepEqual(hits[0].chunk, { memoryId: first.id, index: 1, text: first.text, score: 0.75 })
+  const afterIndex = seen.length
+  await api('PATCH', 'settings', { provider: { embeddingBaseUrl: profile.baseUrl, vectorWeight: 0.5 } })
+  assert.equal(createConfig(home).get().provider.vectorWeight, 0.5)
+  assert.equal((await api('GET', 'memory?q=cycling'))[0].chunk.score, 0.5)
+  assert.deepEqual(seen.slice(afterIndex).map(r => r.input), [['cycling']], 'an explicit old weight only reranks')
   assert.equal((await api('GET', 'memory'))[0].chunk, undefined)
   assert.ok(seen.some(x => x.input.length === 2), 'batch response was deliberately reversed')
   assert.ok(seen.every(x => x.model === 'v1' && x.path === '/v1/embeddings' && x.auth === 'Bearer embedding-secret' && x.custom === 'index'))
@@ -113,9 +118,10 @@ test('a saved OpenAI-compatible profile powers the existing settings and memory 
   assert.deepEqual(split[0], Float32Array.of(0.5, 0.5))
 
   const etsu = configuredEmbedder({ ...app.config.get().provider, embeddingModel: 'Rebine/Etsu-Embedding-0.8B-Memory-Q8_0.gguf' })!
-  assert.equal(etsu.minSimilarity, 0.55)
-  assert.equal(etsu.minRecallSimilarity, 0.55)
-  assert.equal(encoder.minRecallSimilarity, undefined)
+  for (const provider of [etsu, encoder]) {
+    assert.equal(provider.minSimilarity, 0.35)
+    assert.equal(provider.minRecallSimilarity, 0.35)
+  }
   const prefix = 'Instruct: Given a query, retrieve relevant passages that answer the query\nQuery: '
   await etsu.embed(['自行车'], undefined, 'passage')
   assert.deepEqual(seen.at(-1)?.input, ['自行车'])
@@ -166,7 +172,7 @@ test('a saved OpenAI-compatible profile powers the existing settings and memory 
   await api('PATCH', 'settings', { provider: { ...stale, embeddingBaseUrl: profile.baseUrl } }, 400)
   await api('PATCH', 'settings', { provider: stale }, 400)
   assert.equal(app.config.get().provider.embeddingProfile, undefined)
-  assert.equal(app.config.get().provider.vectorWeight, 0.75)
+  assert.equal(app.config.get().provider.vectorWeight, 0.5)
   assert.deepEqual(await api('GET', 'memory?q=cycling'), [])
   assert.equal(seen.length, requests)
   const confirmed = await api('PATCH', 'settings', { provider: { ...stale, embeddingBaseUrl: url + '/elsewhere' } })

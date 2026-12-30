@@ -4,12 +4,12 @@ import type { App } from '../types.ts'
 import type { Store } from './store.ts'
 import type { EmbeddingProvider } from './search.ts'
 import { configuredEmbedder, cosine, EmbeddingServiceError, mean } from './embedding.ts'
+import { DEFAULT_VECTOR_WEIGHT, MIN_SIMILARITY } from './defaults.ts'
 
 const BATCH = 8
 const QUERY_TIMEOUT = 4000 // the agent's outer recall budget is 8s
 const INDEX_TIMEOUT = 30_000 // per 1024 characters of the longest passage in a background batch
 const RETRY_MS = 30_000
-export const MIN_SIMILARITY = 0.6
 interface Pending { n: number; text: string }
 class StaleBatch extends Error {}
 interface Session {
@@ -20,7 +20,7 @@ interface Session {
   deferred?: { through: number; until: number }
   pausedUntil?: number
 }
-export interface VectorQuery { vector: Float32Array; weight: number; minSimilarity: number; minRecallSimilarity?: number }
+export interface VectorQuery { vector: Float32Array; weight: number; minSimilarity: number; minRecallSimilarity: number }
 
 async function embed(provider: EmbeddingProvider, texts: string[], signal: AbortSignal, inputType: 'passage' | 'query', beforeRetry?: () => void) {
   signal.throwIfAborted()
@@ -48,7 +48,7 @@ export class VectorIndex {
   private override?: EmbeddingProvider
   private anonymousId = randomUUID()
   private session?: Session
-  private weight = 0.5
+  private weight = DEFAULT_VECTOR_WEIGHT
 
   constructor(app: App, store: Store, override?: EmbeddingProvider) {
     this.app = app
@@ -65,7 +65,7 @@ export class VectorIndex {
   refresh() {
     const config = this.app.config.get().provider
     const provider = this.override ?? configuredEmbedder(config)
-    this.weight = config.vectorWeight ?? 0.5
+    this.weight = config.vectorWeight ?? DEFAULT_VECTOR_WEIGHT
     if (!provider || !this.weight) return this.close()
     const id = provider.id || this.anonymousId
     // Query-only edits must not cancel an in-flight document batch or reset its retry budget.
@@ -194,8 +194,9 @@ export class VectorIndex {
       if (signal.aborted || this.session !== s) return
       // Only document batches may change the stored dimension. A bad query must not erase an index.
       if (Number(this.store.meta('embedding_dim')) !== vector.length) return
-      return { vector, weight: this.weight, minSimilarity: s.provider.minSimilarity ?? MIN_SIMILARITY,
-        minRecallSimilarity: s.provider.minRecallSimilarity }
+      const minSimilarity = s.provider.minSimilarity ?? MIN_SIMILARITY
+      return { vector, weight: this.weight, minSimilarity,
+        minRecallSimilarity: s.provider.minRecallSimilarity ?? minSimilarity }
     } catch {
       if (this.session === s && !caller?.aborted) this.app.log('memory', 'Embedding query failed. Using full-text search.')
     }

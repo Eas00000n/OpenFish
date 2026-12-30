@@ -4,7 +4,8 @@ import { rowsByIds } from './archive.ts'
 import { episodeReference } from './episodes.ts'
 import { makeQuery, scoreDoc, idfFor, type Query } from './search.ts'
 import type { Chunk } from './chunks.ts'
-import { MIN_SIMILARITY, vectorScores, type VectorIndex, type VectorQuery } from './vectors.ts'
+import { MIN_SIMILARITY } from './defaults.ts'
+import { vectorScores, type VectorIndex, type VectorQuery } from './vectors.ts'
 import { fmtDay, relDay, partOfDay, dayStart, textLang } from './time.ts'
 import { stem, toSimplified } from './text.ts'
 import { tFor, tk, type Lang } from '../i18n/index.ts'
@@ -198,7 +199,7 @@ export class Recaller {
       if (similarity < floor && (!match || match.score < min || (!match.strong && match.score < 1))) continue
       // BM25 is relative: a single shared word can score 1 even when about someone else.
       // Keep exact keyword lookups and lexical fallback for an incomplete index.
-      if (automatic && v && similarity < (vector?.minRecallSimilarity ?? 0) && match?.coverage !== 1) continue
+      if (automatic && v && vector && similarity < vector.minRecallSimilarity && match?.coverage !== 1) continue
       // Normalize against the strongest BM25 hit for this query. LIKE has no BM25, use coverage there.
       const coverage = match?.coverage ?? 0
       const bm25 = ranked[0]?.bm25 ? (lexical.get(n) ?? 0) / ranked[0].bm25 : coverage
@@ -260,7 +261,7 @@ export class Recaller {
       const match = lexical.has(n) ? scoreDoc(q, String(e.text), idf) : undefined
       const threshold = !auto ? 0.3 : auto.pointsBack ? 0.9 : 1.6
       if (!semantic && (!match || match.score < threshold || !match.strong)) continue
-      if (auto && sim !== undefined && sim < (vector?.minRecallSimilarity ?? 0) && match?.coverage !== 1) continue
+      if (auto && sim !== undefined && vector && sim < vector.minRecallSimilarity && match?.coverage !== 1) continue
       const weight = sim === undefined ? 0 : vector!.weight
       const rank = (1 - weight) * (match?.score ?? 0) * 0.5 + weight * (sim ?? 0)
       if (rank > (best?.rank ?? 0)) best = { n, rank, text: String(e.text), ts: Number(e.start_ts), level: Number(e.level) }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PREFIX_LIMIT } from '../../../src/memory/chunks.ts'
+import { DEFAULT_VECTOR_WEIGHT } from '../../../src/memory/defaults.ts'
 import { api, getMobileMode, isMobileApp } from '../api.ts'
 import type { Config, KeyTest, ModelInfo, PetProvider, ProviderPreset, ProviderProfile, ThinkingLevel } from '../api.ts'
 import { errText, patchPet, saveSettings, setPet, toast, useStore } from '../store.ts'
@@ -702,19 +703,20 @@ function EmbeddingSettings({ provider }: { provider: Config['provider'] }) {
   const [model, setModel] = useState(provider.embeddingModel ?? '')
   const [query, setQuery] = useState(provider.embeddingQueryPrefix ?? '')
   const [passage, setPassage] = useState(provider.embeddingPassagePrefix ?? '')
-  const [weight, setWeight] = useState(provider.vectorWeight ?? 0.5)
+  const savedWeight = provider.vectorWeight ?? DEFAULT_VECTOR_WEIGHT
+  const [weight, setWeight] = useState(savedWeight)
   const [busy, setBusy] = useState(false)
   useEffect(() => { setSelected(current) }, [current?.id, current?.baseUrl])
   useEffect(() => { setModel(provider.embeddingModel ?? '') }, [provider.embeddingModel])
   useEffect(() => { setQuery(provider.embeddingQueryPrefix ?? '') }, [provider.embeddingQueryPrefix])
   useEffect(() => { setPassage(provider.embeddingPassagePrefix ?? '') }, [provider.embeddingPassagePrefix])
-  useEffect(() => { setWeight(provider.vectorWeight ?? 0.5) }, [provider.vectorWeight])
+  useEffect(() => { setWeight(savedWeight) }, [savedWeight])
   const changes = {
     ...(profile !== (provider.embeddingProfile ?? '') && { embeddingProfile: profile }),
     ...(model.trim() !== (provider.embeddingModel ?? '') && { embeddingModel: model.trim() }),
     ...(query !== (provider.embeddingQueryPrefix ?? '') && { embeddingQueryPrefix: query }),
     ...(passage !== (provider.embeddingPassagePrefix ?? '') && { embeddingPassagePrefix: passage }),
-    ...(weight !== (provider.vectorWeight ?? 0.5) && { vectorWeight: weight }),
+    ...(weight !== savedWeight && { vectorWeight: weight }),
   }
   const save = async () => {
     setBusy(true)

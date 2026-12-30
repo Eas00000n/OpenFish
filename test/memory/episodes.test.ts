@@ -2,6 +2,7 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
 import { createMemory, redactArchive } from '../../src/memory/index.ts'
+import type { EmbeddingProvider } from '../../src/memory/search.ts'
 import { recallHistoryTool } from '../../src/core/context.ts'
 import { FakeLlm, makeApp, openDb } from './helpers.ts'
 
@@ -20,8 +21,8 @@ function fixture(t: TestContext) {
       .run(id, 'turn', 1, ts, role, text, hidden).lastInsertRowid)
   const sent: string[] = []
   let active: ReturnType<typeof createMemory> | undefined
-  const open = (vector = true) => {
-    const mem = createMemory(app, { now, embedder: vector ? {
+  const open = (vector: boolean | EmbeddingProvider = true) => {
+    const mem = createMemory(app, { now, embedder: typeof vector === 'object' ? vector : vector ? {
       id: 'episodes', async embed(texts) {
         sent.push(...texts)
         return texts.map(s => s === query || s.includes('郊游') ? Float32Array.of(1, 0) : Float32Array.of(0, 1))
@@ -217,6 +218,66 @@ test('facts and episodes share one query, and only a passage prefix change reind
   await setImmediate()
   assert.deepEqual(sent, [fact.text, summary])
   assert.deepEqual(logs, [])
+})
+
+test('facts and summaries share the 0.35 semantic boundary, including automatic and manual recall', async t => {
+  const { db, open, add, tools } = fixture(t)
+  // Use a separate registry so recall_memory binds to the live encoder below.
+  const seed = createMemory(makeApp(db, new FakeLlm()).app, { now })
+  const seq = add('ride', 'user', original)
+  seed.store.setMeta('extract_upto', String(seq))
+  db.prepare("insert into mem_episode(level,key,start_ts,end_ts,text,from_seq,to_seq) values(0,'day',?,?,?,?,?)")
+    .run(then, then, summary, seq, seq)
+  const fact = seed.add({ kind: 'preference', text: '周末经常骑自行车' })
+  seed.close()
+  const mem = open({ async embed(texts, _signal, type) {
+    return texts.map(s => {
+      const x = type === 'passage' ? 1 : s === query ? 0.3501 : 0.3499
+      return Float32Array.of(x, Math.sqrt(1 - x * x))
+    })
+  } })
+  const manual = async (query: string) => (await tools.get('recall_memory')!.run({ query }, {} as any)).text
+  const result = await mem.search(query)
+  assert.equal(result[0]?.id, fact.id)
+  assert.ok(Math.abs(result[0].chunk!.score - 0.75 * 0.3501) < 1e-6)
+  for (const text of [await mem.recall(query, 'above', 500), await manual(query)]) {
+    assert.ok(text.includes(fact.id + '#1') && text.includes(summary) && text.includes('id=ride]'), text)
+  }
+  assert.deepEqual(await mem.search('museum'), [])
+  assert.equal(await mem.recall('museum', 'below', 500), '')
+  assert.doesNotMatch(await manual('museum'), /\[e\d+\]|#1\]/)
+})
+
+test('one weight change reranks both corpora without rebuilding either index', async t => {
+  const { app, db, open, add } = fixture(t)
+  const config = app.config.get()
+  app.config.get = () => config
+  const seed = open(false)
+  const lexical = 'bicycle', semantic = '骑车出门'
+  const documents = [lexical, semantic]
+  for (const text of documents) {
+    const seq = add(text, 'user', text)
+    seed.store.setMeta('extract_upto', String(seq))
+    db.prepare("insert into mem_episode(level,key,start_ts,end_ts,text,from_seq,to_seq) values(0,'day',?,?,?,?,?)")
+      .run(then, then, text, seq, seq)
+    seed.add({ kind: 'event', text })
+  }
+  seed.close()
+  const indexed: string[] = []
+  const mem = open({ async embed(texts, _signal, type) {
+    if (type === 'passage') indexed.push(...texts)
+    return texts.map(s => type === 'query' || s === semantic ? Float32Array.of(1, 0) : Float32Array.of(0.4, Math.sqrt(0.84)))
+  } })
+  const check = async (expected: string) => {
+    const { hits, episode } = await mem.recaller.manual(lexical, now())
+    assert.equal(hits[0]?.m.text, expected)
+    assert.ok(episode?.text.includes('id=' + expected + ']'), episode?.text)
+  }
+  await check(semantic)
+  config.provider.vectorWeight = 0.1
+  mem.refreshEmbeddings!()
+  await check(lexical)
+  assert.deepEqual(indexed, [...documents, ...documents])
 })
 
 test('redacting during an overflow response cannot resend or restore an episode', async t => {

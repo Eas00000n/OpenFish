@@ -9,11 +9,11 @@ import { makeApp, openDb, FakeLlm } from './helpers.ts'
 
 const vec = (...xs: number[]) => Float32Array.from(xs)
 const byTopic = (s: string) => /自行车|单车|cycling/.test(s) ? vec(1, 0) : vec(0, 1)
-function setup(t: TestContext, embedder?: EmbeddingProvider, weight = 0.5) {
+function setup(t: TestContext, embedder?: EmbeddingProvider, weight?: number) {
   const db = openDb(':memory:')
   const h = makeApp(db, new FakeLlm())
   const config = h.app.config.get()
-  config.provider.vectorWeight = weight
+  if (weight !== undefined) config.provider.vectorWeight = weight
   h.app.config.get = () => config
   const mem = createMemory(h.app, { embedder })
   t.after(() => { mem.close(); db.close() })
@@ -59,7 +59,7 @@ test('semantic-only search returns the matching excerpt through existing recall 
   const hits = await mem.search('单车')
   assert.equal(hits.length, 1)
   assert.equal(hits[0].text, item.text)
-  assert.deepEqual(hits[0].chunk, { memoryId: item.id, index: 2, text: last, score: 0.5 })
+  assert.deepEqual(hits[0].chunk, { memoryId: item.id, index: 2, text: last, score: 0.75 })
   assert.equal(db.prepare('select count(*) c from mem_chunk where typeof(vector)=?').get('blob')!.c, 3)
   const ref = '[' + item.id + '#2]'
   const recall = await mem.recall('cycling', 'a', 500)
@@ -112,7 +112,7 @@ test('mean pools all fragments in a paragraph and long queries, then local simil
   mem.add({ text: left + right, kind: 'event' })
   const results = await mem.search('A'.repeat(2200) + 'B'.repeat(1400))
   assert.equal(results.length, 1)
-  assert.equal(results[0].chunk!.score, 0.5, 'cosine of both means is one')
+  assert.equal(results[0].chunk!.score, 0.75, 'cosine of both means is one')
   assert.equal(results[0].chunk!.text, left)
   assert.equal(encoded.length, 4)
   assert.deepEqual(encoded.map(s => s.length).sort(), [1360, 1360, 2400, 2400])
@@ -466,7 +466,7 @@ test('an incomplete paragraph cannot produce a partial mean and retains lexical 
   const left = '甲'.repeat(2319) + '。' + '乙'.repeat(80), right = '乙'.repeat(298) + '芒果'
   const { mem, db } = setup(t, { async embed(texts) {
     if (texts.some(s => s.endsWith(right))) await wait
-    return texts.map(s => s.startsWith('document') ? vec(0, -1) : s === left || s === 'cycling' ? vec(1, 0) : vec(0, 2))
+    return texts.map(s => s.startsWith('document') ? vec(0, -1) : s === left || s === 'cycling' ? vec(1, 0) : vec(0, 3))
   } }, 1)
   const guard = setTimeout(release, 5000)
   t.after(() => { clearTimeout(guard); release() })

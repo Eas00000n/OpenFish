@@ -14,7 +14,9 @@ try {
     const settings = vite.url + 'api/settings'
     const init = await page.request.patch(settings, { data: { ui: { language: lang }, provider: {
       profiles: [profile], embeddingProfile: 'demo', embeddingBaseUrl: profile.baseUrl,
-      embeddingModel: 'Etsu-Embedding-0.8B-Memory-Q8_0.gguf', vectorWeight: 0.5,
+      embeddingModel: 'Etsu-Embedding-0.8B-Memory-Q8_0.gguf',
+      // The Vite mock persists PATCHes across locales. Leave the first run unset.
+      ...(lang === 'zh-CN' ? {} : { vectorWeight: 0.75 }),
       embeddingQueryPrefix: '', embeddingPassagePrefix: '',
     } } })
     assert.ok(init.ok())
@@ -45,11 +47,16 @@ try {
     assert.equal(await passage.inputValue(), '')
     assert.equal(await box.getByRole('checkbox').count(), 0)
     await box.getByText(profile.baseUrl, { exact: true }).waitFor()
-    await box.getByRole('slider').press('ArrowRight')
-    assert.deepEqual(await save(), { vectorWeight: 0.55, embeddingBaseUrl: profile.baseUrl })
+    const slider = box.getByRole('slider')
+    assert.equal(await slider.inputValue(), '0.75')
+    await box.getByText(/75% · BM25 25%/).waitFor()
+    for (let n = 0; n < 5; n++) await slider.press('ArrowLeft')
+    assert.deepEqual(await save(), { vectorWeight: 0.5, embeddingBaseUrl: profile.baseUrl })
     await open()
+    assert.equal(await slider.inputValue(), '0.5')
     await query.fill('  find\nquery: ')
     const first = await save()
+    assert.equal(first.vectorWeight, undefined)
     assert.equal(first.embeddingQueryPrefix, '  find\nquery: ')
     assert.equal(first.embeddingPassagePrefix, undefined)
     assert.equal(first.embeddingBaseUrl, profile.baseUrl)
@@ -73,7 +80,7 @@ try {
     await box.getByRole('combobox').selectOption(profile.id)
     assert.deepEqual(await save(), { embeddingProfile: profile.id, embeddingBaseUrl: profile.baseUrl })
     await page.close()
-    console.log('PASS', lang, 'multiline prefixes, explicit empty, reload and endpoint confirmation')
+    console.log('PASS', lang, '75/25 weights, saved overrides, multiline prefixes, explicit empty, reload and endpoint confirmation')
   }
 } finally {
   await browser.close()

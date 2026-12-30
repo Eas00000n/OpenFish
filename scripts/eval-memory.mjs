@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
 import { configuredEmbedder } from '../src/memory/embedding.ts'
+import { DEFAULT_VECTOR_WEIGHT, MIN_SIMILARITY } from '../src/memory/defaults.ts'
 import { createMemory } from '../src/memory/index.ts'
 import { makeQuery, scoreDoc } from '../src/memory/search.ts'
 import { makeApp, openDb, FakeLlm } from '../test/memory/helpers.ts'
@@ -18,11 +19,11 @@ const vectors = { passage: new Map(), query: new Map() }
 
 // Encode once through the real SQLite, chunking, candidate, ranking and automatic recall paths.
 // A new segment and a rolled-back transaction per question prevent use-count or snapshot leakage.
-async function evaluate(s, weight, minSimilarity, minRecallSimilarity, live = false) {
+async function evaluate(s, weight, minSimilarity, minRecallSimilarity = 0, live = false) {
   const db = openDb(':memory:')
   const { app, logs } = makeApp(db, new FakeLlm())
   const config = app.config.get()
-  config.provider.vectorWeight = weight
+  if (!live) config.provider.vectorWeight = weight
   app.config.get = () => config
   const embedder = {
     minSimilarity, minRecallSimilarity,
@@ -103,22 +104,22 @@ async function evaluate(s, weight, minSimilarity, minRecallSimilarity, live = fa
 
 // Compare the previous admission rule, the calibrated rule, and the effect of weight.
 for (const [i, s] of splits.entries()) {
-  const defaults = await evaluate(s, 0.5, encoder.minSimilarity, encoder.minRecallSimilarity, true)
+  const defaults = await evaluate(s, DEFAULT_VECTOR_WEIGHT, encoder.minSimilarity, encoder.minRecallSimilarity, true)
   console.log('Encoded so far', vectors.passage.size, 'passages and', vectors.query.size, 'questions')
   const rows = [await evaluate(s, 0, 0.6)]
-  for (const f of [0.45, 0.5, 0.55, 0.6, 0.65]) {
+  for (const f of [MIN_SIMILARITY, 0.45, 0.5, 0.55, 0.6, 0.65]) {
     rows.push(await evaluate(s, 0.5, f))
     rows.push(await evaluate(s, 0.5, f, f))
   }
   for (const weight of [0.25, 0.75, 1]) {
     rows.push(await evaluate(s, weight, encoder.minSimilarity, encoder.minRecallSimilarity))
   }
-  assert.deepEqual(rows.find(r => r.weight === 0.5 && r.minSimilarity === encoder.minSimilarity &&
+  assert.deepEqual(rows.find(r => r.weight === DEFAULT_VECTOR_WEIGHT && r.minSimilarity === encoder.minSimilarity &&
     r.minRecallSimilarity === encoder.minRecallSimilarity), defaults)
   console.log(i ? 'Check' : 'Calibration', '— counts, higher hit/top1/long/history is better. Lower error counts are better.')
   console.log('hit = relevant answer in top 4. extra = wrong excerpts on positive questions.')
   console.log('hard/topic/unrelated = negative questions with any hit. falseHits = all excerpts on those negatives.')
-  console.log('history = superseded fact in top 8 on explicit search. Undefined minRecallSimilarity = no automatic gate.')
+  console.log('history = superseded fact in top 8 on explicit search. Zero minRecallSimilarity = no automatic gate.')
   console.table(rows)
 }
 
