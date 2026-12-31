@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { randomBytes } from 'node:crypto'
 import type { MemoryItem, MemoryKind } from '../types.ts'
-import { Fts } from './search.ts'
+import { Fts, type EmbeddingProvider } from './search.ts'
+import { chunkMemory } from './chunks.ts'
 
 export const KINDS: MemoryKind[] = ['profile', 'preference', 'event', 'relationship', 'promise', 'self', 'skill']
 
@@ -15,9 +16,13 @@ const TOKENIZER = '2'
 export class Store {
   db: DatabaseSync
   items: Fts
+  old: Fts
+  chunks: Fts
+  split = chunkMemory
   episodes: Fts
   archive: Fts
   onChange: (op: 'add' | 'update' | 'remove', m: MemoryItem) => void = () => {}
+  onEpisode?: () => void
 
   constructor(db: DatabaseSync) {
     this.db = db
@@ -28,12 +33,18 @@ export class Store {
         use_count integer not null default 0, pinned integer not null default 0, source text not null default '[]',
         superseded_by text);
       create index if not exists mem_item_active on mem_item(superseded_by, kind);
+      create table if not exists mem_chunk(n integer primary key autoincrement, item_id text not null,
+        idx integer not null, group_no integer not null, text text not null, prefix text not null default '', vector blob, unique(item_id, idx));
+      create index if not exists mem_chunk_pending on mem_chunk(n) where vector is null;
       create table if not exists mem_history(n integer primary key autoincrement, item_id text not null, ts integer not null,
         op text not null, old_text text, new_text text, source text);
       create index if not exists mem_history_item on mem_history(item_id);
       create table if not exists mem_episode(n integer primary key autoincrement, level integer not null, key text not null,
         start_ts integer not null, end_ts integer not null, text text not null, from_seq integer, to_seq integer);
       create index if not exists mem_episode_lvl on mem_episode(level, start_ts);
+      create table if not exists mem_episode_source(episode integer not null, seq integer not null, archive_id text not null,
+        primary key(episode, seq));
+      create index if not exists mem_episode_by_source on mem_episode_source(archive_id);
       create table if not exists mem_meta(k text primary key, v text);
       create table if not exists mem_segment(segment_id text primary key, snapshot_ids text not null, bound_at integer not null);
       create table if not exists mem_recalled(segment_id text not null, item_id text not null, ts integer not null,
@@ -42,9 +53,87 @@ export class Store {
       create table if not exists mem_redact_queue(archive_id text primary key);
     `)
     this.items = new Fts(db, 'mem_item_fts')
+    this.old = new Fts(db, 'mem_old_fts')
+    this.chunks = new Fts(db, 'mem_chunk_fts')
     this.episodes = new Fts(db, 'mem_episode_fts')
     this.archive = new Fts(db, 'mem_archive_fts')
     if (this.meta('tokenizer') !== TOKENIZER) this.reindex()
+  }
+
+  /** Only the memory owner sets the chunk format. Temporary stores for archive redaction leave it alone. */
+  prepareChunks(provider?: EmbeddingProvider) {
+    const count = provider?.countTokens?.bind(provider)
+    this.split = text => chunkMemory(text, count)
+    const tokenizer = count ? (provider?.id || randomBytes(8).toString('hex')) : 'default'
+    const layout = [TOKENIZER, this.chunks.fts5, tokenizer].join('-')
+    const format = '3-' + layout
+    // A replacement may share no keywords with its predecessor. Keep a separate
+    // local-only history index so old text never enters the embedding queue or active IDF.
+    const oldFormat = TOKENIZER + '-' + this.old.fts5
+    if (this.meta('old_format') !== oldFormat) this.tx(() => {
+      this.old.clear()
+      for (const r of this.db.prepare('select n, text from mem_item where superseded_by is not null').iterate()) {
+        this.old.put(Number(r.n), String(r.text), true)
+      }
+      this.setMeta('old_format', oldFormat)
+    })
+    const missingPrefix = !this.db.prepare('pragma table_info(mem_chunk)').all().some(c => c.name === 'prefix')
+    const previous = this.meta('chunk_format')
+    if (missingPrefix || previous !== format) this.tx(() => {
+      if (missingPrefix) this.db.exec("alter table mem_chunk add column prefix text not null default ''")
+      if (previous === '1-' + layout || previous === '2-' + layout || previous === format) {
+        // Keep vectors for unchanged memories when upgrading the window size and overlap.
+        const rows = this.db.prepare('select idx, group_no, text, prefix from mem_chunk where item_id=? order by idx')
+        for (const m of this.active()) {
+          const before = rows.all(m.id)
+          const after = this.split(m.text)
+          if (before.length === after.length && after.every((c, i) => before[i].idx === c.index &&
+            before[i].group_no === c.group && before[i].text === c.text && before[i].prefix === (c.prefix ?? ''))) continue
+          this.removeChunks(m.id)
+          this.addChunks(m.id, m.text)
+        }
+      } else {
+        this.chunks.clear()
+        this.db.exec('delete from mem_chunk')
+        for (const m of this.active()) this.addChunks(m.id, m.text)
+      }
+      this.setMeta('chunk_format', format)
+    })
+  }
+
+  private addChunks(id: string, text: string) {
+    const insert = this.db.prepare('insert into mem_chunk(item_id, idx, group_no, text, prefix) values(?,?,?,?,?)')
+    for (const c of this.split(text)) {
+      const prefix = c.prefix ?? ''
+      const { lastInsertRowid } = insert.run(id, c.index, c.group, c.text, prefix)
+      // Episodes have their own full-text corpus. Only the embedding queue is shared.
+      if (!id.startsWith('e')) this.chunks.put(Number(lastInsertRowid), prefix + c.text, true)
+    }
+  }
+
+  private removeChunks(id: string) {
+    for (const row of this.db.prepare('select n from mem_chunk where item_id=?').all(id)) this.chunks.del(Number(row.n))
+    this.db.prepare('delete from mem_chunk where item_id=?').run(id)
+  }
+
+  indexEpisode(n: number, text: string) {
+    this.episodes.put(n, text)
+    this.addChunks('e' + n, text)
+    this.onEpisode?.()
+  }
+
+  deleteEpisode(n: number) {
+    this.episodes.del(n)
+    this.db.prepare('delete from mem_chunk where item_id=?').run('e' + n)
+    this.db.prepare('delete from mem_episode_source where episode=?').run(n)
+    this.db.prepare('delete from mem_episode where n=?').run(n)
+    this.db.prepare('delete from mem_recalled where item_id=?').run('e' + n)
+  }
+
+  forgetEpisodesFor(id: string) {
+    for (const r of this.db.prepare('select episode from mem_episode_source where archive_id=?').all(id)) {
+      this.deleteEpisode(Number(r.episode))
+    }
   }
 
   /** Tokens changed (Traditional folded to Simplified, English stemmed): index everything again; the archive refills lazily. */
@@ -113,6 +202,7 @@ export class Store {
       createdAt, updatedAt, m.eventAt ?? null, m.pinned ? 1 : 0, JSON.stringify(uniq(m.source || [])))
     const r = this.get(id)!
     this.items.put(r.n, r.text)
+    this.addChunks(id, r.text)
     this.history(id, createdAt, 'add', null, m.text, m.source)
     if (m.emit !== false) this.emit('add', pub(r))
     return r
@@ -127,10 +217,19 @@ export class Store {
       pinned=?, source=?, superseded_by=? where id=?`).run(next.kind, next.text, next.slot || '', clampImp(next.importance),
       clamp01(next.confidence), ts, next.eventAt ?? null, next.lastUsedAt ?? null, next.pinned ? 1 : 0, JSON.stringify(next.source),
       next.supersededBy ?? null, id)
-    if (next.text !== cur.text) { this.items.put(cur.n, next.text); this.history(id, ts, op, cur.text, next.text, source) }
+    if (next.text !== cur.text) this.history(id, ts, op, cur.text, next.text, source)
     else if (op !== 'update' || source?.length) this.history(id, ts, op, null, null, source)
-    if (next.supersededBy && !cur.supersededBy) this.items.del(cur.n) // history stays in the table, not in search
-    else if (!next.supersededBy && cur.supersededBy) this.items.put(cur.n, next.text)
+    if (next.text !== cur.text || next.supersededBy !== cur.supersededBy) {
+      this.removeChunks(id)
+      if (next.supersededBy) {
+        this.items.del(cur.n)
+        this.old.put(cur.n, next.text, true)
+      } else {
+        if (cur.supersededBy) this.old.del(cur.n)
+        this.items.put(cur.n, next.text)
+        this.addChunks(id, next.text)
+      }
+    }
     const r = this.get(id)!
     this.emit('update', pub(r))
     return r
@@ -142,7 +241,9 @@ export class Store {
     if (!cur) return null
     if (!cur.supersededBy) return cur
     this.db.prepare('update mem_item set superseded_by=null, updated_at=? where id=?').run(ts, id)
+    this.old.del(cur.n)
     this.items.put(cur.n, cur.text)
+    this.addChunks(id, cur.text)
     this.history(id, ts, 'restore', cur.supersededBy, cur.text)
     const r = this.get(id)!
     this.emit('update', pub(r))
@@ -154,6 +255,8 @@ export class Store {
     const cur = this.get(id)
     if (!cur) return undefined
     this.items.del(cur.n)
+    if (cur.supersededBy) this.old.del(cur.n)
+    this.removeChunks(id)
     this.db.prepare('delete from mem_history where item_id=?').run(id)
     this.db.prepare('delete from mem_recalled where item_id=?').run(id)
     this.db.prepare('delete from mem_item where id=?').run(id)

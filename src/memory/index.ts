@@ -2,6 +2,8 @@ import type { App, MemoryApi, MemoryItem, MemoryKind } from '../types.ts'
 import { Store, KINDS, pub } from './store.ts'
 import { Extractor } from './extract.ts'
 import { Recaller } from './recall.ts'
+import { VectorIndex } from './vectors.ts'
+import { prepareEpisodes } from './episodes.ts'
 import { searchArchive, indexArchive, rowsOfTurn, maxSeq, hasArchive } from './archive.ts'
 import { asksToForget, asksToRemember } from './guard.ts'
 import { makeQuery, type EmbeddingProvider } from './search.ts'
@@ -13,15 +15,22 @@ export { registerMemoryTools }
 export interface MemoryOptions {
   now?: () => number // for tests; default Date.now
   debounceMs?: number // quiet time after a turn before extraction runs; default 45 s
-  embedder?: EmbeddingProvider // reserved: semantic search seam, unused for now
+  embedder?: EmbeddingProvider // override the configured profile, e.g. for a local encoder
 }
 
-export type Memory = MemoryApi & { extractor: Extractor; store: Store; recaller: Recaller; now: () => number; close(): void }
+export type Memory = MemoryApi & { extractor: Extractor; store: Store; recaller: Recaller; now: () => number; close(): void; search(query: string): Promise<MemoryItem[]> }
 
 export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
   const now = opts.now ?? Date.now
   const store = new Store(app.db)
-  store.onChange = (op, memory) => { try { app.bus.emit({ type: 'memory', op, memory }) } catch {} }
+  store.prepareChunks(opts.embedder)
+  prepareEpisodes(app, store)
+  const vectors = new VectorIndex(app, store, opts.embedder)
+  store.onEpisode = () => vectors.schedule()
+  store.onChange = (op, memory) => {
+    if (op !== 'remove') vectors.schedule()
+    try { app.bus.emit({ type: 'memory', op, memory }) } catch {}
+  }
 
   const names = () => {
     const p = safe(() => app.life?.profile())
@@ -30,7 +39,7 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
   const cohesion = makeCohesion(store)
   const extractor = new Extractor(app, store, { now, debounceMs: opts.debounceMs ?? 45_000, names })
   extractor.cohesion = cohesion
-  const recaller = new Recaller(app, store, cohesion, () => names().user, () => petLang(app))
+  const recaller = new Recaller(app, store, cohesion, () => names().user, () => petLang(app), vectors)
 
   // pick up what was said while we were not running (crash, restart)
   let closed = false
@@ -44,8 +53,8 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
   const api: Memory = {
     extractor, store, recaller, now,
     snapshot: maxTokens => recaller.snapshot(maxTokens),
-    recall: async (query, segmentId, maxTokens) => {
-      try { return recaller.recall(query, segmentId, maxTokens, now()) } catch (e) {
+    recall: async (query, segmentId, maxTokens, signal) => {
+      try { return await recaller.recall(query, segmentId, maxTokens, now(), signal) } catch (e) {
         app.log('memory', '回想失败：' + (e as Error).message); return ''
       }
     },
@@ -57,6 +66,14 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
       safe(() => indexArchive(app, store, 2000))
     },
     flush: uptoSeq => extractor.runAll(true, uptoSeq),
+    refreshEmbeddings: () => vectors.refresh(),
+    async search(query) {
+      if (!query.trim()) return api.list()
+      const hits = await recaller.find(query, true)
+      return hits.map(({ m, chunk, score }) => ({
+        ...pub(m), chunk: { memoryId: m.id, index: chunk.index, text: chunk.text, score },
+      }))
+    },
     list(q) {
       if (q?.trim()) {
         const hits = recaller.search(makeQuery(q, cohesion), { includeOld: true, min: 0.3 })
@@ -93,7 +110,9 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
         updatedAt: m.updatedAt,
         emit,
       })
-      return pub(emit ? store.tx(run) : run())
+      const restored = pub(emit ? store.tx(run) : run())
+      if (!emit) vectors.schedule()
+      return restored
     },
     update(id, p) {
       const allowed: Partial<MemoryItem> = {}
@@ -110,7 +129,7 @@ export function createMemory(app: App, opts: MemoryOptions = {}): Memory {
     remove(id) {
       store.tx(() => { if (!store.delete(id)) throw new Error(t('没有这条记忆')) })
     },
-    close() { closed = true; clearTimeout(initTimer); clearTimeout(regTimer); extractor.stop() },
+    close() { closed = true; clearTimeout(initTimer); clearTimeout(regTimer); extractor.stop(); vectors.close() },
   }
   // the tool list is part of the cached prefix: register before the first chat, as soon as the registry exists
   const register = () => {
@@ -178,7 +197,9 @@ export function redactArchive(app: App, ids?: string[]): number {
           if (m && typeof m === 'object') { m.content = gone; delete m.reasoning_content; json = JSON.stringify(m) }
         } catch { json = JSON.stringify({ role: 'user', content: gone }) }
         app.db.prepare('update archive set text=?, llm_json=?, hidden=1 where id=?').run(gone, json, id)
+        app.db.prepare('insert or ignore into mem_archive_hidden(seq, archive_id) values(?,?)').run(r.seq, id)
         store.archive.del(Number(r.seq))
+        store.forgetEpisodesFor(id)
         n++
       }
       app.db.prepare('delete from mem_redact_queue where archive_id=?').run(id)

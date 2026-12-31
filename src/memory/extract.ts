@@ -1,6 +1,7 @@
 import type { App, MemoryKind } from '../types.ts'
 import { KINDS, type Row, type Store } from './store.ts'
 import { rowsAfter, maxSeq, rowsByIds, hideArchiveRows, indexArchive, type ArchiveRow } from './archive.ts'
+import { hasSources, linkChildren, linkMessages } from './episodes.ts'
 import { extractPrompt, EXTRACT_SYSTEM, rollupPrompt } from './prompts.ts'
 import { grounded, hasSecret, looksLikeInstruction, asksToForget, asksToRemember } from './guard.ts'
 import { absolutize, parseWhen, fmtDay, weekday, partOfDay, isoDay, dayStart, weekStart, RELATIVE_LEFT, textLang } from './time.ts'
@@ -139,7 +140,7 @@ export class Extractor {
 
     this.store.tx(() => {
       this.apply(parsed.ops, rows, alias)
-      this.addGist(parsed.gist, material, rows)
+      this.addGist(parsed.gist, parsed.gist_src, material)
       this.store.setMeta('extract_upto', String(end))
     })
     indexArchive(this.app, this.store)
@@ -264,8 +265,7 @@ export class Extractor {
     for (const e of this.store.db.prepare('select n, text from mem_episode').all() as any[]) {
       const eg = gramSet(e.text)
       if (grams.some(g => coverage(g, eg) >= 0.4 || [...g].filter(x => eg.has(x)).length >= 3)) {
-        this.store.episodes.del(Number(e.n))
-        this.store.db.prepare('delete from mem_episode where n=?').run(e.n)
+        this.store.deleteEpisode(Number(e.n))
       }
     }
   }
@@ -449,15 +449,23 @@ export class Extractor {
     return fresh
   }
 
-  private addGist(gist: unknown, material: ArchiveRow[], rows: ArchiveRow[]) {
+  private addGist(gist: unknown, source: unknown, material: ArchiveRow[]) {
     let text = clip(String(gist ?? ''), 60)
     if (!text || hasSecret(text) || looksLikeInstruction(text)) return
     if (this.forgotten.some(f => coverage(gramSet(f.replace(/TA|我/g, '')), gramSet(text)) >= 0.3)) return
     const s = material[0], e = material.at(-1)!
     text = absolutize(text, e.ts).text
+    const cited = new Set((Array.isArray(source) ? source : []).map(x => Number(String(x).replace(/^#/, ''))))
+    const evidence = cited.size ? material.filter(r => cited.has(r.seq)) : material
+    if (!evidence.length) return
     const r = this.store.db.prepare('insert into mem_episode(level, key, start_ts, end_ts, text, from_seq, to_seq) values(0,?,?,?,?,?,?)')
-      .run(isoDay(s.ts), s.ts, e.ts, text, rows[0].seq, rows.at(-1)!.seq)
-    this.store.episodes.put(Number(r.lastInsertRowid), text)
+      .run(isoDay(s.ts), s.ts, e.ts, text, s.seq, e.seq)
+    const n = Number(r.lastInsertRowid)
+    linkMessages(this.store, n, evidence)
+    // A forget or a redaction may have happened during extraction, including in apply().
+    const links = this.store.db.prepare('select count(*) c from mem_episode_source where episode=?').get(n)
+    if (links?.c !== evidence.length) return this.store.deleteEpisode(n)
+    this.store.indexEpisode(n, text)
   }
 
   /** Chunks of finished days become one line per day; finished weeks become one line per week. Raw archive stays. */
@@ -467,11 +475,14 @@ export class Extractor {
     const days = db.prepare(`select key, min(start_ts) s, max(end_ts) e from mem_episode where level=0 and start_ts<? and key not in
       (select key from mem_episode where level=1) group by key order by key`).all(dayStart(now)) as any[]
     for (const d of days) {
-      const parts = db.prepare('select start_ts, text from mem_episode where level=0 and key=? order by start_ts').all(d.key) as any[]
+      const parts = db.prepare(`select n, start_ts, text from mem_episode e where level=0 and key=?
+        and exists(select 1 from mem_episode_source where episode=e.n) order by start_ts`).all(d.key) as any[]
+      if (!parts.length) continue
       const text = await this.combine(parts.map(p => `${partOfDay(Number(p.start_ts))}：${p.text}`), `在${fmtDay(Number(d.s), now)}`, 90) // i18n-ok: material for the utility model, whose prompt is Chinese on purpose
-      this.saveEpisode(1, d.key, Number(d.s), Number(d.e), text)
+      this.saveEpisode(1, d.key, Number(d.s), Number(d.e), text, parts.map(p => Number(p.n)))
     }
-    const weeks = db.prepare('select start_ts, end_ts, key, text from mem_episode where level=1 and start_ts<? order by start_ts').all(weekStart(now)) as any[]
+    const weeks = db.prepare(`select n, start_ts, end_ts, key, text from mem_episode e where level=1 and start_ts<?
+      and exists(select 1 from mem_episode_source where episode=e.n) order by start_ts`).all(weekStart(now)) as any[]
     const byWeek = new Map<string, any[]>()
     for (const d of weeks) {
       const k = 'W' + isoDay(weekStart(Number(d.start_ts)))
@@ -482,14 +493,18 @@ export class Extractor {
     for (const [k, ds] of byWeek) {
       if (done.has(k)) continue
       const text = await this.combine(ds.map(d => `${fmtDay(Number(d.start_ts), now)}：${d.text}`), `在${fmtDay(Number(ds[0].start_ts), now, false)}那一周`, 120) // i18n-ok: material for the utility model, whose prompt is Chinese on purpose
-      this.saveEpisode(2, k, Number(ds[0].start_ts), Number(ds.at(-1).end_ts), text)
+      this.saveEpisode(2, k, Number(ds[0].start_ts), Number(ds.at(-1).end_ts), text, ds.map(d => Number(d.n)))
     }
   }
 
-  private saveEpisode(level: number, key: string, s: number, e: number, text: string) {
+  private saveEpisode(level: number, key: string, s: number, e: number, text: string, children: number[]) {
     this.store.tx(() => {
+      // A child may have been forgotten while the model was composing this rollup.
+      if (!children.length || children.some(n => !hasSources(this.store, n))) return
       const r = this.store.db.prepare('insert into mem_episode(level, key, start_ts, end_ts, text) values(?,?,?,?,?)').run(level, key, s, e, text)
-      this.store.episodes.put(Number(r.lastInsertRowid), text)
+      const n = Number(r.lastInsertRowid)
+      linkChildren(this.store, n, children)
+      this.store.indexEpisode(n, text)
     })
   }
 

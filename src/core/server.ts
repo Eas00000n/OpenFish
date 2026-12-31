@@ -780,8 +780,11 @@ export async function startServer(base: App | CoreHub, opts: { port?: number; ho
         ag().personaChanged()
         return send(res, 200, { text: pet().life.persona() })
       }
-      case 'GET /api/memory':
-        return send(res, 200, pet().memory.list(q.get('q') ?? undefined))
+      case 'GET /api/memory': {
+        const memory = pet().memory
+        const query = q.get('q')?.trim()
+        return send(res, 200, query && memory.search ? await memory.search(query) : memory.list(query))
+      }
       case 'POST /api/memory': {
         const b = await json(req)
         if (typeof b.text !== 'string' || !b.text.trim()) throw new HttpError(400, t('记忆内容不能是空的'))

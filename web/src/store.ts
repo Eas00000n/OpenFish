@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, apiPet, createMobileEventSource, setApiPet, type PetPatch } from './api.ts'
 import type {
-  Activity, AppEvent, Approval, Boot, ChatMessage, Config, ContextStats, CustomSticker, DeepPartial, ImageRef, LifeEvent, PetProfile, PetStatus, PetSummary,
+  Activity, AppEvent, Approval, Boot, ChatMessage, Config, ContextStats, CustomSticker, DeepPartial, ImageRef, LifeEvent, PetProfile, PetStatus, PetSummary, SettingsPatch,
   Room, RoomMessage, ToolRun, WireEvent, CareEvent, CareItem, CareRequest, WardrobeState, WeatherInfo,
 } from './api.ts'
 import { r4 } from './api-r4.ts'
@@ -341,7 +341,7 @@ async function deliver(id: string, m: Msg) {
   }
 }
 
-export async function saveSettings(p: DeepPartial<Config>, quiet = false) {
+export async function saveSettings(p: SettingsPatch, quiet = false) {
   const id = state.petId
   try {
     const config = await api.patchSettings(p, id)

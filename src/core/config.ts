@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import type { Config, ConfigStore, DeepPartial, Lang, McpServerConfig, PetProvider, ProviderProfile, ThinkingLevel } from '../types.ts'
 import { isProviderId, keySlot, presetOf, sameOrigin } from './providers.ts'
 import { contextShape } from './llm.ts'
+import { PREFIX_LIMIT } from '../memory/chunks.ts'
 
 // DeepSeek (checked against api-docs.deepseek.com, 2026-12): `deepseek-flash` has a 1M context, vision,
 // tool calls, JSON output and prefix caching on by default. We keep the context at 256k by default anyway:
@@ -48,7 +49,8 @@ export function deepMerge<T>(base: T, patch: unknown): T {
   const isTools = 'workspace' in out && 'approval' in out
   for (const [k, v] of Object.entries(patch)) {
     if (v === undefined) continue
-    const allowedExtra = (isProv && (k === 'headers' || k === 'profiles' || k === 'activeProfile' || k === 'utilityProfile')) || (isTools && k === 'mcpServers')
+    const allowedExtra = (isProv && ['headers', 'profiles', 'activeProfile', 'utilityProfile', 'embeddingProfile', 'embeddingModel',
+      'embeddingQueryPrefix', 'embeddingPassagePrefix', 'vectorWeight'].includes(k)) || (isTools && k === 'mcpServers')
     if (!open && !(k in out) && !allowedExtra) continue // unknown keys are dropped
     if (isProv && k === 'headers') {
       const cleaned = cleanHeadersRecord(v)
@@ -56,7 +58,7 @@ export function deepMerge<T>(base: T, patch: unknown): T {
       else delete out[k]
       continue
     }
-    if (isProv && (k === 'activeProfile' || k === 'utilityProfile') && (v === '' || v === null)) {
+    if (isProv && ['activeProfile', 'utilityProfile', 'embeddingProfile'].includes(k) && (v === '' || v === null)) {
       delete out[k]
       continue
     }
@@ -151,6 +153,13 @@ export function sanitizeConfig(c: Config, def: Config): Config {
   } else delete out.provider.profiles
   if (typeof out.provider.activeProfile !== 'string' || !out.provider.profiles?.some((x) => x.id === out.provider.activeProfile)) delete out.provider.activeProfile
   if (typeof out.provider.utilityProfile !== 'string' || !out.provider.profiles?.some((x) => x.id === out.provider.utilityProfile)) delete out.provider.utilityProfile
+  if (!out.provider.profiles?.some((x) => x.id === out.provider.embeddingProfile)) delete out.provider.embeddingProfile
+  if (typeof out.provider.embeddingModel !== 'string') delete out.provider.embeddingModel
+  for (const k of ['embeddingQueryPrefix', 'embeddingPassagePrefix'] as const) {
+    const prefix = out.provider[k]
+    if (typeof prefix !== 'string' || prefix.length > PREFIX_LIMIT) delete out.provider[k]
+  }
+  if (typeof out.provider.vectorWeight !== 'number' || !(out.provider.vectorWeight >= 0 && out.provider.vectorWeight <= 1)) delete out.provider.vectorWeight
   const rawMcp = (c as any)?.tools?.mcpServers
   if (Array.isArray(rawMcp)) {
     const seen = new Set<string>()

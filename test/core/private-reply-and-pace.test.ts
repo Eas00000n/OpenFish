@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
 import { test } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import { createHub } from '../../src/core/hub.ts'
 import { startServer } from '../../src/core/server.ts'
 import { defaultConfig, sanitizeConfig } from '../../src/core/config.ts'
 import { BROWSE_PACE } from '../../src/activity/session.ts'
 import { systemPrompt } from '../../src/activity/prompt.ts'
-import { boot as bootActivity, J, until } from '../activity/helpers.ts'
+import { boot as bootActivity, J } from '../activity/helpers.ts'
 import { startMock } from '../mock-llm.ts'
 import { bootCore, tmpHome } from './helpers.ts'
 
@@ -146,7 +147,7 @@ test('computer.pace: defaults to normal, validates via PATCH /api/settings, sani
   }
 })
 
-test('browse pace: slow throttles remarks and caps to 1 line per call; fast keeps original pace; prompts differ', async () => {
+test('browse pace: slow throttles remarks and caps to 1 line per call; fast keeps original pace; prompts differ', async (t) => {
   assert.ok(BROWSE_PACE.slow.minStepGapMs > BROWSE_PACE.normal.minStepGapMs)
   assert.ok(BROWSE_PACE.normal.minStepGapMs > BROWSE_PACE.fast.minStepGapMs)
   assert.ok(BROWSE_PACE.slow.remarkMinGapMs > BROWSE_PACE.normal.remarkMinGapMs)
@@ -157,6 +158,17 @@ test('browse pace: slow throttles remarks and caps to 1 line per call; fast keep
   assert.match(pFast, /两三秒就划走/)
   assert.match(pSlow, /悠闲一点/)
 
+  // Keep screenshot processing and CI scheduling delays out of the remark windows.
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  async function finish(act: ReturnType<typeof bootActivity>['act']) {
+    for (let seconds = 0; seconds < 120 && act.current()?.state !== 'done'; seconds++) {
+      t.mock.timers.tick(1000)
+      await setImmediate() // let the session finish the step and schedule its next wait
+    }
+    assert.equal(act.current()?.state, 'done')
+    await act.session()!.done()
+  }
+
   // slow: 3 quick steps trying to send 2 lines each -> only 1 line actually emitted on step 1
   let slowStep = 0
   const slow = bootActivity((r) => {
@@ -164,25 +176,24 @@ test('browse pace: slow throttles remarks and caps to 1 line per call; fast keep
     slowStep++
     if (slowStep <= 3) return J({ seen: `内容${slowStep}`, say: [`第${slowStep}条A`, `第${slowStep}条B`], actions: [{ type: 'watch', seconds: 1 }] })
     return J({ seen: '完了', state: 'done' })
-  }, { timeScale: 0.002 })
+  }, { timeScale: 1 })
   slow.app.config.patch({ computer: { pace: 'slow' } })
   await slow.act.start({ kind: 'browse', goal: '慢慢看', url: 'https://x.com' })
-  await until(() => slow.act.current()?.state === 'done', 5000, 'slow done')
-  await slow.act.session()!.done()
+  await finish(slow.act)
+  assert.equal(slowStep, 4, 'all three remarks were attempted before finishing')
   assert.equal(slow.said.length, 1, 'slow mode throttles consecutive remarks')
   assert.equal(slow.said[0].text, '第1条A', 'slow mode caps to 1 line per remark')
 
-  // fast: 3 quick steps within 45s scaled window -> all 3 emitted
+  // fast: 3 quick steps within the 45s window -> all 3 emitted
   let fastStep = 0
   const fast = bootActivity((r) => {
     if (r.purpose === 'activity.summary') return JSON.stringify({ summary: '看了三条', say: [] })
     fastStep++
     if (fastStep <= 3) return J({ seen: `内容${fastStep}`, say: [`快${fastStep}`], actions: [{ type: 'watch', seconds: 1 }] })
     return J({ seen: '完了', state: 'done' })
-  }, { timeScale: 0.002 })
+  }, { timeScale: 1 })
   fast.app.config.patch({ computer: { pace: 'fast' } })
   await fast.act.start({ kind: 'browse', goal: '快点看', url: 'https://x.com' })
-  await until(() => fast.act.current()?.state === 'done', 5000, 'fast done')
-  await fast.act.session()!.done()
+  await finish(fast.act)
   assert.equal(fast.said.length, 3, 'fast mode allows 3 remarks in 45s window')
 })

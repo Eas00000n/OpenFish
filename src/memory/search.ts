@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { STOP, tokenize, ftsQuery, toSimplified, type Tokens } from './text.ts'
+import { QUERY_LIMIT } from './chunks.ts'
 
 // One full-text index: FTS5 when node:sqlite has it, else a plain table scanned with LIKE (slower, same results shape).
 export class Fts {
@@ -19,8 +20,9 @@ export class Fts {
   }
   private get table() { return this.fts5 ? this.name : this.name + '_plain' }
 
-  put(rowid: number, text: string) {
-    const t = tokenize(text)
+  put(rowid: number, text: string, frequencies = false) {
+    // Lexical overlap may extend a chunk past the normal tokenizer budget.
+    const t = tokenize(text, frequencies ? text.length : 4000, frequencies)
     this.del(rowid)
     this.version++
     this.db.prepare(`insert into ${this.table}(rowid, w, g, u) values(?,?,?,?)`).run(rowid, t.w.join(' '), t.g.join(' '), t.u.join(' '))
@@ -32,18 +34,23 @@ export class Fts {
 
   /** rowids of docs that share any of the terms, best first. */
   candidates(terms: string[], limit = 60, filter = ''): number[] {
+    return this.ranked(terms, limit, filter).map(r => r.n)
+  }
+
+  /** FTS5 returns negative BM25, best first. Expose positive scores for fusion. */
+  ranked(terms: string[], limit = 60, filter = ''): { n: number; bm25: number }[] {
     if (!terms.length) return []
     if (this.fts5) {
       const q = ftsQuery(terms.slice(0, 64))
       if (!q) return []
-      const sql = `select rowid from ${this.name} where ${this.name} match ? ${filter} order by bm25(${this.name}, 2, 1, 0.3) limit ?`
-      return (this.db.prepare(sql).all(q, limit) as any[]).map(r => Number(r.rowid))
+      const sql = `select rowid, bm25(${this.name}, 2, 1, 0.3) cost from ${this.name} where ${this.name} match ? ${filter} order by cost limit ?`
+      return this.db.prepare(sql).all(q, limit).map(r => ({ n: Number(r.rowid), bm25: -Number(r.cost) }))
     }
     const ts = terms.slice(0, 12)
     const where = ts.map(() => `(' '||w||' '||g||' '||u||' ') like ?`).join(' or ')
     const rows = this.db.prepare(`select rowid from ${this.table} where (${where}) ${filter} order by rowid desc limit ?`)
       .all(...ts.map(t => `% ${t} %`), limit) as any[]
-    return rows.map(r => Number(r.rowid))
+    return rows.map(r => ({ n: Number(r.rowid), bm25: 0 }))
   }
 
   /** In how many docs a term occurs. */
@@ -67,7 +74,7 @@ export interface Query { terms: Map<string, number>; tokens: Tokens }
  * does not know (团子) still count and junk like 去吃 does not.
  */
 export function makeQuery(text: string, cohesion: (gram: string) => number): Query {
-  const tokens = tokenize(text, 1200)
+  const tokens = tokenize(text, QUERY_LIMIT)
   const words = tokens.w
   const terms = new Map<string, number>()
   for (const g of tokens.g) {
@@ -85,8 +92,8 @@ export function makeQuery(text: string, cohesion: (gram: string) => number): Que
 export interface Match { score: number; coverage: number; matched: string[]; strong: number } // strong: matched word-like terms
 
 /** Lexical relevance of doc for q; idf(term) in 0..1. */
-export function scoreDoc(q: Query, doc: string, idf: (t: string) => number): Match {
-  const d = tokenize(doc)
+export function scoreDoc(q: Query, doc: string, idf: (t: string) => number, maxChars = 4000): Match {
+  const d = tokenize(doc, maxChars)
   const have = new Set<string>([...d.g, ...d.w, ...d.u])
   let s = 0, total = 0, strong = 0
   const matched: string[] = []
@@ -104,8 +111,16 @@ export function idfFor(n: number, df: number): number {
   return 0.2 + 0.8 * Math.min(1, Math.log(1 + (n + 1) / (df + 0.5)) / max)
 }
 
-/**
- * Seam for semantic search later: give createMemory an embedder and recall/search can mix cosine similarity into the
- * lexical score. Not used yet; lexical search works offline and costs nothing.
- */
-export interface EmbeddingProvider { embed(texts: string[]): Promise<Float32Array[]> }
+/** A stable id identifies the model/endpoint whose vectors may be reused after a restart. */
+export interface EmbeddingProvider {
+  id?: string
+  /** Cosine scores are model-specific. A separate floor can gate unsolicited chat context. */
+  minSimilarity?: number
+  minRecallSimilarity?: number
+  /** Limit time spent in a single background request on a serial local encoder. */
+  maxBatchChars?: number
+  /** Optional local tokenizer, excluding special tokens. */
+  countTokens?(text: string): number
+  /** Call before each internal retry so the queue can reject obsolete passages. */
+  embed(texts: string[], signal?: AbortSignal, inputType?: 'passage' | 'query', beforeRetry?: () => void): Promise<Float32Array[]>
+}

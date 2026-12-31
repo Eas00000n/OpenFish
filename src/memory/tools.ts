@@ -4,6 +4,7 @@ import { KINDS } from './store.ts'
 import { rowsOfTurn, recentRows } from './archive.ts'
 import { grounded, hasSecret, looksLikeInstruction, asksToForget, asksToRemember } from './guard.ts'
 import { makeQuery } from './search.ts'
+import { reference } from './recall.ts'
 import { clip } from './text.ts'
 import { fmtDay, absolutize, parseWhen } from './time.ts'
 import { t, tFor } from '../i18n/index.ts'
@@ -57,24 +58,26 @@ export function registerMemoryTools(app: App, mem: Memory) {
 
   const recallTool: Tool = {
     name: 'recall_memory',
-    description: '翻一翻长期记忆：查你记得的关于对方和你自己的事（包括以前的说法和后来的变化）。想不起来对方说过什么、要确认一件事时用。要找原话用 recall_history。',
+    description: '翻一翻长期记忆和情景摘要，包括以前的说法和后来的变化。摘要附原文消息 ID 和 seq，可用 recall_history 的 around_seq 查看原话。',
     parameters: {
       type: 'object',
       properties: { query: { type: 'string', description: '想找的事，几个关键词就行，比如「猫 名字」「生日」' } },
       required: ['query'],
     },
     label: a => t('翻记忆：{q}', { q: clip(String(a?.query ?? ''), 16) }),
-    async run(a) {
+    async run(a, c) {
       const q = String(a?.query ?? '').trim()
       if (!q) return { text: t('要找什么呢'), isError: true }
-      const hits = mem.recaller.search(makeQuery(q, mem.recaller.cohesion), { includeOld: true, min: 0.3 }).slice(0, 8)
-      if (!hits.length) return { text: t('记忆里没有找到相关的事。'), summary: t('没想起来') }
+      const { hits, episode } = await mem.recaller.manual(q, now(), c.signal)
+      if (c.signal?.aborted) return { text: '' }
+      if (!hits.length && !episode) return { text: t('记忆里没有找到相关的事。'), summary: t('没想起来') }
       const ts = now(), lang = petLang(app)
       const lines = hits.map(h => h.m.supersededBy
-        ? '- ' + tFor(lang, '（以前的说法，已经过时）{text}（{day}）', { text: h.m.text, day: fmtDay(h.m.updatedAt, ts, false, lang) })
-        : `- ${mem.recaller.say(h.m, ts)}`)
-      mem.store.touch(hits.filter(h => !h.m.supersededBy).map(h => h.m.id), ts)
-      return { text: lines.join('\n'), summary: t('想起 {n} 件事', { n: hits.length }) }
+        ? '- ' + reference(h.m.id, h.chunk) + ' ' + tFor(lang, '（以前的说法，已经过时）{text}（{day}）', { text: h.chunk.text, day: fmtDay(h.m.updatedAt, ts, false, lang) })
+        : `- ${mem.recaller.say(h.m, ts, h.chunk)}`)
+      if (episode) lines.push('- ' + episode.text)
+      if (hits.length) mem.store.touch(hits.filter(h => !h.m.supersededBy).map(h => h.m.id), ts)
+      return { text: lines.join('\n'), summary: t('想起 {n} 件事', { n: lines.length }) }
     },
   }
 

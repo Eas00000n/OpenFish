@@ -6,6 +6,7 @@ Where: chats, memories, settings and keys all sit in the data folder on this com
 
 What leaves this computer:
 - What you read before every reply (persona, memories, recent chat, pictures) goes to the model provider they picked, so it can come up with the reply.
+- "{{ui:记忆向量检索}}" is off by default. When enabled, the selected provider receives long-term memory passages, conversation summaries, search terms and chat messages that trigger recall for all pets.
 - Search words go to the search service; pages you open are seen by that website.
 - With "{{ui:让她用你真正的屏幕}}" on, screenshots go to the model provider too.
 - While scrolling Douyin, Douyin sees your own separate browser window.

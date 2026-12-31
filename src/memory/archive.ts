@@ -73,6 +73,7 @@ export function hideArchiveRows(app: App, store: Store, ids: string[]) {
   for (const r of rowsByIds(app, ids)) {
     store.db.prepare('insert or ignore into mem_archive_hidden(seq, archive_id) values(?,?)').run(r.seq, r.id)
     store.archive.del(r.seq)
+    store.forgetEpisodesFor(r.id)
   }
 }
 

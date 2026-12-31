@@ -51,6 +51,11 @@ export interface Config {
     profiles?: ProviderProfile[] // multi-provider saved profiles
     activeProfile?: string // selected profile id for main chat (optional)
     utilityProfile?: string // selected profile id for background tasks (optional)
+    embeddingProfile?: string // only this explicitly selected profile may receive memories
+    embeddingModel?: string
+    embeddingQueryPrefix?: string // literal query prefix, including spaces and line breaks
+    embeddingPassagePrefix?: string // only this prefix affects stored vectors
+    vectorWeight?: number // 0..1, BM25 gets the complementary weight
   }
   context: { maxTokens: number; reserveTokens: number; keepRecentTokens: number } // default 256_000 / 24_000 / 32_000
   human: { typingSpeed: number; debounceMs: number; proactive: 'off' | 'low' | 'normal' | 'high'; respectSleep: boolean
@@ -76,6 +81,8 @@ export interface ProviderPreset {
 export interface ModelInfo { id: string; name?: string; contextTokens?: number; vision?: boolean; thinking?: ThinkingLevel[] }
 export interface ConfigStore { get(): Config; patch(p: DeepPartial<Config>): Config }
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] }
+/** The embedding endpoint is a request precondition, never a second saved address. */
+export type SettingsPatch = DeepPartial<Config> & { provider?: { embeddingBaseUrl?: string } }
 
 // ---------- events (server -> browser over SSE, also used between modules) ----------
 export type AppEvent =
@@ -208,12 +215,14 @@ export interface MemoryItem {
   confidence: number; createdAt: number; updatedAt: number; eventAt?: number; lastUsedAt?: number
   pinned: boolean; source: string[] // ids of the raw messages it came from
   supersededBy?: string
+  /** Present on search results only. Keep text intact for editing or exporting the parent. */
+  chunk?: { memoryId: string; index: number; text: string; score: number }
 }
 export interface MemoryApi {
   /** Long-term memory as text for the frozen part of the context. Called once per segment; must be deterministic for the same DB. */
   snapshot(maxTokens: number): string
   /** Memories worth recalling for this message that are NOT already in the frozen snapshot/recalled in this segment. '' if none. */
-  recall(query: string, segmentId: string, maxTokens: number): Promise<string>
+  recall(query: string, segmentId: string, maxTokens: number, signal?: AbortSignal): Promise<string>
   /** Full-text search in everything ever said (raw archive, never deleted). */
   searchArchive(query: string, opts?: { limit?: number; before?: number; after?: number }): ArchiveHit[]
   /** Called after each finished turn; does extraction in the background, batched and debounced. */
@@ -221,6 +230,8 @@ export interface MemoryApi {
   /** Must finish extracting facts from everything up to this seq before the raw messages leave the context. */
   flush(uptoSeq: number): Promise<void>
   list(q?: string): MemoryItem[]
+  search?(query: string): Promise<MemoryItem[]>
+  refreshEmbeddings?(): void
   add(m: Partial<MemoryItem> & { text: string; kind: MemoryKind }): MemoryItem
   restore?(m: Partial<MemoryItem> & { text: string; kind: MemoryKind; slot?: string }, opts?: { emit?: boolean }): MemoryItem
   restoreSuperseded?(id: string): MemoryItem | null
