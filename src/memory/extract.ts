@@ -1,4 +1,4 @@
-import type { App, MemoryKind } from '../types.ts'
+import type { App, LlmRequest, LlmResult, MemoryKind } from '../types.ts'
 import { KINDS, type Row, type Store } from './store.ts'
 import { rowsAfter, maxSeq, rowsByIds, hideArchiveRows, indexArchive, type ArchiveRow } from './archive.ts'
 import { hasSources, linkChildren, linkMessages } from './episodes.ts'
@@ -26,6 +26,43 @@ export const DEDUP_PREFILTER_THRESHOLD = 2000
 const BATCH_CHARS = 3500, BATCH_ROWS = 80, SESSION_GAP = 3 * 3600_000
 const MAX_TRIES = 5 // a batch the model keeps failing on is skipped by the background loop (flush still throws)
 
+const REASONING_MANDATORY_RE =
+  /reasoning is mandatory|reasoning[^.\n]{0,40}(?:cannot|can't|must not) be disabled|thinking[^.\n]{0,40}(?:mandatory|required|cannot be disabled)/i
+const PROVIDER_ERROR_CODES = new Set([
+  'no_key', 'auth', 'balance', 'rate', 'network', 'timeout', 'server', 'bad_request', 'aborted',
+])
+const PROVIDER_HTTP_STATUS = new Set([400, 401, 402, 403, 404, 422, 429])
+const PROVIDER_HTTP_MSG_RE = /\b(?:http|status)\s*(?:code\s*)?(?:400|401|402|403|404|422|429|5\d{2})\b/i
+
+/** True when the provider rejected thinking/reasoning='off' because reasoning is mandatory on this endpoint. */
+export function isReasoningMandatoryError(err: unknown): boolean {
+  if (!err) return false
+  if (typeof err === 'string') return REASONING_MANDATORY_RE.test(err)
+  if (typeof err === 'object') {
+    const e = err as { message?: unknown; detail?: unknown }
+    if (typeof e.message === 'string' && REASONING_MANDATORY_RE.test(e.message)) return true
+    if (typeof e.detail === 'string' && REASONING_MANDATORY_RE.test(e.detail)) return true
+  }
+  return false
+}
+
+/** True for provider/API/config/network errors where skipping chat batches would cause permanent data loss. */
+export function isProviderOrConfigError(err: unknown): boolean {
+  if (!err) return false
+  if (isReasoningMandatoryError(err)) return true
+  if (typeof err === 'object') {
+    const e = err as { code?: unknown; status?: unknown; statusCode?: unknown; message?: unknown }
+    if (typeof e.code === 'string') {
+      if (e.code === 'context') return false
+      if (PROVIDER_ERROR_CODES.has(e.code)) return true
+    }
+    const status = typeof e.status === 'number' ? e.status : typeof e.statusCode === 'number' ? e.statusCode : undefined
+    if (status !== undefined && (PROVIDER_HTTP_STATUS.has(status) || (status >= 500 && status < 600))) return true
+    if (typeof e.message === 'string' && PROVIDER_HTTP_MSG_RE.test(e.message)) return true
+  }
+  return false
+}
+
 export interface Names { pet: string; user: string }
 
 /** Background extraction of long-term memories and episodes from the raw archive. One run at a time; crash-safe cursor. */
@@ -38,6 +75,8 @@ export class Extractor {
   private names: () => Names
   cohesion: (g: string) => number = () => 0.5
   llmCalls = 0
+  private reasoningRequired = new Set<string>()
+  private providerFails = 0
 
   constructor(app: App, store: Store, o: { now: () => number; debounceMs: number; names: () => Names }) {
     this.app = app; this.store = store; this.now = o.now; this.debounceMs = o.debounceMs; this.names = o.names
@@ -61,19 +100,50 @@ export class Extractor {
     return p
   }
 
+  private endpointKey(model?: string): string {
+    const p = this.app.config.get().provider
+    return `${p?.id ?? ''}|${p?.baseUrl ?? ''}|${model ?? p?.model ?? ''}`
+  }
+
+  private async chat(req: LlmRequest): Promise<LlmResult> {
+    const key = this.endpointKey(req.model)
+    const thinking = req.thinking === 'off' && this.reasoningRequired.has(key) ? 'low' : req.thinking
+    this.llmCalls++
+    try {
+      return await this.app.llm.chat({ ...req, thinking })
+    } catch (e) {
+      if (thinking === 'off' && isReasoningMandatoryError(e)) {
+        this.reasoningRequired.add(key)
+        this.app.log('memory', '当前模型要求开启思考模式，自动改用 low 重试')
+        this.llmCalls++
+        return await this.app.llm.chat({ ...req, thinking: 'low' })
+      }
+      throw e
+    }
+  }
+
   private async work(strict: boolean, uptoSeq: number) {
     const top = Math.min(uptoSeq, maxSeq(this.app))
     while (this.cursor < top) {
       try {
         await this.runBatch(top)
         this.store.setMeta('extract_fails', '0')
+        this.providerFails = 0
       } catch (e) {
+        const msg = (e as Error)?.message ?? String(e)
+        if (isProviderOrConfigError(e)) {
+          this.providerFails++
+          this.app.log('memory', `后台记忆整理暂停（接口/配置错误，保留游标不跳过，第 ${this.providerFails} 次）：${msg}`)
+          if (strict) throw new Error(t('记忆还没整理完：') + msg)
+          this.schedule(Math.min(30 * 60_000, 30_000 * 2 ** Math.min(this.providerFails, 6)))
+          return
+        }
         const fails = Number(this.store.meta('extract_fails') ?? 0) + 1
         this.store.setMeta('extract_fails', String(fails))
-        this.app.log('memory', `整理记忆失败（第 ${fails} 次）：${(e as Error).message}`)
-        if (strict) throw new Error(t('记忆还没整理完：') + (e as Error).message)
+        this.app.log('memory', `整理记忆失败（第 ${fails} 次）：${msg}`)
+        if (strict) throw new Error(t('记忆还没整理完：') + msg)
         if (fails >= MAX_TRIES) { this.skipBatch(top); this.store.setMeta('extract_fails', '0'); continue }
-        this.schedule(Math.min(30 * 60_000, 30_000 * 2 ** fails))
+        this.schedule(Math.min(30 * 60_000, 30_000 * 2 ** Math.min(fails, 6)))
         return
       }
     }
@@ -128,8 +198,7 @@ export class Extractor {
 
     let parsed: any = null
     for (let i = 0; i < 2 && !parsed; i++) {
-      this.llmCalls++
-      const res = await this.app.llm.chat({
+      const res = await this.chat({
         purpose: 'memory.extract', model: this.app.config.get().provider.utilityModel || undefined, json: true, thinking: 'off', maxTokens: 2000,
         messages: [{ role: 'system', content: EXTRACT_SYSTEM }, { role: 'user', content: i ? prompt + '\n\n（上次的输出不是合法 JSON，这次只输出 JSON 对象）' : prompt }], // i18n-ok: material for the utility model, whose prompt is Chinese on purpose
       })
@@ -516,8 +585,7 @@ export class Extractor {
     if (joined.length <= limit) return joined
     const { pet, user } = this.names()
     try {
-      this.llmCalls++
-      const res = await this.app.llm.chat({ purpose: 'memory.rollup', model: this.app.config.get().provider.utilityModel || undefined,
+      const res = await this.chat({ purpose: 'memory.rollup', model: this.app.config.get().provider.utilityModel || undefined,
         json: true, thinking: 'off', maxTokens: 400,
         messages: [{ role: 'user', content: rollupPrompt({ pet, user, period, parts: parts.map(p => '- ' + p).join('\n'), limit }) }] })
       const j = parseJsonLoose(String(res.message.content ?? ''))

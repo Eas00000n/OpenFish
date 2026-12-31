@@ -6,9 +6,9 @@ import {
   type MenuItemConstructorOptions, type UtilityProcess, type WebContents,
 } from 'electron'
 import { execFile } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import type { Activity } from '../../src/types.ts'
 import { createBrowserDriver, type BrowserDriver } from './browser-driver.ts'
 import { serveShellPages, SHELL_SCHEME, shellPageUrl } from './shell-pages.ts'
@@ -86,6 +86,11 @@ const captionNow = () => ({ ...(CAPTION[themeNow()] ?? CAPTION.light), height: C
 /** Windows keeps 「开机时自动打开」 under the exe path plus its arguments: ask with the same ones it was set with. */
 const LOGIN_ARGS = win32 ? ['--hidden'] : undefined
 const linuxAutostartPath = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'autostart', 'openfish.desktop')
+export function isLinuxAutostartEnabled(desktopContent: string): boolean {
+  if (/^\s*Hidden\s*=\s*true\s*$/im.test(desktopContent)) return false
+  if (/^\s*X-GNOME-Autostart-enabled\s*=\s*false\s*$/im.test(desktopContent)) return false
+  return true
+}
 function openAtLoginNow(): boolean {
   if (testRun) return false
   if (linux) {
@@ -93,7 +98,7 @@ function openAtLoginNow(): boolean {
     const p = linuxAutostartPath()
     if (!existsSync(p)) return false
     try {
-      return !/^\s*Hidden\s*=\s*true\s*$/mi.test(readFileSync(p, 'utf8'))
+      return isLinuxAutostartEnabled(readFileSync(p, 'utf8'))
     } catch {
       return false
     }
@@ -437,11 +442,12 @@ function createWindow() {
   // first start: 1120x780, but never bigger than the screen (small Windows laptops at 125-150 % or 800x480 Linux displays)
   const wa = screen.getPrimaryDisplay().workArea
   const first = { width: Math.max(320, Math.min(1120, wa.width - 24)), height: Math.max(240, Math.min(780, wa.height - 24)) }
+  const nativeTitleBar = mac && process.env.OPENFISH_NATIVE_TITLEBAR === '1'
   win = new BrowserWindow({
     ...(s ?? first),
     minWidth: Math.min(360, first.width), minHeight: Math.min(520, first.height), show: false, title: 'OpenFish', backgroundColor: bgNow(),
-    // macOS: traffic lights over the page. Windows: no grey system title bar; the page's own strip with the window buttons on it.
-    ...(mac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 12 } } : win32 ? { titleBarStyle: 'hidden' as const, titleBarOverlay: captionNow() } : {}),
+    // macOS: traffic lights over the page (unless OPENFISH_NATIVE_TITLEBAR=1). Windows: no grey system title bar; the page's own strip with the window buttons on it.
+    ...(mac && !nativeTitleBar ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 12 } } : win32 ? { titleBarStyle: 'hidden' as const, titleBarOverlay: captionNow() } : {}),
     autoHideMenuBar: !mac, icon: win32 ? join(ASSETS, 'icon.ico') : mac ? undefined : join(ASSETS, 'icon.png'),
     webPreferences: {
       preload: join(OUT, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -876,12 +882,38 @@ function buildMenu() {
 function run(cmd: string, args: string[]): Promise<{ out: string; code?: string }> {
   return new Promise((ok) => execFile(cmd, args, { timeout: 4000 }, (e, out) => ok({ out: String(out ?? ''), code: (e as NodeJS.ErrnoException | null)?.code })))
 }
-function findOtherInstanceLinuxProc(dbs: string[]): { pid?: number; port?: number } | null {
-  const targets = new Set(dbs)
+export function realpathLoose(p: string): string {
+  const abs = resolve(p)
+  try {
+    return realpathSync(abs)
+  } catch {
+    const rest: string[] = []
+    let cur = abs
+    while (true) {
+      const parent = dirname(cur)
+      if (parent === cur) return abs
+      rest.unshift(basename(cur))
+      cur = parent
+      try {
+        return join(realpathSync(cur), ...rest)
+      } catch {}
+    }
+  }
+}
+export function procDbTargets(dbs: string[]): Set<string> {
+  const targets = new Set<string>()
+  for (const db of dbs) {
+    targets.add(db)
+    targets.add(realpathLoose(db))
+  }
+  return targets
+}
+export function findOtherInstanceLinuxProc(dbs: string[], procRoot = '/proc'): { pid?: number; port?: number } | null {
+  const targets = procDbTargets(dbs)
   const matched: { pid: number; inodes: Set<string> }[] = []
   let entries: string[]
   try {
-    entries = readdirSync('/proc')
+    entries = readdirSync(procRoot)
   } catch {
     return null
   }
@@ -891,7 +923,7 @@ function findOtherInstanceLinuxProc(dbs: string[]): { pid?: number; port?: numbe
     if (!pid || pid === process.pid) continue
     let fds: string[]
     try {
-      fds = readdirSync(`/proc/${pid}/fd`)
+      fds = readdirSync(`${procRoot}/${pid}/fd`)
     } catch {
       continue
     }
@@ -899,7 +931,7 @@ function findOtherInstanceLinuxProc(dbs: string[]): { pid?: number; port?: numbe
     const inodes = new Set<string>()
     for (const fd of fds) {
       try {
-        const target = readlinkSync(`/proc/${pid}/fd/${fd}`)
+        const target = readlinkSync(`${procRoot}/${pid}/fd/${fd}`)
         if (targets.has(target)) hasDb = true
         const m = /^socket:\[(\d+)\]$/.exec(target)
         if (m) inodes.add(m[1])
@@ -910,7 +942,7 @@ function findOtherInstanceLinuxProc(dbs: string[]): { pid?: number; port?: numbe
   if (!matched.length) return null
   for (const { pid, inodes } of matched) {
     if (!inodes.size) continue
-    for (const table of [`/proc/${pid}/net/tcp`, `/proc/${pid}/net/tcp6`]) {
+    for (const table of [`${procRoot}/${pid}/net/tcp`, `${procRoot}/${pid}/net/tcp6`]) {
       try {
         const lines = readFileSync(table, 'utf8').split('\n').slice(1)
         for (const line of lines) {

@@ -70,6 +70,7 @@ export function Setup() {
   }
   // again whenever the language changes (picked on the first screen): the questions follow it, the answers stay
   useEffect(loadQs, [lang])
+  useEffect(() => { setAvatar(null) }, [answers.species])
 
   const hatch = async () => {
     setHatching(true); setErr('')
@@ -112,8 +113,6 @@ export function Setup() {
       </main>
     )
   }
-
-  useEffect(() => { setAvatar(null) }, [answers.species])
 
   const hakimi = answers.species === 'hakimi'
   const whale = !answers.species || answers.species === 'dafeifish'

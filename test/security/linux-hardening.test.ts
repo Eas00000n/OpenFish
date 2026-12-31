@@ -4,6 +4,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, test } from 'node:test'
+import ts from 'typescript'
 import { createBaseApp } from '../../src/core/app.ts'
 import { createConfig, parseBoolEnv } from '../../src/core/config.ts'
 import { inspectStaticFile, resolveListenHost, startServer } from '../../src/core/server.ts'
@@ -241,4 +242,170 @@ test('hardenDataDir restricts directory and sensitive file permissions on POSIX'
   assert.equal(fs.statSync(path.join(home, 'logs')).mode & 0o777, 0o700)
   assert.equal(fs.statSync(dbFile).mode & 0o777, 0o600)
   assert.equal(fs.statSync(logFile).mode & 0o777, 0o600)
+})
+
+function loadDesktopLinuxHelpers(): {
+  isLinuxAutostartEnabled: (desktopContent: string) => boolean
+  realpathLoose: (p: string) => string
+  procDbTargets: (dbs: string[]) => Set<string>
+  findOtherInstanceLinuxProc: (dbs: string[], procRoot?: string) => { pid?: number; port?: number } | null
+} {
+  const mainPath = path.resolve(import.meta.dirname, '../../desktop/src/main.ts')
+  const src = fs.readFileSync(mainPath, 'utf8')
+  const sf = ts.createSourceFile(mainPath, src, ts.ScriptTarget.ES2023, true)
+  const wanted = new Set(['isLinuxAutostartEnabled', 'realpathLoose', 'procDbTargets', 'findOtherInstanceLinuxProc'])
+  const chunks: string[] = []
+  for (const stmt of sf.statements) {
+    if (ts.isFunctionDeclaration(stmt) && stmt.name && wanted.has(stmt.name.text)) {
+      chunks.push(src.slice(stmt.getStart(sf), stmt.getEnd()).replace(/^export\s+/, ''))
+    }
+  }
+  assert.equal(chunks.length, wanted.size, 'expected all Linux helper functions in desktop/src/main.ts')
+  const js = ts.transpileModule(chunks.join('\n\n'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.None },
+  }).outputText
+  const fn = new Function(
+    'readdirSync', 'readFileSync', 'readlinkSync', 'realpathSync', 'basename', 'dirname', 'join', 'resolve',
+    `${js}\nreturn { isLinuxAutostartEnabled, realpathLoose, procDbTargets, findOtherInstanceLinuxProc }`,
+  )
+  return fn(fs.readdirSync, fs.readFileSync, fs.readlinkSync, fs.realpathSync, path.basename, path.dirname, path.join, path.resolve)
+}
+
+test('findOtherInstanceLinuxProc resolves symlinked data directories to match canonical /proc/<pid>/fd', () => {
+  if (process.platform === 'win32') return
+  const { realpathLoose, procDbTargets, findOtherInstanceLinuxProc } = loadDesktopLinuxHelpers()
+  const root = makeTmp()
+  const realHome = path.join(root, 'real-home')
+  fs.mkdirSync(realHome, { recursive: true })
+  const realDb = path.join(realHome, 'hub.db')
+  fs.writeFileSync(realDb, 'sqlite')
+
+  const linkHome = path.join(root, 'link-home')
+  fs.symlinkSync(realHome, linkHome)
+  const symlinkDb = path.join(linkHome, 'hub.db')
+
+  // realpathLoose resolves both existing files and non-existent paths under a symlinked ancestor
+  assert.equal(realpathLoose(symlinkDb), realDb)
+  assert.equal(realpathLoose(path.join(linkHome, 'nested', 'openfish.db')), path.join(realHome, 'nested', 'openfish.db'))
+
+  // procDbTargets keeps both unresolved and canonical paths
+  const targets = procDbTargets([symlinkDb])
+  assert.ok(targets.has(symlinkDb))
+  assert.ok(targets.has(realDb))
+
+  // Simulate Linux /proc/<pid>/fd where readlink returns the canonical realDb path
+  const fakeProc = path.join(root, 'proc')
+  const fakePid = 424242
+  const fdDir = path.join(fakeProc, String(fakePid), 'fd')
+  const netDir = path.join(fakeProc, String(fakePid), 'net')
+  fs.mkdirSync(fdDir, { recursive: true })
+  fs.mkdirSync(netDir, { recursive: true })
+  fs.symlinkSync(realDb, path.join(fdDir, '3'))
+  fs.symlinkSync('socket:[98765]', path.join(fdDir, '4'))
+  // Port 5210 = 0x145A, state 0A = TCP_LISTEN, inode 98765
+  fs.writeFileSync(
+    path.join(netDir, 'tcp'),
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n' +
+      '   0: 0100007F:145A 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 98765 1 0000000000000000 100 0 0 10 0\n',
+  )
+
+  const found = findOtherInstanceLinuxProc([symlinkDb], fakeProc)
+  assert.deepEqual(found, { pid: fakePid, port: 5210 })
+
+  // Non-matching db returns null
+  assert.equal(findOtherInstanceLinuxProc([path.join(realHome, 'other.db')], fakeProc), null)
+})
+
+test('isLinuxAutostartEnabled recognizes X-GNOME-Autostart-enabled=false and Hidden=true', () => {
+  const { isLinuxAutostartEnabled } = loadDesktopLinuxHelpers()
+
+  const enabledEntry = [
+    '[Desktop Entry]',
+    'Type=Application',
+    'Name=OpenFish',
+    'Exec="/opt/OpenFish/openfish" --hidden',
+    'X-GNOME-Autostart-enabled=true',
+    'Terminal=false',
+    '',
+  ].join('\n')
+  assert.equal(isLinuxAutostartEnabled(enabledEntry), true)
+
+  const gnomeDisabled = enabledEntry.replace('X-GNOME-Autostart-enabled=true', 'X-GNOME-Autostart-enabled=false')
+  assert.equal(isLinuxAutostartEnabled(gnomeDisabled), false)
+
+  const gnomeDisabledWhitespace = '[Desktop Entry]\n  X-GNOME-Autostart-enabled = False  \n'
+  assert.equal(isLinuxAutostartEnabled(gnomeDisabledWhitespace), false)
+
+  const hiddenTrue = '[Desktop Entry]\nName=OpenFish\nHidden=true\nX-GNOME-Autostart-enabled=true\n'
+  assert.equal(isLinuxAutostartEnabled(hiddenTrue), false)
+
+  const minimalEnabled = '[Desktop Entry]\nName=OpenFish\nHidden=false\n# X-GNOME-Autostart-enabled=false\n'
+  assert.equal(isLinuxAutostartEnabled(minimalEnabled), true)
+})
+
+test('moveToLinuxTrash tightens pre-existing 0755 Trash directories to 0700', () => {
+  if (process.platform === 'win32') return
+  const root = makeTmp()
+  const xdg = path.join(root, 'xdg')
+  const trashRoot = path.join(xdg, 'Trash')
+  const filesDir = path.join(trashRoot, 'files')
+  const infoDir = path.join(trashRoot, 'info')
+  fs.mkdirSync(filesDir, { recursive: true, mode: 0o755 })
+  fs.mkdirSync(infoDir, { recursive: true, mode: 0o755 })
+  fs.chmodSync(trashRoot, 0o755)
+  fs.chmodSync(filesDir, 0o755)
+  fs.chmodSync(infoDir, 0o755)
+
+  assert.equal(fs.statSync(trashRoot).mode & 0o777, 0o755)
+  assert.equal(fs.statSync(filesDir).mode & 0o777, 0o755)
+  assert.equal(fs.statSync(infoDir).mode & 0o777, 0o755)
+
+  const srcFile = path.join(root, 'old-install.txt')
+  fs.writeFileSync(srcFile, 'hi')
+  moveToLinuxTrash(srcFile, xdg)
+
+  assert.equal(fs.statSync(trashRoot).mode & 0o777, 0o700)
+  assert.equal(fs.statSync(filesDir).mode & 0o777, 0o700)
+  assert.equal(fs.statSync(infoDir).mode & 0o777, 0o700)
+})
+
+test('moveToLinuxTrash cleans up both .trashinfo and partial destination on cross-device move failure', () => {
+  const root = makeTmp()
+  const xdg = path.join(root, 'xdg')
+
+  // Partial file copy then failure
+  const srcFile = path.join(root, 'partial.txt')
+  fs.writeFileSync(srcFile, 'important content')
+  assert.throws(
+    () =>
+      moveToLinuxTrash(srcFile, xdg, {
+        move: (_src, dst) => {
+          fs.writeFileSync(dst, 'partial bytes written before error')
+          throw new Error('simulated EXDEV rmSync failure')
+        },
+      }),
+    /simulated EXDEV rmSync failure/,
+  )
+  assert.ok(fs.existsSync(srcFile), 'source file must remain intact')
+  assert.ok(!fs.existsSync(path.join(xdg, 'Trash', 'info', 'partial.txt.trashinfo')), '.trashinfo must be removed')
+  assert.ok(!fs.existsSync(path.join(xdg, 'Trash', 'files', 'partial.txt')), 'partial destination file must be removed')
+
+  // Partial directory copy then failure
+  const srcDir = path.join(root, 'partial-dir')
+  fs.mkdirSync(srcDir, { recursive: true })
+  fs.writeFileSync(path.join(srcDir, 'a.txt'), 'a')
+  assert.throws(
+    () =>
+      moveToLinuxTrash(srcDir, xdg, {
+        move: (_src, dst) => {
+          fs.mkdirSync(dst, { recursive: true })
+          fs.writeFileSync(path.join(dst, 'a.txt'), 'a')
+          throw new Error('simulated partial dir copy error')
+        },
+      }),
+    /simulated partial dir copy error/,
+  )
+  assert.ok(fs.existsSync(srcDir), 'source dir must remain intact')
+  assert.ok(!fs.existsSync(path.join(xdg, 'Trash', 'info', 'partial-dir.trashinfo')), 'dir .trashinfo must be removed')
+  assert.ok(!fs.existsSync(path.join(xdg, 'Trash', 'files', 'partial-dir')), 'partial destination dir must be removed')
 })

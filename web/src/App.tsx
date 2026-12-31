@@ -283,7 +283,6 @@ function Shell() {
 
   return (
     <div className={'app ' + (desktop ? 'desktop' : 'phone') + (kb ? ' kb' : '') + (inChat ? ' in-chat' : '') + (desktop && many ? (listOpen ? ' with-list' : ' with-rail') : '')}>
-      <div className="shell-drag app-drag" aria-hidden="true" />
       <nav className="nav" aria-label={t('页面')}>
         {desktop && (
           <button type="button" className="nav-avatar-btn" onClick={() => set({ avatarPicker: true })} title={t('换头像')} aria-label={t('{name}的头像，点一下可以换', { name: petName(profile) })}>
@@ -344,12 +343,19 @@ export function App() {
   const needConnect = isMobileApp() && mobileMode === 'unset'
   useEffect(() => { void initMobileNotifications() }, [])
   useEffect(() => { if (!needConnect) void boot() }, [needConnect])
-  if (needConnect) return <><ConnectScreen onConnected={() => void boot()} /><Toasts /></>
-  if (phase === 'loading') return <div className="splash" role="status"><img src="/art/avatar.webp" alt="" width={96} height={96} /><span>{t('正在叫醒她…')}</span></div>
-  if (phase === 'offline') return <><Offline /><MobileConnectGate onConnected={() => void boot()} /><Toasts /></>
-  if (phase === 'pair') return <><Pair /><MobileConnectGate onConnected={() => void boot()} /><Toasts /></>
-  if (phase === 'key') return <><KeyStep /><Tutorial autoShow={false} /><MobileConnectGate onConnected={() => void boot()} /><Toasts /></>
-  if (phase === 'onboard') return <><Setup /><Tutorial autoShow={false} /><MobileConnectGate onConnected={() => void boot()} /><Toasts /></>
-  return <Shell />
+  let content
+  if (needConnect) content = <><ConnectScreen onConnected={() => void boot()} /><Toasts /></>
+  else if (phase === 'loading') content = <div className="splash" role="status"><img src="/art/avatar.webp" alt="" width={96} height={96} /><span>{t('正在叫醒她…')}</span></div>
+  else if (phase === 'offline') content = <><Offline /><MobileConnectGate onConnected={() => void boot()} /><Toasts /></>
+  else if (phase === 'pair') content = <><Pair /><MobileConnectGate onConnected={() => void boot()} /><Toasts /></>
+  else if (phase === 'key') content = <><KeyStep /><Tutorial autoShow={false} /><MobileConnectGate onConnected={() => void boot()} /><Toasts /></>
+  else if (phase === 'onboard') content = <><Setup /><Tutorial autoShow={false} /><MobileConnectGate onConnected={() => void boot()} /><Toasts /></>
+  else content = <Shell />
+  return (
+    <>
+      <div className="shell-drag app-drag" aria-hidden="true" />
+      {content}
+    </>
+  )
 }
 

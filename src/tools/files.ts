@@ -322,6 +322,11 @@ export function moveToLinuxTrash(
   const infoDir = path.join(trashRoot, 'info')
   fs.mkdirSync(filesDir, { recursive: true, mode: 0o700 })
   fs.mkdirSync(infoDir, { recursive: true, mode: 0o700 })
+  for (const dir of [trashRoot, filesDir, infoDir]) {
+    try {
+      fs.chmodSync(dir, 0o700)
+    } catch {}
+  }
 
   const ext = path.extname(p)
   const stem = path.basename(p, ext)
@@ -361,6 +366,9 @@ export function moveToLinuxTrash(
   } catch (e) {
     try {
       fs.unlinkSync(info)
+    } catch {}
+    try {
+      fs.rmSync(dest, { recursive: true, force: true })
     } catch {}
     throw e
   }

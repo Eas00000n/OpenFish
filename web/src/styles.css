@@ -272,12 +272,13 @@ html[data-os="win"] ::-webkit-scrollbar-thumb:hover { background-color: var(--te
 .phone.kb .nav { display: none; }
 
 /* desktop shell (Electron): draggable title strip, buttons stay clickable */
+html[data-shell="desktop"], html[data-shell="desktop"] body, html[data-shell="desktop"] #root { -webkit-app-region: no-drag; app-region: no-drag; }
 .app-drag { -webkit-app-region: drag; app-region: drag; }
-.app-drag button, .app-drag a, .app-drag input, .app-drag select, .app-drag textarea, .app-drag [role="button"] { -webkit-app-region: no-drag; app-region: no-drag; }
+.app-drag :is(button, a, input, select, textarea, label, summary, [role="button"], [role="tab"]) { -webkit-app-region: no-drag; app-region: no-drag; }
 .shell-drag { display: none; }
 [data-shell="desktop"] .shell-drag { display: block; position: fixed; top: 0; left: 0; right: 0; height: max(var(--titlebar-inset), 12px); z-index: 50; }
-[data-shell="desktop"] .chat-head, [data-shell="desktop"] .page-head, [data-shell="desktop"] .live-head { -webkit-app-region: drag; app-region: drag; }
-[data-shell="desktop"] .chat-head button, [data-shell="desktop"] .page-head button, [data-shell="desktop"] .live-head button { -webkit-app-region: no-drag; app-region: no-drag; }
+[data-shell="desktop"] :is(.chat-head, .page-head, .live-head, .convos-head) { -webkit-app-region: drag; app-region: drag; }
+[data-shell="desktop"] :is(.chat-head, .page-head, .live-head, .convos-head) :is(button, a, input, select, textarea, label, summary, [role="button"], [role="tab"]) { -webkit-app-region: no-drag; app-region: no-drag; }
 [data-shell="desktop"] .phone .chat-head { padding-top: calc(6px + var(--titlebar-inset)); }
 [data-shell="desktop"] .phone .page { padding-top: calc(16px + var(--titlebar-inset)); }
 [data-shell="desktop"] .desktop .live-inner { padding-top: calc(16px + var(--titlebar-inset)); }
@@ -1052,8 +1053,6 @@ details.adv[open] summary { margin-bottom: 8px; }
 .convos-head { display: flex; align-items: center; gap: 0; padding: calc(10px + var(--titlebar-inset)) 6px 6px 16px; min-height: 52px; }
 .convos-head h2 { flex: 1; min-width: 0; font-size: 1.0625rem; }
 .convos-head .icon-btn { width: 36px; height: 36px; }
-[data-shell="desktop"] .convos-head { -webkit-app-region: drag; app-region: drag; }
-[data-shell="desktop"] .convos-head button { -webkit-app-region: no-drag; app-region: no-drag; }
 .convo-list { list-style: none; margin: 0; padding: 2px 8px 14px; overflow-y: auto; overscroll-behavior: contain; flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .convo { position: relative; border-radius: 12px; }
 .convo-main {

@@ -174,6 +174,11 @@ const openaiLike = (o: Partial<Flavor>): Flavor => ({
 // earlier assistant message must be sent back.
 const deepseekThinking = (l: ThinkingLevel) => (l === 'off' ? { thinking: { type: 'disabled' } } : { thinking: { type: 'enabled' }, reasoning_effort: l === 'low' ? 'low' : 'high' })
 const deepseekOrEffort = (l: ThinkingLevel, model: string) => (/deepseek/i.test(model) ? deepseekThinking(l) : effort(l, { low: 'low', medium: 'medium', high: 'high' }))
+// OpenRouter endpoints for Gemini 3/4 / Helium family reject reasoning.effort = 'none' ("Reasoning is mandatory").
+const openrouterNeedsReasoning = (model: string) => /(?:^|\/)gemini-(?:[34]|helium|hydrogen|neon|carbon)/i.test(model)
+const openrouterThinking = (l: ThinkingLevel, model: string) => ({
+  reasoning: { effort: l === 'off' ? (openrouterNeedsReasoning(model) ? 'low' : 'none') : l },
+})
 
 export const FLAVORS: Record<string, Flavor> = {
   deepseek: openaiLike({ thinking: deepseekThinking }),
@@ -188,7 +193,7 @@ export const FLAVORS: Record<string, Flavor> = {
   // Reasoning cannot be switched off on Gemini 3/4 ('minimal' is not accepted by Gemini 4): off -> low. No raw thoughts.
   gemini: openaiLike({ thinking: (l) => effort(l, { off: 'low', low: 'low', medium: 'medium', high: 'high' }), reasoningBack: null, rawReasoning: false }),
   // `reasoning` text back; reasoning_details travel in provider_state.
-  openrouter: openaiLike({ thinking: (l) => ({ reasoning: { effort: l === 'off' ? 'none' : l } }), reasoningBack: 'reasoning' }),
+  openrouter: openaiLike({ thinking: openrouterThinking, reasoningBack: 'reasoning' }),
   // Always reasons; effort low|high|max; temperature must not be set.
   moonshot: openaiLike({ thinking: (l) => effort(l, { off: 'low', low: 'low', medium: 'high', high: 'high' }) }),
   qwen: openaiLike({ thinking: (l) => (l === 'off' ? { enable_thinking: false } : { enable_thinking: true, thinking_budget: l === 'low' ? 1024 : l === 'medium' ? 4096 : 16384 }) }),
